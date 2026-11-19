@@ -65,7 +65,7 @@ REA1 = dict(
         dict(type="table", header=["Step", "Agent", "Job", "Output"], aligns=["l", "l", "l", "l"], rows=[
             ["1 · Teardown", "Analysis agent (REA MCP connected)", "Investigate target feature; capture Evidence bundle", "Findings + evidence (Team A only)"],
             ["2 · Spec", "Spec agent", "Convert findings to implementation-neutral capability spec (behavior, state machine, API shapes, UX flows — no copied code)", "Versioned spec (crosses to Team B)"],
-            ["3 · Build", "Build agent", "Implement the spec in our stack", "Ngoma feature"],
+            ["3 · Build", "Build agent", "Implement the spec in our stack", "TicketHive feature"],
             ["4 · Verify", "Verify agent", "Test parity against black-box observations; optionally replay recorded API behavior via AgentEnv environments", "Parity matrix row update"],
         ]),
         dict(type="note", text="Limitations to respect: REA is fast-moving (0.2.1 → 6.9.0 in four months; pre-6.6 Evidence bundles incompatible — pin versions and freeze campaign bundles); results are explicitly not guaranteed — consequential conclusions need verification; server-side systems cannot be torn down from outside; REA's own DISCLAIMER.md refuses to help circumvent DRM/auth/bot protection or copy proprietary code — our program operates strictly inside those lines."),
@@ -172,12 +172,12 @@ REA3 = dict(
             ["9", "Third-party/open-source detection in analyzed bundles: TM embedding GPL/BSD code does not make it copyable — log and route to spec language", "", ""],
         ]),
         dict(type="section", text="Protecting OUR innovations in Africa (the other side of IP)"),
-        dict(type="table", header=["System", "Coverage", "Action for Ngoma"], aligns=["l", "l", "l"], rows=[
+        dict(type="table", header=["System", "Coverage", "Action for TicketHive"], aligns=["l", "l", "l"], rows=[
             ["ARIPO (Harare Protocol — patents/designs; Banjul Protocol — marks)", "Anglophone members incl. Kenya, Ghana, Tanzania, Uganda, Zambia, Zimbabwe, Malawi, Rwanda, Mozambique, Namibia, Botswana, Lesotho, Liberia, Sierra Leone, Sudan, Somalia, Gambia, Eswatini, São Tomé", "Regional designations for marks + patents"],
             ["OAPI (Bangui Agreement)", "~17 Francophone members incl. Côte d'Ivoire, Senegal, Cameroon, DRC, Gabon, Mali, Burkina Faso, Benin, Togo, Niger, Chad, CAR, Congo, Guinea, Guinea-Bissau, Mauritania, Equatorial Guinea", "Single filing covers all; include for Francophone expansion"],
             ["National filings (non-members of either)", "Nigeria, Egypt, South Africa, Ethiopia, Morocco, Algeria, Tunisia", "File in every launch market — Nigeria (Abuja registry), SA (CIPC), Egypt, Ethiopia, Morocco"],
             ["Madrid Protocol", "Kenya, Egypt, Ghana, South Africa, Morocco, Tunisia, OAPI + others (verify current membership)", "Batch designations from a single base application"],
-            ["Patents — our filings", "PCT applications for: rotating-credential design-around (Ngoma Pass), offline settlement sync for low-connectivity venues, USSD/feature-phone ordering flows, mobile-money payment orchestration", "File BEFORE any public demo or blog post — Africa is strict first-to-file with narrow grace periods"],
+            ["Patents — our filings", "PCT applications for: rotating-credential design-around (TicketHive Pass), offline settlement sync for low-connectivity venues, USSD/feature-phone ordering flows, mobile-money payment orchestration", "File BEFORE any public demo or blog post — Africa is strict first-to-file with narrow grace periods"],
             ["Defensive publication", "Where we choose not to patent (e.g., queue heuristics), publish technical disclosures to defeat later competitor patents", "Cheap freedom-preserving move"],
         ]),
         dict(type="section", text="Overlooked but business-critical details"),

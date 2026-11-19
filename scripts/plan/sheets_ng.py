@@ -2,7 +2,7 @@
 """Sheets 17-23: Our architecture — canvas, capabilities, parity, stack, ledger, payments, security."""
 
 NG1 = dict(
-    name="NG·Business Model Canvas",
+    name="TH·Business Model Canvas",
     title="Our Architecture 1 — Business Model Canvas",
     subtitle="One page on how the machine makes money and why each side stays",
     col_widths=[24, 34, 34, 22],
@@ -20,7 +20,7 @@ NG1 = dict(
         dict(type="bullets", items=[
             "REA teardown & parity program (evidence vault, specs, parity matrix).",
             "Supply acquisition: non-exclusive venue/promoter/church/league deals with transparent economics.",
-            "Platform build & run: on-sale engine, mobile-money orchestration, offline-first scanning, Ngoma Ledger settlement.",
+            "Platform build & run: on-sale engine, mobile-money orchestration, offline-first scanning, TicketHive Ledger settlement.",
             "Trust & safety: credential integrity, anti-fraud, dispute resolution, gate audit tooling.",
             "Market entry ops: licensing, safeguarding, permits, local hiring, December peak readiness.",
         ]),
@@ -33,7 +33,7 @@ NG1 = dict(
         ]),
         dict(type="section", text="Value propositions"),
         dict(type="table", header=["Customer", "Promise", "Proof"], aligns=["l", "l", "l"], rows=[
-            ["Fans", "Fair all-in prices (fee ≤8%), tickets that can't be faked, buy anywhere — app, web, WhatsApp, USSD, agent cash", "Transparent checkout; Ngoma Pass rotating credentials; instant confirmation on any channel"],
+            ["Fans", "Fair all-in prices (fee ≤8%), tickets that can't be faked, buy anywhere — app, web, WhatsApp, USSD, agent cash", "Transparent checkout; TicketHive Pass rotating credentials; instant confirmation on any channel"],
             ["Promoters", "Instant transparent payouts, no exclusivity handcuffs, own your fan data, sell where fans already are", "T+0/T+3 settlement; ledger shows every split; WhatsApp-native sales; door-list tooling"],
             ["Venues", "Box office + scanning that survives load-shedding and 3G; no signing bonuses to claw back", "Offline-first kits; non-exclusive 2–3 year terms; hardware-as-a-service"],
             ["Artists/churches/leagues", "Automated splits, WHT handled, identity-bound resale that starves touts", "Multi-party payout engine; KYC resale; season/membership tooling"],
@@ -58,7 +58,7 @@ NG1 = dict(
 )
 
 NG2 = dict(
-    name="NG·Capability Catalog",
+    name="TH·Capability Catalog",
     title="Our Architecture 2 — Product Capability Catalog (MoSCoW)",
     subtitle="90 capabilities. TM-parity column = Ticketmaster has it (minimum bar). Africa column = our leapfrog. Phase = delivery window (P1 months 3–9, P2 9–18, P3 18–30, P4 30–48).",
     col_widths=[30, 18, 12, 12, 26],
@@ -88,7 +88,7 @@ NG2 = dict(
             ["Multi-currency pricing & FX margin at sale", "Checkout", "Must", "No", "P1 · AFRICA"],
             ["BNPL installments (PayJustNow, Lipa Later)", "Checkout", "Could", "Yes", "P3"],
             ["Cash-in via retail/agent network (voucher rails)", "Checkout", "Must", "No", "P2 · AFRICA · airtime-style distribution"],
-            ["Rotating encrypted credentials (Ngoma Pass)", "Credentials", "Must", "Yes", "P1 · documented patent design-around"],
+            ["Rotating encrypted credentials (TicketHive Pass)", "Credentials", "Must", "Yes", "P1 · documented patent design-around"],
             ["Wallet passes (Apple/Google)", "Credentials", "Must", "Yes", "P1"],
             ["Defined offline validity window + refresh UX", "Credentials", "Must", "Yes", "P1"],
             ["SMS/USSD ticket claim links", "Credentials", "Must", "No", "P1 · AFRICA · replaces PDF tickets"],
@@ -155,19 +155,19 @@ NG2 = dict(
             ["PCI DSS via PSP partners (SAQ-A) initially", "Compliance", "Must", "Yes", "P1 · L1 in-house at scale"],
             ["Data protection compliance (POPIA, NDPA, DPA, …)", "Compliance", "Must", "Yes", "P1 · per-market registrations"],
         ]),
-        dict(type="note", text="Legend: Must = required for launch of the phase indicated; Should = strong differentiator within window; Could = roadmap candidate tracked in GAP·TM vs Ngoma. 'AFRICA' = leapfrog capability Ticketmaster lacks. 'Better' = we exceed TM's practice. REA spec sources for parity rows are tracked in the parity matrix (REA·Teardown Program)."),
+        dict(type="note", text="Legend: Must = required for launch of the phase indicated; Should = strong differentiator within window; Could = roadmap candidate tracked in GAP·TM vs TicketHive. 'AFRICA' = leapfrog capability Ticketmaster lacks. 'Better' = we exceed TM's practice. REA spec sources for parity rows are tracked in the parity matrix (REA·Teardown Program)."),
     ],
 )
 
 NG3 = dict(
-    name="NG·TM-Parity Checklist",
+    name="TH·TM-Parity Checklist",
     title="Our Architecture 3 — Ticketmaster-Parity Minimum Requirement Checklist",
     subtitle="'Ticketmaster is the minimum requirement' — the contractual interpretation of that sentence, itemized with our approach per item.",
     col_widths=[28, 32, 32, 12],
     blocks=[
         dict(type="table", header=["Minimum requirement (TM reference)", "How Ticketmaster does it", "Our clean-room approach", "Phase"], aligns=["l", "l", "l", "c"], rows=[
             ["Virtual waiting room at on-sale", "Smart Queue: pre-queue page, randomized entry, pass-through admission", "Same mechanics, own implementation; admission rate = checkout-completion capacity", "P1"],
-            ["Rotating encrypted ticket credentials", "SafeTix: encrypted barcode rotates on refresh; screenshots fail", "Ngoma Pass: time-synchronized signed credentials (documented design-around); offline validity window", "P1"],
+            ["Rotating encrypted ticket credentials", "SafeTix: encrypted barcode rotates on refresh; screenshots fail", "TicketHive Pass: time-synchronized signed credentials (documented design-around); offline validity window", "P1"],
             ["Wallet passes", "Apple Wallet / Google Wallet with rotating codes", "Same + SMS/USSD claim for feature phones", "P1"],
             ["Transfer with per-event restrictions", "Link claim → new rotating credential; some events disable transfer", "Same + WhatsApp transfer + recipient phone verification", "P2"],
             ["Official resale with price caps", "Per-event caps set by artist/venue; escrowed payouts", "KYC identity-bound resale; caps; escrow; touts starved", "P2"],
@@ -199,7 +199,7 @@ NG3 = dict(
 )
 
 NG4 = dict(
-    name="NG·Technology Stack",
+    name="TH·Technology Stack",
     title="Our Architecture 4 — Technology Stack & Architecture",
     subtitle="Cloud-native where TM is mainframe-bound; offline-first where TM is cloud-dependent",
     col_widths=[20, 30, 32, 18],
@@ -231,7 +231,7 @@ NG4 = dict(
         dict(type="bullets", items=[
             "Scanners carry signed validation lists (event-issued credentials + revocation list) with periodic sync; every scan is locally journaled and dual-written on reconnect.",
             "Box office offline mode: cash sales queued with client-side sequence numbers; conflicts resolved by ledger ingest order.",
-            "Ngoma Pass offline window: credentials verifiable without network for a defined period; forced refresh after.",
+            "TicketHive Pass offline window: credentials verifiable without network for a defined period; forced refresh after.",
         ]),
         dict(type="section", text="Build vs buy"),
         dict(type="table", header=["Capability", "Build", "Buy / partner", "Why"], aligns=["l", "c", "l", "l"], rows=[
@@ -246,7 +246,7 @@ NG4 = dict(
 )
 
 NG5 = dict(
-    name="NG·Ledger Data Model",
+    name="TH·Ledger Data Model",
     title="Our Architecture 5 — Event-Sourced Economic Ledger (Data Model)",
     subtitle="Design pattern: the REA accounting ontology (Resources-Events-Agents, McCarthy 1982; ISO 15944-4) — distinct from the REA reverse-engineering toolkit used for teardown. Every ticket, fee and payout is an auditable economic event.",
     col_widths=[22, 30, 32, 18],
@@ -261,7 +261,7 @@ NG5 = dict(
         dict(type="section", text="Economic resources"),
         dict(type="table", header=["Resource", "Definition", "Units / attributes", ""], aligns=["l", "l", "l", "l"], rows=[
             ["Ticket inventory", "Issued/sellable admissions per event/zone/seat", "event_id, zone/seat, price tier, status", ""],
-            ["Admission right (credential)", "The claim a fan presents at the gate (Ngoma Pass)", "credential_id, holder, validity window, rotation seed", ""],
+            ["Admission right (credential)", "The claim a fan presents at the gate (TicketHive Pass)", "credential_id, holder, validity window, rotation seed", ""],
             ["Money balance (per rail/currency)", "Platform-held funds by rail: M-Pesa, MoMo, cards, NIP, cash", "rail, currency, amount, safeguarding account ref", ""],
             ["Escrow balance", "Event proceeds held pending milestones", "event_id, promoter, release schedule", ""],
             ["Voucher / agent float", "Prepaid retail/agent inventory (airtime-style)", "agent_id, float, commission rate", ""],
@@ -297,7 +297,7 @@ NG5 = dict(
             ["Venue", "Hosts events, box office", "Venue share, facility income", ""],
             ["Artist / rights holder", "Performs; royalty splits", "Guarantee/overage settlement", ""],
             ["Church department / group", "Block bookings, group codes", "Group ledger", ""],
-            ["Platform (Ngoma)", "Operates rails and ledger", "Fee revenue, safeguards", ""],
+            ["Platform (TicketHive)", "Operates rails and ledger", "Fee revenue, safeguards", ""],
             ["PSP / MNO", "Payment rail operator", "Rail settlement accounts", ""],
             ["Retail / cash agent", "Assisted sales, cash-in", "Float, commissions", ""],
             ["Tax authority", "VAT, WHT", "Payables", ""],
@@ -314,7 +314,7 @@ NG5 = dict(
             ["1", "Order placed (commitment)", "Ticket promise ↔ payment promise", "Order open; seat held (TTL 8 min)"],
             ["2", "PaymentReceived — M-Pesa STK push confirmed (Daraja webhook)", "Money ↔ order", "Rail balance ↑; escrow ↑ by face value"],
             ["3", "FeeEarned (fan 8% / client 3% / payments +0.7%)", "Fee ↔ service rendered", "Platform revenue ↑ (itemized)"],
-            ["4", "TicketSale + credential issued (Ngoma Pass)", "Ticket ↔ payment duality closed", "Inventory ↓; credential issued"],
+            ["4", "TicketSale + credential issued (TicketHive Pass)", "Ticket ↔ payment duality closed", "Inventory ↓; credential issued"],
             ["5", "WHTRemitted (if artist non-resident)", "Tax ↔ royalty", "Tax payable ↑"],
             ["6", "PayoutSent — T+0 instant (premium) or T+3 standard", "Escrow ↔ obligations", "Promoter/venue/artist rails paid; settlement sheet published"],
             ["7", "AdmissionScanned at gate (offline, synced)", "Consumption event", "Credential consumed; attendance ↑"],
@@ -324,7 +324,7 @@ NG5 = dict(
 )
 
 NG6 = dict(
-    name="NG·Payments & Settlement",
+    name="TH·Payments & Settlement",
     title="Our Architecture 6 — Payments & Settlement Design",
     subtitle="Multi-rail orchestration, safeguarding, instant payouts, FX honesty",
     col_widths=[22, 30, 32, 16],
@@ -351,7 +351,7 @@ NG6 = dict(
         dict(type="table", header=["Feature", "Standard", "Instant (premium)", "Note"], aligns=["l", "l", "l", "l"], rows=[
             ["Promoter/venue payout", "T+3 after event", "T+0 same-day (0.5% premium)", "vs industry T+weeks (est.)"],
             ["Escrow release", "Milestones: on-sale close, event day, +48h reconciliation", "Same, faster", "Promoter credit scoring gates advances"],
-            ["Multi-party splits", "Promoter / venue / artist / church / WHT / platform per contract", "Same", "Every split visible in Ngoma Ledger"],
+            ["Multi-party splits", "Promoter / venue / artist / church / WHT / platform per contract", "Same", "Every split visible in TicketHive Ledger"],
             ["Safeguarding", "Segregated accounts per market with partner banks; daily-reconciled escrow ledger; float income via partner-bank revenue share only", "—", "Compliance posture across all 10 markets"],
             ["Payout rails", "B2C mobile money disbursements, bank transfer", "—", "Respect per-country KYC tier limits"],
             ["Resale escrow", "Seller paid post-verified-admission (or post-sale per policy)", "—", "Fraud exposure control"],
@@ -375,14 +375,14 @@ NG6 = dict(
 )
 
 NG7 = dict(
-    name="NG·Security & Trust",
+    name="TH·Security & Trust",
     title="Our Architecture 7 — Security, Trust & Fraud Plan",
     subtitle="Trust is the product. Both of Ticketmaster's breaches were supply-chain failures — we design against that class from day one.",
     col_widths=[24, 32, 32, 16],
     blocks=[
         dict(type="section", text="Threat model → controls"),
         dict(type="table", header=["Threat", "Control", "Design note"], aligns=["l", "l", "l"], rows=[
-            ["Fake/screenshot tickets & touting", "Ngoma Pass rotating signed credentials; identity-bound KYC resale; caps", "Design-around documented for TM patent families; FTO memo before ship"],
+            ["Fake/screenshot tickets & touting", "TicketHive Pass rotating signed credentials; identity-bound KYC resale; caps", "Design-around documented for TM patent families; FTO memo before ship"],
             ["SIM-swap account takeover", "Telco SIM-swap-check APIs before high-value purchases/payouts; step-up verification", "Africa-specific vector — TM has no equivalent"],
             ["Bots at on-sale", "Randomized queue entry; per-payment-token limits; device fingerprinting; velocity rules; edge absorption", "Eras lesson: 3.5B requests absorbed at edge"],
             ["Door-list corruption / insider theft", "Immutable audit logs; per-steward scan attribution; randomized gate audits; dual-control adjustments", "Anti-corruption is a feature, not just security"],

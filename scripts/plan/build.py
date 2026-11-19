@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Build the Ngoma business plan workbook (36 sheets) using the xlsx skill design system."""
+"""Build the TicketHive business plan workbook (39 sheets) using the xlsx skill design system."""
 import sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openpyxl import Workbook
 import render  # applies warm palette on import
 
-import sheets_core, sheets_tm, sheets_rea, sheets_af, sheets_ng, sheets_biz, sheets_fin, sheets_exe
+import sheets_core, sheets_tm, sheets_rea, sheets_af, sheets_ng, sheets_biz, sheets_fin, sheets_exe, sheets_th
 
 ALL = (
     sheets_core.SHEETS
@@ -18,14 +18,15 @@ ALL = (
     + sheets_biz.SHEETS
     + sheets_fin.SHEETS
     + sheets_exe.SHEETS
+    + sheets_th.SHEETS
 )
 
-OUT = "/home/z/my-project/public/ngoma-business-plan.xlsx"
+OUT = "/home/z/my-project/public/tickethive-brand-plan.xlsx"
 
 def main():
-    assert len(ALL) == 36, f"Expected 36 sheets, got {len(ALL)}"
+    assert len(ALL) == 39, f"Expected 39 sheets, got {len(ALL)}"
     names = [s["name"] for s in ALL]
-    assert len(set(names)) == 36, "Duplicate sheet names"
+    assert len(set(names)) == 39, "Duplicate sheet names"
     for n in names:
         assert len(n) <= 31, f"Sheet name too long: {n} ({len(n)})"
 
@@ -34,7 +35,7 @@ def main():
         render.render_sheet(wb, spec, first=(i == 0))
 
     wb.properties.creator = "Z.ai"
-    wb.properties.title = "Ngoma — Pan-African Live Events Operating System · Business Plan v1.0"
+    wb.properties.title = "TicketHive — Where Africa Gathers · Pan-African Live Events Operating System · Business Plan v1.1"
     wb.properties.subject = "Ticketmaster teardown, REA program, African market, architecture, financials"
     wb.active = 0
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

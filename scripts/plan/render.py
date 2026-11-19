@@ -1,5 +1,5 @@
 """
-Ngoma business plan workbook — block renderer on top of the xlsx skill design system.
+TicketHive business plan workbook — block renderer on top of the xlsx skill design system.
 All colors/fonts/styles come from templates/base.py (single source of truth).
 """
 import sys, os, math, unicodedata
@@ -12,7 +12,7 @@ for _p in [XLSX_SKILL_DIR, os.path.join(XLSX_SKILL_DIR, "templates")]:
 import base as B  # xlsx skill design tokens & factories
 from openpyxl.styles import Alignment, Font, PatternFill
 
-B.use_palette_explicit("warm")  # warm terracotta — matches the Ngoma brand system
+B.use_palette_explicit("warm")  # warm terracotta — matches the TicketHive brand system
 
 
 def _dw(text):

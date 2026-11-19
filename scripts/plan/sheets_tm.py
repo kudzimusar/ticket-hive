@@ -108,7 +108,7 @@ TM2 = dict(
             ["FTC suit — resale limits & fees", "2025", "Alleges $3.7B resale fees 2019–2024 collected while favored brokers ignored limits; status (verify).", "Fair-resale enforcement must be real, not performative.", ""],
             ["DOJ settlement", "2026", "15% of face value fee cap; 13 amphitheater exclusivity divestitures; $280M fund; platform opening.", "The global leader's fee ceiling is now 15% — our 8% cap doubles the undercut.", ""],
         ]),
-        dict(type="note", text="Our answer (see NG·Capability Catalog, FIN·Unit Economics): all-in price displayed before checkout; fan service fee hard-capped at 8% of face; client (promoter/venue) fee 2.5–3.0%; payments passed through at cost + 0.5–0.8% margin; resale 8%; every fee itemized in the Ngoma Ledger, visible to fan and promoter alike."),
+        dict(type="note", text="Our answer (see TH·Capability Catalog, FIN·Unit Economics): all-in price displayed before checkout; fan service fee hard-capped at 8% of face; client (promoter/venue) fee 2.5–3.0%; payments passed through at cost + 0.5–0.8% margin; resale 8%; every fee itemized in the TicketHive Ledger, visible to fan and promoter alike."),
     ],
 )
 
@@ -172,7 +172,7 @@ TM4 = dict(
         dict(type="section", text="Brand furtherment rules (how TM grows the brand through partners)"),
         dict(type="table", header=["Rule area", "How it works", "Challenger note", ""], aligns=["l", "l", "l", "l"], rows=[
             ["Co-branding", "Venue/event pages 'powered by Ticketmaster'; tickets and confirmations carry TM + venue marks.", "Our white-label lets venues lead with THEIR brand — a venue-side selling point.", ""],
-            ["Sub-brand architecture", "Masterbrand + TM+ app + task sub-brands (Universe, Front Gate, TicketWeb, Tixcraft, Account Manager) bound by masterbrand visual guidelines.", "Keep sub-brands descriptive (Box Office, Ledger, Pass) — see NG·Venture sheet.", ""],
+            ["Sub-brand architecture", "Masterbrand + TM+ app + task sub-brands (Universe, Front Gate, TicketWeb, Tixcraft, Account Manager) bound by masterbrand visual guidelines.", "Keep sub-brands descriptive (Box Office, Ledger, Pass) — see TH·Venture sheet.", ""],
             ["Marketing development funds / co-op", "TM co-funds venue on-sale marketing (email blasts to TM's database, paid media around on-sales), often contractually tied to exclusivity; league partners get co-branded campaigns.", "We co-market without exclusivity — spend follows performance.", ""],
             ["Affiliate program", "Commission on completed orders; branded-bidding restrictions (no TM trademark in search ads).", "Standard — replicate cleanly (REA·Teardown target d).", ""],
             ["Press / PR", "Consolidated through Live Nation corporate comms; partners coordinate announcements.", "Challenger PR can be faster and local.", ""],
@@ -267,7 +267,7 @@ TM5 = dict(
         ]),
         dict(type="section", text="Digital ticketing & access control"),
         dict(type="table", header=["Capability", "How TM does it", "Our approach"], aligns=["l", "l", "l"], rows=[
-            ["SafeTix rotating barcodes", "Encrypted barcode rotates on refresh cycle (seconds-to-minutes); only live barcode in app/wallet scans; screenshots fail", "Ngoma Pass: time-synchronized signed credentials of our own construction (design-around, documented)"],
+            ["SafeTix rotating barcodes", "Encrypted barcode rotates on refresh cycle (seconds-to-minutes); only live barcode in app/wallet scans; screenshots fail", "TicketHive Pass: time-synchronized signed credentials of our own construction (design-around, documented)"],
             ["Offline grace", "Barcodes valid without connectivity for a limited window (several hours, verify) before refresh required", "Defined offline validity window + signed revocation lists on scanners"],
             ["Wallet passes", "Apple Wallet / Google Wallet with rotating codes", "Same, plus SMS/USSD claim for feature phones"],
             ["NFC", "Tap-to-enter at equipped venues via Presence hardware", "NFC where hardware exists; QR everywhere else"],

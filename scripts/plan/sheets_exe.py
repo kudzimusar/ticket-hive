@@ -10,7 +10,7 @@ EXE1 = dict(
         dict(type="section", text="Phases"),
         dict(type="table", header=["Phase", "Months", "Objectives & deliverables", "Exit criteria", "Team"], aligns=["c", "c", "l", "l", "r"], rows=[
             ["0 · Foundation", "0–3", "Legal: entity setup, counsel retained, clean-room program approved, patent clearance protocol executed. REA: teardown campaigns on web + Android + public APIs; evidence vault stood up. Team: core 8. Supply: 20 anchor promoter LOIs per launch market. Payments: PSP/MNO agreements signed (Daraja, Paystack/Flutterwave, Ozow/cards).", "Counsel sign-off on teardown target matrix; 40 LOIs total; banking + safeguarding live", "8"],
-            ["1 · MVP", "3–9", "Launch KE + ZA: mobile-money + card checkout, all-in pricing, Ngoma Pass credentials, scanner apps (offline-first), box office POS, promoter dashboards, T+3 settlement (T+0 premium), door lists & comps, fraud rules. Lighthouse events: 1 international tour + 1 church convention per city.", "550k+ tickets run-rate; 99.99% on-sale uptime; fraud <0.3% GMV; promoter NPS >40", "18"],
+            ["1 · MVP", "3–9", "Launch KE + ZA: mobile-money + card checkout, all-in pricing, TicketHive Pass credentials, scanner apps (offline-first), box office POS, promoter dashboards, T+3 settlement (T+0 premium), door lists & comps, fraud rules. Lighthouse events: 1 international tour + 1 church convention per city.", "550k+ tickets run-rate; 99.99% on-sale uptime; fraud <0.3% GMV; promoter NPS >40", "18"],
             ["2 · Scale", "9–18", "NG + GH entry (Wave 2); WhatsApp bot commerce; USSD ordering; supermarket till syndication pilot; KYC resale marketplace; season tickets & memberships; agent cash-in network; comp/door-list console v2.", "1.5M tickets; WhatsApp channel >20% of sales; resale attach live", "32"],
             ["3 · Pan-African", "18–30", "TZ/UG/MA/EG entry (7 markets); sponsorship & advertising products (consent-gated); white-label venue/bank stores; RFID cashless pilots; dynamic pricing (opt-in); season migration importers; licensing groundwork (KE/ZA own-PSP).", "7 markets; $70M GMV run-rate; Series A deployed; instant payouts in all markets", "55"],
             ["4 · Platform", "30–48", "Own PSP licenses (KE, ZA); data & insights products; cross-border tour settlement with FX netting; adjacent verticals deepening (church, sports, conferences); loyalty program evaluation.", "14 markets; EBITDA positive; >50% of GMV on instant payouts", "105"],
@@ -105,14 +105,14 @@ EXE3 = dict(
 )
 
 GAP1 = dict(
-    name="GAP·TM vs Ngoma",
-    title="Gap Analysis — Ticketmaster vs Ngoma Coverage (+ Candidate Additions)",
+    name="GAP·TM vs TicketHive",
+    title="Gap Analysis — Ticketmaster vs TicketHive Coverage (+ Candidate Additions)",
     subtitle="The review sheet: every capability and minute business detail, our coverage status, and what could still be added. Status: Covered / Partial / Open.",
     col_widths=[26, 30, 26, 12, 34],
     tab="FFC000",
     blocks=[
         dict(type="section", text="A. Ticketmaster's overlooked-but-critical details — do we cover them?"),
-        dict(type="table", header=["Detail (from TM research)", "Ticketmaster practice", "Ngoma plan", "Status", "What we could add"], aligns=["l", "l", "l", "c", "l"], rows=[
+        dict(type="table", header=["Detail (from TM research)", "Ticketmaster practice", "TicketHive plan", "Status", "What we could add"], aligns=["l", "l", "l", "c", "l"], rows=[
             ["Advances recoupment waterfall", "Signing bonuses recouped from venue fee share; roll into renewals [R1]", "No advances; service credits instead", "Covered", "Performance-based bonus pool"],
             ["Artist/promoter holdbacks (5–10% of house)", "Comp + hold blocks pre-on-sale [R1]", "Holds & allocations engine P1", "Covered", "Hold analytics + release automation"],
             ["ADA / accessible seating workflows", "Dedicated request flows, companion seats [R1]", "Parity workflows P2", "Covered", "Accessibility concierge desk"],
@@ -139,7 +139,7 @@ GAP1 = dict(
             ["Spotify-class distribution channel", "TM integrated into Spotify 'Reserved' (Jun 2026) [R1 V]", "Open", "Open", "Music-streaming partnerships (Boomplay, Audiomack — Africa-first twist)"],
         ]),
         dict(type="section", text="B. Technology overlooked details (from TM tech research) — coverage"),
-        dict(type="table", header=["Detail", "Ticketmaster practice", "Ngoma plan", "Status", "What we could add"], aligns=["l", "l", "l", "c", "l"], rows=[
+        dict(type="table", header=["Detail", "Ticketmaster practice", "TicketHive plan", "Status", "What we could add"], aligns=["l", "l", "l", "c", "l"], rows=[
             ["Seat-hold TTL abuse (bots stranding inventory)", "Hold TTLs 5–10 min [R2]", "Hold-reclaim + captcha-gated holds", "Covered", "Behavioral hold-abuse scoring"],
             ["Queue fairness algorithm", "Randomized at entry [R2]", "Same, own implementation", "Covered", "Loyalty-weighted fairness option"],
             ["Admission pass-through rate control", "Admit at checkout-completion rate [R2]", "Same design principle", "Covered", "—"],
@@ -227,7 +227,7 @@ GAP2 = dict(
         ]),
         dict(type="section", text="Venture decisions still open"),
         dict(type="table", header=["Decision", "Options", "Owner", "Deadline", "Priority"], aligns=["l", "l", "l", "l", "c"], rows=[
-            ["Final brand (Ngoma vs alternatives)", "Ngoma / Sawa / Tiketi / reserves", "CEO", "Before pre-seed close", "Critical"],
+            ["Final brand (TicketHive vs alternatives)", "TicketHive / Sawa / Tiketi / reserves", "CEO", "Before pre-seed close", "Critical"],
             ["HoldCo jurisdiction", "Mauritius / Delaware", "CEO + counsel", "Before Seed", "High"],
             ["Mobile app framework", "React Native / Kotlin Multiplatform / Flutter", "CTO", "Phase 1 build start", "High"],
             ["Own-license acceleration trigger", "Volume threshold for KE/ZA filings", "CEO + Compliance", "Phase 3 review", "Medium"],

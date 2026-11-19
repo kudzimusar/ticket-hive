@@ -9,12 +9,12 @@ W2 = [30, 60]
 
 COVER = dict(
     name="Cover & Guide",
-    title="NGOMA — Africa's Live Events Operating System · Business Plan v1.0",
-    subtitle="Working title · Prepared 19 November 2026 · 36 worksheets · Confidential — internal strategy document",
+    title="TicketHive — Africa's Live Events Operating System · Business Plan v1.0",
+    subtitle="TicketHive · Prepared 19 November 2026 · 39 worksheets · Confidential — internal strategy document",
     col_widths=[24, 32, 30, 30, 24],
     blocks=[
         dict(type="kv", rows=[
-            ("Venture (working title)", "NGOMA — a pan-African ticketing, payments and settlement platform for live events."),
+            ("Venture", "TicketHive — a pan-African ticketing, payments and settlement platform for live events. Tagline: Where Africa Gathers."),
             ("Mandate", "Clone Ticketmaster's capabilities using REA — Reverse Engineer Anything (github.com/morluto/rea) — then exceed it for Africa. Ticketmaster is the minimum requirement bar."),
             ("Mission", "Make every African event ticketable, payable and trustworthy — and settle every shilling, naira, rand and cedi transparently, in hours, not weeks."),
             ("Method", "Three moves: (1) systematic REA teardown of the leader's public surfaces, (2) clean-room rebuild to full feature parity, (3) Africa-first leapfrog: mobile money, USSD & WhatsApp ordering, offline-tolerant venues, instant payouts, an event-sourced economic ledger."),
@@ -22,9 +22,9 @@ COVER = dict(
         ]),
         dict(type="section", text="How to use this workbook"),
         dict(type="bullets", items=[
-            "Read Executive Summary, then NG·Business Model Canvas for the shape of the venture.",
-            "Reviewers asked to find what is missing: go straight to GAP·TM vs Ngoma (capability-by-capability coverage + candidate additions) and GAP·Open Questions (what still needs primary verification).",
-            "Ticketmaster teardown sheets (TM· prefix) are the specification of the minimum bar; NG· sheets are our answer; AF· sheets are the market reality; FIN·/EXE· are the numbers and the plan.",
+            "Read Executive Summary, then TH·Business Model Canvas for the shape of the venture.",
+            "Reviewers asked to find what is missing: go straight to GAP·TM vs TicketHive (capability-by-capability coverage + candidate additions) and GAP·Open Questions (what still needs primary verification).",
+            "Ticketmaster teardown sheets (TM· prefix) are the specification of the minimum bar; TH· sheets are our answer; AF· sheets are the market reality; FIN·/EXE· are the numbers and the plan.",
             "Every research-backed row carries a source tag. Numbers marked (est.) or (verify) must be confirmed against primary sources before any external use (investors, partners, press).",
             "Legal clean-room rules in REA·Legal Guardrails are binding on the whole program: features and ideas are fair game; code, patents and trademarks are not.",
         ]),
@@ -39,7 +39,7 @@ COVER = dict(
             ["[E] / (est.)", "Estimate", "Reasoned inference; material to the plan but requires primary confirmation.", "", ""],
             ["(verify)", "Open item", "Flagged for follow-up; tracked in GAP·Open Questions.", "", ""],
         ]),
-        dict(type="section", text="Workbook map — 36 worksheets in 10 sections"),
+        dict(type="section", text="Workbook map — 39 worksheets in 11 sections"),
         dict(type="table", header=["Section", "Sheets", "What is inside", "", ""], aligns=["l", "c", "l", "l", "l"], rows=[
             ["A. Cover & Guide", "1", "This sheet — orientation, legend, map.", "", ""],
             ["B. Executive", "2", "Executive Summary; Venture Definition & Brand.", "", ""],
@@ -50,9 +50,10 @@ COVER = dict(
             ["G. Business Systems", "4", "Brand & GTM; partnerships & integrations; contracts & legal framework; team & operations.", "", ""],
             ["H. Financials", "3", "Assumptions; 5-year projections; unit economics & funding.", "", ""],
             ["I. Execution", "3", "Roadmap & milestones; KPIs; risk register.", "", ""],
-            ["J. Gap Analysis & Sources", "3", "TM vs Ngoma coverage + candidate additions; open questions; sources & references.", "", ""],
+            ["J. Gap Analysis & Sources", "3", "TM vs TicketHive coverage + candidate additions; open questions; sources & references.", "", ""],
+            ["K. TicketHive Brand System", "3", "Brand identity system (name, logo, color, type, voice); brand architecture & naming rules; launch & GTM plan.", "", ""],
         ]),
-        dict(type="note", text="Working title 'Ngoma' — from Bantu languages across East, Central and Southern Africa: drum, music, dance, celebration. Final brand subject to trademark clearance (NG·Brand & GTM). Ticketmaster, SafeTix, Verified Fan, Universe, Front Gate and Account Manager are trademarks of Live Nation Entertainment, Inc. and its subsidiaries. This plan is an independent competitive analysis and is not affiliated with, or endorsed by, Live Nation Entertainment."),
+        dict(type="note", text="Brand name 'TicketHive' — decided 19 November 2026 (supersedes working title 'Ngoma'). The name fuses the category (ticket) with the hive metaphor: hexagon cells tile like venue seats, the swarm is the crowd, honey is the golden moment — 'Where Africa Gathers.' Trademark clearance and first-to-file registrations remain a pre-launch condition in all launch markets (see TH·Brand Architecture). Ticketmaster, SafeTix, Verified Fan, Universe, Front Gate and Account Manager are trademarks of Live Nation Entertainment, Inc. and its subsidiaries. This plan is an independent competitive analysis and is not affiliated with, or endorsed by, Live Nation Entertainment."),
     ],
 )
 
@@ -102,7 +103,7 @@ EXEC = dict(
         ], total=["Total to profitability", 15750000, "", "", ""]),
         dict(type="section", text="The ask of this document's reviewers"),
         dict(type="bullets", items=[
-            "GAP·TM vs Ngoma lists every Ticketmaster capability and minute business detail we could identify, our coverage status, and candidate additions — mark what is still missing that we should add.",
+            "GAP·TM vs TicketHive lists every Ticketmaster capability and minute business detail we could identify, our coverage status, and candidate additions — mark what is still missing that we should add.",
             "GAP·Open Questions lists every (verify) item — assign owners for primary confirmation.",
             "FIN·Assumptions — challenge the numbers; the model is transparent by design (same spirit as the product).",
         ]),
@@ -119,9 +120,9 @@ VENTURE = dict(
         dict(type="kv", rows=[
             ("Mission", "Make every African event ticketable, payable and trustworthy — and settle every shilling transparently."),
             ("Vision", "The operating system of African live events: the rails on which tickets, money and trust move from fan to promoter to artist."),
-            ("Positioning statement", "For African fans, promoters and venues who are failed by cash gates, WhatsApp DMs and card-centric foreign platforms, Ngoma is the live-events operating system that makes buying, selling and settling tickets instant, transparent and local — because it is built on mobile money, works offline, and shows everyone exactly where the money went."),
+            ("Positioning statement", "For African fans, promoters and venues who are failed by cash gates, WhatsApp DMs and card-centric foreign platforms, TicketHive is the live-events operating system that makes buying, selling and settling tickets instant, transparent and local — because it is built on mobile money, works offline, and shows everyone exactly where the money went."),
             ("What we refuse to be", "A fee machine with drip pricing and exclusive lock-ins. All-in pricing from day one. Fan service fee capped at 8%. No exclusivity clauses. Promoters own their fan data. The ledger is the proof."),
-            ("Legal form (planned)", "HoldCo (Mauritius or Delaware — tax/regulatory decision pending advice) with country subsidiaries: Ngoma (Pty) Ltd South Africa, Ngoma Ltd Kenya, Ngoma Ltd Nigeria, etc. Partner-PSP licensing model first; own payment licenses in KE/ZA from Phase 4."),
+            ("Legal form (planned)", "HoldCo (Mauritius or Delaware — tax/regulatory decision pending advice) with country subsidiaries: TicketHive (Pty) Ltd South Africa, TicketHive Ltd Kenya, TicketHive Ltd Nigeria, etc. Partner-PSP licensing model first; own payment licenses in KE/ZA from Phase 4."),
         ]),
         dict(type="section", text="Objectives (3-year horizon)"),
         dict(type="bullets", items=[
@@ -138,20 +139,22 @@ VENTURE = dict(
             ["Built for Africa", "USSD, WhatsApp, M-Pesa/MoMo, offline scanning, load-shedding kits, local languages, group checkout.", "Card-centric assumptions (15–30% international card declines on African merchants [R4][E]).", ""],
             ["Trust as product", "Immutable audit trails, randomized gate audits, dual-control payouts, in-app dispute flow.", "Screenshot-verified M-Pesa payments and gate corruption [R4].", ""],
         ]),
-        dict(type="section", text="Brand options — working title and alternatives"),
-        dict(type="table", header=["Option", "Meaning / rationale", "Pros", "Cons / risks", ""], aligns=["l", "l", "l", "l", "l"], rows=[
-            ["Ngoma (primary, working title)", "Bantu-family word across East/Central/Southern Africa: drum, music, dance, celebration.", "Event-native meaning; warm, African, pronounceable in most launch markets; short.", "Multiple local meanings (also 'drum/medicine' contexts); must clear trademarks in 10+ markets.", ""],
-            ["Sawa", "Swahili for 'okay / fair / square'.", "Positive trust association; extremely short.", "Generic word — trademark distinctiveness risk; heavy fintech reuse.", ""],
-            ["Tiketi", "Swahili for 'ticket'.", "Category-descriptive, instantly understood.", "Descriptive marks are hard to register and defend.", ""],
-            ["Kanga Live / Bomani / Zamani", "Alternatives held in reserve.", "Varying distinctiveness.", "To be re-scored after Ngoma clearance search.", ""],
-            ["Decision criteria", "Trademark clearance in all 10 launch markets + ARIPO/OAPI designations; .com/.africa domains and socials; pronunciation across English/French/Portuguese/Swahili/Amharic/Arabic; no Live Nation confusion.", "First-to-file regimes dominate in Africa — file before any public marketing (see REA·Legal Guardrails, Africa IP).", "", ""],
+        dict(type="section", text="Name decision — record of choice"),
+        dict(type="table", header=["Option", "Meaning / rationale", "Verdict", ""], aligns=["l", "l", "l", "l"], rows=[
+            ["TicketHive (DECIDED)", "Ticket (category clarity) + Hive (community, honeycomb hexagon = ticket shape, swarm = crowd, honey = golden moments). Tagline: 'Where Africa Gathers.'", "Selected 19 Nov 2026. Distinctive, pronounceable across English/French/Portuguese/Swahili/Amharic/Arabic launch markets; .com/.africa/socials secured (verify); logo system delivered (TH·Brand Identity).", ""],
+            ["Ngoma (former working title)", "Bantu-family word: drum, music, dance, celebration.", "Retired — multiple local meanings; weaker trademark distinctiveness; superseded by TicketHive.", ""],
+            ["Sawa / Tiketi / Kanga Live", "Alternatives held in reserve.", "Keep on file for future sub-brands or market-specific products.", ""],
+            ["Decision criteria", "Trademark clearance in all 10 launch markets + ARIPO/OAPI designations; domains and socials; pronunciation across launch languages; no Live Nation confusion.", "First-to-file regimes dominate in Africa — file before any public marketing (see REA·Legal Guardrails, Africa IP).", ""],
         ]),
-        dict(type="section", text="Sub-brand architecture (proposed)"),
+        dict(type="section", text="Sub-brand architecture (the Hive family)"),
         dict(type="table", header=["Sub-brand", "Product", "Naming rule", ""], aligns=["l", "l", "l", "l"], rows=[
-            ["Ngoma", "Consumer marketplace (web, PWA, apps, WhatsApp, USSD).", "Masterbrand carries the trust promise.", ""],
-            ["Ngoma Box Office", "B2B suite for promoters/venues: inventory, allocations, season tickets, POS, door lists, CRM.", "Descriptive suffix; no cutesy names.", ""],
-            ["Ngoma Ledger", "Event-sourced settlement & payout engine (also the transparency proof surface).", "Leads the B2B sales story.", ""],
-            ["Ngoma Pass", "Rotating encrypted credential (our SafeTix-equivalent, patent design-around).", "Deliberately distinct from any Live Nation mark.", ""],
+            ["TicketHive", "Consumer marketplace (web, PWA, apps, WhatsApp, USSD).", "Masterbrand carries the trust promise.", ""],
+            ["HiveBiz", "B2B suite for promoters/venues: inventory, allocations, season tickets, POS, door lists, CRM.", "'Hive' prefix + functional suffix; hive keeps the family resemblance.", ""],
+            ["HivePay", "Payments & mobile-money rails (M-Pesa, MoMo, Airtel, Orange, cards, banks) + settlement float.", "Never a consumer-facing bank brand; regulated entity names may differ.", ""],
+            ["HivePass", "Fan identity, loyalty & rotating encrypted ticket credential (our SafeTix-equivalent, patent design-around).", "Deliberately distinct from any Live Nation mark.", ""],
+            ["HiveProtect", "Anti-fraud, bot defense, identity-bound resale.", "Trust vocabulary lives at product level.", ""],
+            ["HiveAccess", "Access control: offline-tolerant scanners, NFC wristbands, door lists.", "Hardware family brand.", ""],
+            ["HiveScout", "Data & insights for promoters: demand heatmaps, pricing guidance, market reports.", "Insight vocabulary; never sold as fan data (privacy promise).", ""],
         ]),
         dict(type="note", text="Brand rule of the clean-room program: no Ticketmaster marks, trade dress, look-alike naming or copied microcopy anywhere — including internal documents that might leak (see REA·Legal Guardrails)."),
     ],

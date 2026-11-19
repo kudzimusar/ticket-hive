@@ -26,7 +26,7 @@ FIN1 = dict(
         dict(type="section", text="Costs & operations"),
         dict(type="table", header=["Assumption", "Basis", "Y1", "Sensitivity", "Confidence"], aligns=["l", "l", "r", "l", "c"], rows=[
             ["Technology & infrastructure", "Cloud (af-south-1), licenses, REA program tooling", "$450k -> $4.4M Y5", "On-sale burst costs", "[plan]"],
-            ["People", "Headcount plan (NG·Team & Operations)", "$1.0M -> $7.0M Y5", "Senior hiring market", "[plan]"],
+            ["People", "Headcount plan (TH·Team & Operations)", "$1.0M -> $7.0M Y5", "Senior hiring market", "[plan]"],
             ["Sales & marketing", "Supply-first GTM; fan CAC $0.45 target", "$700k -> $5.0M Y5", "CAC inflation", "[plan]"],
             ["Support & operations", "24/7 gate-hour; December surge; hardware-as-a-service", "$350k -> $2.6M Y5", "Ticket volume", "[plan]"],
             ["G&A & legal", "Counsel retainers, insurance (E&O/IP/cyber), filings", "$500k -> $2.8M Y5", "Licensing timelines", "[plan]"],

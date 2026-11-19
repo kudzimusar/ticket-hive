@@ -2,14 +2,14 @@
 """Sheets 24-27: Business systems — brand/GTM, partnerships, contracts, team."""
 
 BIZ1 = dict(
-    name="NG·Brand & GTM",
+    name="TH·Brand & GTM",
     title="Business Systems 1 — Brand, Marketing & Go-To-Market",
     subtitle="Supply-first, WhatsApp-native, diaspora-aware. The fair ticketing company.",
     col_widths=[22, 34, 30, 18],
     blocks=[
         dict(type="section", text="Positioning & messaging house"),
         dict(type="kv", rows=[
-            ("Positioning statement", "For African fans, promoters and venues failed by cash gates, WhatsApp DMs and card-centric foreign platforms, Ngoma is the live-events operating system that makes buying, selling and settling tickets instant, transparent and local."),
+            ("Positioning statement", "For African fans, promoters and venues failed by cash gates, WhatsApp DMs and card-centric foreign platforms, TicketHive is the live-events operating system that makes buying, selling and settling tickets instant, transparent and local."),
             ("Message pillars", "1) Fair: all-in price, fee capped at 8%, no drip pricing. 2) Local: M-Pesa/MoMo/USSD/WhatsApp/cash agents. 3) Fast: instant payouts, instant refunds to wallet. 4) Honest: the ledger shows where every shilling went. 5) Undefeatable: tickets that cannot be faked."),
             ("Proof points", "Fee cap 8% vs TM's US-capped 15% (and historical 20–30%); T+0 payouts vs T+weeks; non-exclusive contracts; promoter-owned fan data; offline gates that never stop scanning."),
             ("Tone", "Warm, plain-spoken, multilingual. No dark patterns anywhere in the funnel — ever."),
@@ -58,7 +58,7 @@ BIZ1 = dict(
 )
 
 BIZ2 = dict(
-    name="NG·Partnerships",
+    name="TH·Partnerships",
     title="Business Systems 2 — Partnerships & Integration Map",
     subtitle="What we need, from whom, by when — with fallbacks",
     col_widths=[22, 30, 26, 10, 20],
@@ -90,7 +90,7 @@ BIZ2 = dict(
 )
 
 BIZ3 = dict(
-    name="NG·Contracts & Legal",
+    name="TH·Contracts & Legal",
     title="Business Systems 3 — Contracts & Legal Framework (Our Paper)",
     subtitle="The anti-Ticketmaster contract stack — every clause is a sales pitch",
     col_widths=[24, 34, 30, 16],
@@ -123,8 +123,8 @@ BIZ3 = dict(
         ]),
         dict(type="section", text="IP strategy (ours)"),
         dict(type="bullets", items=[
-            "Trademarks: file 'Ngoma' (and final brand) nationally in ZA, NG, KE, GH, EG, MA, ET + ARIPO/OAPI designations + Madrid where available — BEFORE any public marketing (first-to-file regimes).",
-            "Patents (PCT): Ngoma Pass rotating-credential design-around; offline settlement sync; USSD ordering flows; mobile-money payout orchestration. File before any public demo (narrow grace periods).",
+            "Trademarks: file 'TicketHive' (and final brand) nationally in ZA, NG, KE, GH, EG, MA, ET + ARIPO/OAPI designations + Madrid where available — BEFORE any public marketing (first-to-file regimes).",
+            "Patents (PCT): TicketHive Pass rotating-credential design-around; offline settlement sync; USSD ordering flows; mobile-money payout orchestration. File before any public demo (narrow grace periods).",
             "Defensive publications for non-patented heuristics (queue fairness, anti-fraud rules).",
             "OSS compliance: SPDX/SBOM scanning every release (also protects against contamination claims).",
             "Clean-room documentation: spec/impl separation records, evidence vault, FTO memos — maintained indefinitely.",
@@ -132,7 +132,7 @@ BIZ3 = dict(
         dict(type="section", text="Corporate structure & tax"),
         dict(type="bullets", items=[
             "HoldCo options: Mauritius (treaty network, Africa-familiar) vs Delaware (investor familiarity) — decision with tax counsel before Seed.",
-            "Country subsidiaries: Ngoma (Pty) Ltd ZA; Ngoma Ltd KE; Ngoma Ltd NG; branch/partner entities per Wave 2–3 market.",
+            "Country subsidiaries: TicketHive (Pty) Ltd ZA; TicketHive Ltd KE; TicketHive Ltd NG; branch/partner entities per Wave 2–3 market.",
             "VAT engine: split invoicing face value vs fees vs facility charges per market rate; WHT certificates auto-issued for artist payouts.",
             "Transfer pricing policy for intercompany platform fees — set up before multi-market operations.",
         ]),
@@ -140,7 +140,7 @@ BIZ3 = dict(
 )
 
 BIZ4 = dict(
-    name="NG·Team & Operations",
+    name="TH·Team & Operations",
     title="Business Systems 4 — Team, Hiring & Operations",
     subtitle="18 people at MVP to ~105 at Year 5; gate-hour support across GMT–GMT+3",
     col_widths=[22, 30, 30, 16],
