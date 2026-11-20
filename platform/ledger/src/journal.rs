@@ -62,7 +62,8 @@ impl RefundGuard {
         if refunded + amount > captured {
             return Err(JournalError::RefundsExceedCaptured(payment_id.to_string()));
         }
-        self.refunded.insert(payment_id.to_string(), refunded + amount);
+        self.refunded
+            .insert(payment_id.to_string(), refunded + amount);
         Ok(())
     }
     fn record_capture(&mut self, payment_id: &str, amount: u64) {
@@ -112,17 +113,26 @@ impl Journal for InMemoryJournal {
             return Err(JournalError::Duplicate(format!("{key} at seq {seq}")));
         }
         // dual control on manual adjustments (view 10 CONTROL)
-        if let EconomicEvent::ManualAdjustment { approver_a, approver_b, .. } = &event {
+        if let EconomicEvent::ManualAdjustment {
+            approver_a,
+            approver_b,
+            ..
+        } = &event
+        {
             if approver_a == approver_b || approver_a.is_empty() || approver_b.is_empty() {
                 return Err(JournalError::DualControlRequired);
             }
         }
         // Σ refunds ≤ captured (view 16 PROPERTY)
         match &event {
-            EconomicEvent::PaymentCaptured { payment_id, amount, .. } => {
+            EconomicEvent::PaymentCaptured {
+                payment_id, amount, ..
+            } => {
                 inner.guard.record_capture(payment_id, *amount);
             }
-            EconomicEvent::RefundIssued { payment_id, amount, .. } => {
+            EconomicEvent::RefundIssued {
+                payment_id, amount, ..
+            } => {
                 inner.guard.check_and_record(payment_id, *amount)?;
             }
             _ => {}
@@ -132,7 +142,8 @@ impl Journal for InMemoryJournal {
             seq,
             event_key: key.clone(),
             kind: kind_of(&event).to_string(),
-            payload_json: serde_json::to_string(&event).map_err(|e| JournalError::Pg(e.to_string()))?,
+            payload_json: serde_json::to_string(&event)
+                .map_err(|e| JournalError::Pg(e.to_string()))?,
             postings: event.postings(),
             created_at: Utc::now(),
         };
@@ -156,7 +167,7 @@ impl Journal for InMemoryJournal {
             }
         }
         let mut balances: Vec<Balance> = folded.into_values().collect();
-        balances.sort_by(|a, b| a.account.to_string().cmp(&b.account.to_string()));
+        balances.sort_by_key(|a| a.account.to_string());
         Ok(balances)
     }
 
@@ -226,16 +237,20 @@ impl Journal for PgJournal {
             return Err(JournalError::Duplicate(key));
         };
         for p in &postings {
-            sqlx::query("INSERT INTO ledger_postings (event_seq, account, dr, cr) VALUES ($1, $2, $3, $4)")
-                .bind(seq)
-                .bind(p.account.to_string())
-                .bind(p.dr as i64)
-                .bind(p.cr as i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| JournalError::Pg(e.to_string()))?;
+            sqlx::query(
+                "INSERT INTO ledger_postings (event_seq, account, dr, cr) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(seq)
+            .bind(p.account.to_string())
+            .bind(p.dr as i64)
+            .bind(p.cr as i64)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| JournalError::Pg(e.to_string()))?;
         }
-        tx.commit().await.map_err(|e| JournalError::Pg(e.to_string()))?;
+        tx.commit()
+            .await
+            .map_err(|e| JournalError::Pg(e.to_string()))?;
         Ok(seq as u64)
     }
 
@@ -309,7 +324,10 @@ mod tests {
                 webhook_receipt_hash: "hash".into(),
             })
             .await;
-        assert!(matches!(dup, Err(JournalError::Duplicate(_))), "webhook dedup: exactly one economic event");
+        assert!(
+            matches!(dup, Err(JournalError::Duplicate(_))),
+            "webhook dedup: exactly one economic event"
+        );
         assert_eq!(journal.len().await.unwrap(), 1);
     }
 
@@ -361,7 +379,10 @@ mod tests {
                 reason: "too much".into(),
             })
             .await;
-        assert!(matches!(still_over, Err(JournalError::RefundsExceedCaptured(_))));
+        assert!(matches!(
+            still_over,
+            Err(JournalError::RefundsExceedCaptured(_))
+        ));
     }
 
     #[tokio::test]
@@ -402,6 +423,10 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(journal.len().await.unwrap(), 2, "refund appends — history never edited");
+        assert_eq!(
+            journal.len().await.unwrap(),
+            2,
+            "refund appends — history never edited"
+        );
     }
 }

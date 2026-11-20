@@ -8,5 +8,5 @@
 pub mod snapshot;
 pub mod sync;
 
-pub use snapshot::{SignedSnapshot, SnapshotChain, ChainError};
+pub use snapshot::{ChainError, SignedSnapshot, SnapshotChain};
 pub use sync::{ScanRecord, ScanResult, SyncOutcome, SyncQueue};

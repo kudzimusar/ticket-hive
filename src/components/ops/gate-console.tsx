@@ -98,7 +98,7 @@ export function GateConsole() {
   return (
     <div className="max-w-4xl mx-auto grid gap-6 lg:grid-cols-[400px_1fr]">
       {/* scanner */}
-      <div>
+      <div className="min-w-0">
         <Card className="border-[#3A2E1E] bg-[#2A2117]">
           <CardContent className="p-5">
             <div className="flex items-center justify-between mb-4">
@@ -124,7 +124,7 @@ export function GateConsole() {
                   key={l}
                   onClick={() => setLane(l)}
                   aria-pressed={lane === l}
-                  className={`flex-1 rounded-lg border py-2 text-xs font-mono transition-colors ${
+                  className={`flex-1 min-w-0 rounded-lg border py-2 text-xs font-mono transition-colors ${
                     lane === l ? "border-[#F6C453] text-[#F6C453] bg-[#F6C453]/10" : "border-[#3A2E1E] text-[#8A7A5C]"
                   }`}
                 >
@@ -138,7 +138,7 @@ export function GateConsole() {
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
                 placeholder="10-char code"
-                className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC] font-mono tracking-widest"
+                className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC] font-mono tracking-widest min-w-0 flex-1"
                 aria-label="Pass code"
                 maxLength={10}
                 onKeyDown={(e) => { if (e.key === "Enter") void scan(); }}
@@ -180,7 +180,7 @@ export function GateConsole() {
       </div>
 
       {/* scan log */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-[#3A2E1E] bg-[#2A2117] min-w-0">
         <CardContent className="p-5">
           <h2 className="font-outfit text-lg font-bold text-[#FAF5EC] mb-1">Append-only scan log</h2>
           <p className="text-xs text-[#8A7A5C] mb-4">

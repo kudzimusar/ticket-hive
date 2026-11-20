@@ -3,8 +3,13 @@
 //! duplicate webhook replay, PSP timeout. The engine-core reference service
 //! implements the same matrix for the live demos.
 
-use crate::common::{InMemoryReceiptStore, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore};
-use crate::{paynow::PaynowRail, paypal::PaypalRail, paystack::PaystackRail, stripe::StripeRail, CreateIntent, PaymentRail, RailError, RailKind, RefundRequest, SettlementReport};
+use crate::common::{
+    InMemoryReceiptStore, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore,
+};
+use crate::{
+    paynow::PaynowRail, paypal::PaypalRail, paystack::PaystackRail, stripe::StripeRail,
+    PaymentRail, RailError, RailKind,
+};
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -28,7 +33,11 @@ pub enum SandboxOutcome {
 
 impl SandboxTransport {
     pub fn new(outcome: SandboxOutcome, delay_ms: u64) -> Self {
-        Self { delay_ms, outcome, pending_confs: Mutex::new(HashMap::new()) }
+        Self {
+            delay_ms,
+            outcome,
+            pending_confs: Mutex::new(HashMap::new()),
+        }
     }
 }
 
@@ -49,7 +58,9 @@ impl PspTransport for SandboxTransport {
         let mut pending = self.pending_confs.lock().expect("pending");
         let due = pending
             .entry(provider_txn_id.to_string())
-            .or_insert_with(|| std::time::Instant::now() + std::time::Duration::from_millis(self.delay_ms));
+            .or_insert_with(|| {
+                std::time::Instant::now() + std::time::Duration::from_millis(self.delay_ms)
+            });
         if std::time::Instant::now() >= *due {
             Ok(PspStatus::Succeeded) // delayed mobile-money confirmation honored inside PAYMENT_PENDING TTL
         } else {
@@ -122,9 +133,11 @@ pub fn simulate_webhook(
                 r#"{{"reference":"{provider_event_id}","provider_txn_id":"{provider_txn_id}","status":"paid"}}"#
             )
             .into_bytes();
-            let sig = registry
-                .paynow
-                .sign_callback("int-sandbox", "guid-sandbox", &String::from_utf8_lossy(&body));
+            let sig = registry.paynow.sign_callback(
+                "int-sandbox",
+                "guid-sandbox",
+                &String::from_utf8_lossy(&body),
+            );
             let mut h = WebhookHeaders::new();
             h.insert("x-paynow-guid", "guid-sandbox");
             h.insert("x-paynow-signature", sig);
@@ -160,7 +173,10 @@ pub fn simulate_webhook(
             .into_bytes();
             let mut h = WebhookHeaders::new();
             h.insert("paypal-transmission-id", provider_event_id);
-            h.insert("x-paypal-signature", registry.paypal.sign_transmission(provider_event_id, &body));
+            h.insert(
+                "x-paypal-signature",
+                registry.paypal.sign_transmission(provider_event_id, &body),
+            );
             (h, body)
         }
     }
@@ -169,7 +185,7 @@ pub fn simulate_webhook(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CaptureModel, WebhookKind};
+    use crate::{CaptureModel, CreateIntent, WebhookKind};
 
     fn intent(rail: RailKind, idem: &str) -> CreateIntent {
         CreateIntent {
@@ -196,10 +212,23 @@ mod tests {
             (RailKind::Stripe, "evt_100"),
             (RailKind::Paypal, "tx-1"),
         ] {
-            let intent = registry.rail(rail).create_intent(intent(rail, "idem-1")).await.expect("intent");
-            let (headers, body) = simulate_webhook(&registry, rail, &intent.provider_txn_id, event_id);
-            let verified = registry.rail(rail).verify_webhook(&headers, &body).await.expect("verify");
-            assert_eq!(verified.kind, WebhookKind::PaymentSucceeded, "{rail:?} round-trip");
+            let intent = registry
+                .rail(rail)
+                .create_intent(intent(rail, "idem-1"))
+                .await
+                .expect("intent");
+            let (headers, body) =
+                simulate_webhook(&registry, rail, &intent.provider_txn_id, event_id);
+            let verified = registry
+                .rail(rail)
+                .verify_webhook(&headers, &body)
+                .await
+                .expect("verify");
+            assert_eq!(
+                verified.kind,
+                WebhookKind::PaymentSucceeded,
+                "{rail:?} round-trip"
+            );
             // duplicate replay → dedup (exactly one receipt)
             assert!(matches!(
                 registry.rail(rail).verify_webhook(&headers, &body).await,
@@ -211,8 +240,16 @@ mod tests {
     #[tokio::test]
     async fn idempotent_retry_returns_same_intent() {
         let registry = RailRegistry::sandbox();
-        let a = registry.stripe.create_intent(intent(RailKind::Stripe, "idem-9")).await.unwrap();
-        let b = registry.stripe.create_intent(intent(RailKind::Stripe, "idem-9")).await.unwrap();
+        let a = registry
+            .stripe
+            .create_intent(intent(RailKind::Stripe, "idem-9"))
+            .await
+            .unwrap();
+        let b = registry
+            .stripe
+            .create_intent(intent(RailKind::Stripe, "idem-9"))
+            .await
+            .unwrap();
         assert_eq!(a.provider_txn_id, b.provider_txn_id);
     }
 }

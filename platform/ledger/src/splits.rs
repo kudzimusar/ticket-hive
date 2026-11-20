@@ -26,7 +26,11 @@ pub struct EventContract {
 
 impl Default for EventContract {
     fn default() -> Self {
-        Self { artist_share_bps: 0, venue_share_bps: 0, wht_on_artist_bps: 1_000 }
+        Self {
+            artist_share_bps: 0,
+            venue_share_bps: 0,
+            wht_on_artist_bps: 1_000,
+        }
     }
 }
 
@@ -45,13 +49,22 @@ pub fn bps_of(amount: u64, bps: u64) -> u64 {
 /// (view 10) and "ZA VAT + WHT rounding matches ledger to the cent"
 /// (view 14 S5 acceptance).
 pub fn allocate(inputs: SplitInputs) -> Vec<Posting> {
-    let SplitInputs { gross, fan_fee, client_fee, payments_margin, rail_fee, artist_royalty, venue_fee, wht, vat } = inputs;
+    let SplitInputs {
+        gross,
+        fan_fee,
+        client_fee,
+        payments_margin,
+        rail_fee,
+        artist_royalty,
+        venue_fee,
+        wht,
+        vat,
+    } = inputs;
 
     let platform = fan_fee + client_fee + payments_margin;
     let artist_net = artist_royalty.saturating_sub(wht);
     // true face value: gross minus fan-paid fees, the PSP's rail fee and VAT
-    let face = gross
-        .saturating_sub(fan_fee + payments_margin + rail_fee + vat);
+    let face = gross.saturating_sub(fan_fee + payments_margin + rail_fee + vat);
     let promoter = face.saturating_sub(client_fee + artist_royalty + venue_fee);
 
     let mut postings = vec![
@@ -95,11 +108,13 @@ mod tests {
 
     #[test]
     fn za_split_balances_to_the_cent() {
-        // R350 ×2 = R700.00 gross on Paystack: face 70_000, fan fee 8% =
+        // R350 ×2 = R700.00 face on Paystack: face 70_000, fan fee 8% =
         // 5_600, margin 605, rail fee (2.9% + R1.50 − margin) 2_344, artist
-        // 10% of face = 7_000 with 10% WHT = 700, VAT 15% on fee lines.
+        // 10% of face = 7_000 with 10% WHT = 700, VAT 15% on fee lines
+        // (fan 5_600 + client 2_100 = 7_700 → 1_155). All-in captured gross =
+        // 70_000 + 5_600 + 605 + 2_344 + 1_155 = 79_704.
         let inputs = SplitInputs {
-            gross: 79_549,
+            gross: 79_704,
             fan_fee: 5_600,
             client_fee: 2_100,
             payments_margin: 605,
@@ -113,13 +128,22 @@ mod tests {
         assert!(balanced(&postings), "postings sum to zero exactly");
         // every credited account summed equals gross
         let credited: u64 = postings.iter().map(|p| p.cr).sum();
-        assert_eq!(credited, 79_549, "splits sum to gross to the cent (view 14 S5)");
+        assert_eq!(
+            credited, 79_704,
+            "splits sum to gross to the cent (view 14 S5)"
+        );
         // the promoter receives true face minus fees — never absorbing rail
         // cost or VAT
-        let promoter = postings.iter().find(|p| p.account == PromoterPayable).unwrap();
+        let promoter = postings
+            .iter()
+            .find(|p| p.account == PromoterPayable)
+            .unwrap();
         assert_eq!(promoter.cr, 70_000 - 2_100 - 7_000);
         // the rail fee is owed back to the rail
-        let rail = postings.iter().find(|p| p.account == RailClearingPspFee).unwrap();
+        let rail = postings
+            .iter()
+            .find(|p| p.account == RailClearingPspFee)
+            .unwrap();
         assert_eq!(rail.cr, 2_344);
     }
 
@@ -157,6 +181,9 @@ mod tests {
             vat: 17,
         };
         let postings = allocate(inputs);
-        assert!(balanced(&postings), "remainder to platform keeps balance exact");
+        assert!(
+            balanced(&postings),
+            "remainder to platform keeps balance exact"
+        );
     }
 }

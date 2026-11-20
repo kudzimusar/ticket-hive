@@ -49,7 +49,10 @@ fn canonical(fields: &ManifestFields) -> String {
         ("event_id".to_string(), fields.event_id.clone()),
         ("valid_from".to_string(), fields.valid_from.to_rfc3339()),
         ("valid_until".to_string(), fields.valid_until.to_rfc3339()),
-        ("expected_admissions".to_string(), fields.expected_admissions.to_string()),
+        (
+            "expected_admissions".to_string(),
+            fields.expected_admissions.to_string(),
+        ),
         ("serial_start".to_string(), fields.serial_start.to_string()),
     ]
     .into_iter()
@@ -123,7 +126,10 @@ mod tests {
         let now = Utc::now();
         let mut manifest = sign_manifest(fields(now), b"issuer-key");
         manifest.expected_admissions = 9_999; // inflate the manifest
-        assert_eq!(verify_manifest(&manifest, b"issuer-key", now), Err(ManifestError::SignatureInvalid));
+        assert_eq!(
+            verify_manifest(&manifest, b"issuer-key", now),
+            Err(ManifestError::SignatureInvalid)
+        );
     }
 
     #[test]
@@ -131,6 +137,9 @@ mod tests {
         let now = Utc::now();
         let manifest = sign_manifest(fields(now), b"issuer-key");
         let later = now + chrono::Duration::hours(7);
-        assert_eq!(verify_manifest(&manifest, b"issuer-key", later), Err(ManifestError::OutsideWindow));
+        assert_eq!(
+            verify_manifest(&manifest, b"issuer-key", later),
+            Err(ManifestError::OutsideWindow)
+        );
     }
 }

@@ -58,17 +58,23 @@ pub fn issue_snapshot(
 }
 
 /// Verify a snapshot's signature and freshness (scanner side).
-pub fn verify_snapshot(list: &RevocationList, issuer_key: &[u8], now: DateTime<Utc>) -> Result<(), RevocationError> {
+pub fn verify_snapshot(
+    list: &RevocationList,
+    issuer_key: &[u8],
+    now: DateTime<Utc>,
+) -> Result<(), RevocationError> {
     let mut mac = HmacSha256::new_from_slice(issuer_key).expect("hmac key");
     mac.update(canonical(&list.entries).as_bytes());
     let expected = hex::encode(mac.finalize().into_bytes());
-    // constant-time-ish compare
+    // constant-time-ish compare: any differing byte (accumulated XOR ≠ 0)
+    // invalidates the snapshot. Note `!= 0` on the fold result — `!fold == 0`
+    // would bind the negation to the byte value and invert the check.
     if expected.len() != list.snapshot_hash.len()
-        || !expected
+        || expected
             .bytes()
             .zip(list.snapshot_hash.bytes())
             .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0
+            != 0
     {
         return Err(RevocationError::SignatureInvalid);
     }
@@ -89,8 +95,16 @@ mod tests {
     fn snapshot(now: DateTime<Utc>) -> RevocationList {
         issue_snapshot(
             vec![
-                RevocationEntry { right_id: "aright_1".into(), revoked_at: now, reason: "chargeback".into() },
-                RevocationEntry { right_id: "aright_2".into(), revoked_at: now, reason: "transfer fraud".into() },
+                RevocationEntry {
+                    right_id: "aright_1".into(),
+                    revoked_at: now,
+                    reason: "chargeback".into(),
+                },
+                RevocationEntry {
+                    right_id: "aright_2".into(),
+                    revoked_at: now,
+                    reason: "transfer fraud".into(),
+                },
             ],
             b"issuer-key",
             now + chrono::Duration::minutes(5),
@@ -110,8 +124,15 @@ mod tests {
     fn tamper_detected() {
         let now = Utc::now();
         let mut list = snapshot(now);
-        list.entries.push(RevocationEntry { right_id: "aright_evil".into(), revoked_at: now, reason: "injected".into() });
-        assert_eq!(verify_snapshot(&list, b"issuer-key", now), Err(RevocationError::SignatureInvalid));
+        list.entries.push(RevocationEntry {
+            right_id: "aright_evil".into(),
+            revoked_at: now,
+            reason: "injected".into(),
+        });
+        assert_eq!(
+            verify_snapshot(&list, b"issuer-key", now),
+            Err(RevocationError::SignatureInvalid)
+        );
     }
 
     #[test]
@@ -119,6 +140,9 @@ mod tests {
         let now = Utc::now();
         let list = snapshot(now);
         let later = now + chrono::Duration::minutes(6);
-        assert!(matches!(verify_snapshot(&list, b"issuer-key", later), Err(RevocationError::SnapshotExpired(_))));
+        assert!(matches!(
+            verify_snapshot(&list, b"issuer-key", later),
+            Err(RevocationError::SnapshotExpired(_))
+        ));
     }
 }

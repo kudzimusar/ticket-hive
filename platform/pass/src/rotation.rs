@@ -3,7 +3,7 @@
 //! window is 10 minutes — a cached pass proves admission for minutes, not
 //! months.
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -45,7 +45,11 @@ pub fn display_code(seed: &[u8; 32], at: DateTime<Utc>) -> String {
 /// Verify a code with ±`tolerance_windows` slack (scanner side; hardened
 /// scanners cache issuer key sets, view 13).
 pub fn verify_code(seed: &[u8; 32], code: &str, at: DateTime<Utc>, tolerance_windows: i64) -> bool {
-    let normalized: String = code.to_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let normalized: String = code
+        .to_uppercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
     for delta in -tolerance_windows..=tolerance_windows {
         let at = at + Duration::seconds(delta * ROTATION_WINDOW_SECS);
         if display_code(seed, at) == normalized {
@@ -63,6 +67,7 @@ pub fn offline_expires_at(last_refresh: DateTime<Utc>) -> DateTime<Utc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     const SEED: [u8; 32] = [7u8; 32];
 
@@ -86,7 +91,10 @@ mod tests {
     fn previous_window_accepted_with_tolerance() {
         let code = display_code(&SEED, at(0));
         assert!(verify_code(&SEED, &code, at(31), 1), "±1 window tolerance");
-        assert!(!verify_code(&SEED, &code, at(30 * 10), 1), "stale beyond tolerance");
+        assert!(
+            !verify_code(&SEED, &code, at(30 * 10), 1),
+            "stale beyond tolerance"
+        );
     }
 
     #[test]
@@ -94,6 +102,9 @@ mod tests {
         let refresh = at(0);
         let expiry = offline_expires_at(refresh);
         assert_eq!((expiry - refresh).num_seconds(), OFFLINE_VALIDITY_SECS);
-        assert!(expiry < refresh + Duration::minutes(11), "minutes, not months (view 13)");
+        assert!(
+            expiry < refresh + Duration::minutes(11),
+            "minutes, not months (view 13)"
+        );
     }
 }

@@ -50,7 +50,10 @@ pub enum Account {
     InventoryHeld,
     InventoryIssued,
     /// Money in flight per rail and currency.
-    RailClearing { rail: Rail, ccy: Currency },
+    RailClearing {
+        rail: Rail,
+        ccy: Currency,
+    },
     /// The PSP's own fee owed back to the rail (view 21: rail cost rides the
     /// fan payment line — never promoter or platform money).
     RailClearingPspFee,
@@ -65,7 +68,9 @@ pub enum Account {
     /// Safeguarded bank / external rail for payouts.
     SafeguardedBank,
     /// Multicurrency money pots (ZW USD/ZiG segregation, view 21).
-    Money { ccy: Currency },
+    Money {
+        ccy: Currency,
+    },
 }
 
 impl std::fmt::Display for Account {
@@ -74,7 +79,9 @@ impl std::fmt::Display for Account {
             Account::InventoryAvailable => write!(f, "Inventory.Available"),
             Account::InventoryHeld => write!(f, "Inventory.Held"),
             Account::InventoryIssued => write!(f, "Inventory.Issued"),
-            Account::RailClearing { rail, ccy } => write!(f, "RailClearing.{}.{}", rail.as_str(), ccy.code()),
+            Account::RailClearing { rail, ccy } => {
+                write!(f, "RailClearing.{}.{}", rail.as_str(), ccy.code())
+            }
             Account::RailClearingPspFee => write!(f, "RailClearing.Psp.Fee"),
             Account::Escrow => write!(f, "Escrow.ClientMoney"),
             Account::PlatformRevenue => write!(f, "Platform.Revenue"),

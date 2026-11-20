@@ -39,7 +39,10 @@ pub enum EconomicEvent {
     },
     /// Dr Inventory.available → Cr Inventory.held.
     /// Idempotency: expiry job enqueues once per hold_id; dedup on replay.
-    HoldExpired { hold_id: String, reason_code: String },
+    HoldExpired {
+        hold_id: String,
+        reason_code: String,
+    },
     /// **Memo only — no postings before capture.**
     /// Idempotency: idem_key unique per rail; one live intent per hold.
     PaymentIntentCreated {
@@ -136,14 +139,24 @@ impl EconomicEvent {
             EconomicEvent::OrderCommitted { order_id, .. } => format!("order_committed:{order_id}"),
             EconomicEvent::HoldPlaced { hold_id, .. } => format!("hold_placed:{hold_id}"),
             EconomicEvent::HoldExpired { hold_id, .. } => format!("hold_expired:{hold_id}"),
-            EconomicEvent::PaymentIntentCreated { intent_id, .. } => format!("payment_intent:{intent_id}"),
-            EconomicEvent::PaymentCaptured { payment_id, .. } => format!("payment_captured:{payment_id}"),
-            EconomicEvent::FeesAndSplitsAccrued { payment_id, .. } => format!("splits:{payment_id}"),
+            EconomicEvent::PaymentIntentCreated { intent_id, .. } => {
+                format!("payment_intent:{intent_id}")
+            }
+            EconomicEvent::PaymentCaptured { payment_id, .. } => {
+                format!("payment_captured:{payment_id}")
+            }
+            EconomicEvent::FeesAndSplitsAccrued { payment_id, .. } => {
+                format!("splits:{payment_id}")
+            }
             EconomicEvent::RefundIssued { refund_id, .. } => format!("refund:{refund_id}"),
             EconomicEvent::PayoutExecuted { payout_id, .. } => format!("payout:{payout_id}"),
             EconomicEvent::FxConversion { fx_id, .. } => format!("fx:{fx_id}"),
-            EconomicEvent::EscrowMovement { escrow_tx_id, .. } => format!("escrow_move:{escrow_tx_id}"),
-            EconomicEvent::ManualAdjustment { adjustment_id, .. } => format!("manual_adj:{adjustment_id}"),
+            EconomicEvent::EscrowMovement { escrow_tx_id, .. } => {
+                format!("escrow_move:{escrow_tx_id}")
+            }
+            EconomicEvent::ManualAdjustment { adjustment_id, .. } => {
+                format!("manual_adj:{adjustment_id}")
+            }
         }
     }
 
@@ -158,15 +171,26 @@ impl EconomicEvent {
             ],
             EconomicEvent::HoldPlaced { seats, .. } => {
                 let qty = seats.len() as u64;
-                vec![Posting::dr(InventoryHeld, qty), Posting::cr(InventoryAvailable, qty)]
+                vec![
+                    Posting::dr(InventoryHeld, qty),
+                    Posting::cr(InventoryAvailable, qty),
+                ]
             }
             EconomicEvent::HoldExpired { .. } => vec![
                 Posting::dr(InventoryAvailable, 1),
                 Posting::cr(InventoryHeld, 1),
             ],
             EconomicEvent::PaymentIntentCreated { .. } => Vec::new(), // memo only — no postings before capture
-            EconomicEvent::PaymentCaptured { rail, amount, ccy, .. } => vec![
-                Posting::dr(RailClearing { rail: *rail, ccy: ccy.clone() }, *amount),
+            EconomicEvent::PaymentCaptured {
+                rail, amount, ccy, ..
+            } => vec![
+                Posting::dr(
+                    RailClearing {
+                        rail: *rail,
+                        ccy: ccy.clone(),
+                    },
+                    *amount,
+                ),
                 Posting::cr(Escrow, *amount),
             ],
             EconomicEvent::FeesAndSplitsAccrued {
@@ -195,7 +219,9 @@ impl EconomicEvent {
                 Posting::dr(Escrow, *amount),
                 Posting::cr(SafeguardedBank, *amount), // wallet-credit default (view 10)
             ],
-            EconomicEvent::PayoutExecuted { amount, ccy, .. } => vec![
+            EconomicEvent::PayoutExecuted { amount, .. } => vec![
+                // Phase 0: payout postings are not yet currency-scoped (the
+                // safeguarded-bank account is single-currency in this model).
                 Posting::dr(PromoterPayable, *amount),
                 Posting::cr(SafeguardedBank, *amount),
             ],

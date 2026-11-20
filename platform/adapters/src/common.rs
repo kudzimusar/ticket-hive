@@ -1,6 +1,6 @@
 //! Shared adapter plumbing: transports, receipt store, constant-time compare.
 
-use crate::RailKind;
+use crate::{RailError, RailKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -77,7 +77,10 @@ impl WebhookReceiptStore for InMemoryReceiptStore {
     fn store_receipt(&self, provider: RailKind, event_id: &str, receipt_hash: &str) -> bool {
         let mut receipts = self.receipts.lock().expect("receipt store");
         receipts
-            .insert((provider.as_str().to_string(), event_id.to_string()), receipt_hash.to_string())
+            .insert(
+                (provider.as_str().to_string(), event_id.to_string()),
+                receipt_hash.to_string(),
+            )
             .is_none()
     }
     fn has_receipt(&self, provider: RailKind, event_id: &str) -> bool {
@@ -127,13 +130,19 @@ mod tests {
     fn receipt_store_dedups() {
         let store = InMemoryReceiptStore::new();
         assert!(store.store_receipt(RailKind::Paystack, "evt-1", "hash-1"));
-        assert!(!store.store_receipt(RailKind::Paystack, "evt-1", "hash-1"), "duplicate");
+        assert!(
+            !store.store_receipt(RailKind::Paystack, "evt-1", "hash-1"),
+            "duplicate"
+        );
         assert!(store.has_receipt(RailKind::Paystack, "evt-1"));
     }
 
     #[test]
     fn tolerance_window() {
         assert!(within_tolerance(1_000, 1_200, 300));
-        assert!(!within_tolerance(1_000, 1_400, 300), "stale/replayed timestamp rejected");
+        assert!(
+            !within_tolerance(1_000, 1_400, 300),
+            "stale/replayed timestamp rejected"
+        );
     }
 }

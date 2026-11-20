@@ -7,8 +7,14 @@
 //! transaction APIs feed RECONCILE. ZA direct acquiring must be contracted
 //! (VERIFY, view 36).
 
-use crate::common::{constant_time_eq, within_tolerance, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore};
-use crate::{CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest, SettlementReport, VerifiedWebhook, WebhookKind};
+use crate::common::{
+    constant_time_eq, within_tolerance, PspStatus, PspTransport, WebhookHeaders,
+    WebhookReceiptStore,
+};
+use crate::{
+    CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest,
+    SettlementReport, VerifiedWebhook, WebhookKind,
+};
 use async_trait::async_trait;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
@@ -26,8 +32,16 @@ pub struct StripeRail {
 }
 
 impl StripeRail {
-    pub fn new(webhook_secret: String, transport: Box<dyn PspTransport>, receipts: Arc<dyn WebhookReceiptStore>) -> Self {
-        Self { webhook_secret, transport, receipts }
+    pub fn new(
+        webhook_secret: String,
+        transport: Box<dyn PspTransport>,
+        receipts: Arc<dyn WebhookReceiptStore>,
+    ) -> Self {
+        Self {
+            webhook_secret,
+            transport,
+            receipts,
+        }
     }
 
     /// Sign `t=<ts>,v1=<sig>` the way Stripe does (sandbox helper).
@@ -35,7 +49,10 @@ impl StripeRail {
         let mut mac = HmacSha256::new_from_slice(self.webhook_secret.as_bytes()).expect("hmac key");
         mac.update(format!("{timestamp}.").as_bytes());
         mac.update(body);
-        format!("t={timestamp},v1={}", hex::encode(mac.finalize().into_bytes()))
+        format!(
+            "t={timestamp},v1={}",
+            hex::encode(mac.finalize().into_bytes())
+        )
     }
 }
 
@@ -53,6 +70,9 @@ struct StripeData {
 }
 
 #[derive(serde::Deserialize)]
+// `amount`/`currency` mirror the provider payload for the S1
+// amount-vs-intent cross-check (SAQ-A hosted-field verification).
+#[allow(dead_code)]
 struct StripeObject {
     id: String,
     amount: u64,
@@ -85,10 +105,19 @@ impl PaymentRail for StripeRail {
         })
     }
 
-    async fn verify_webhook(&self, headers: &WebhookHeaders, body: &[u8]) -> Result<VerifiedWebhook, RailError> {
-        let signature = headers.get("stripe-signature").ok_or(RailError::SignatureInvalid)?;
+    async fn verify_webhook(
+        &self,
+        headers: &WebhookHeaders,
+        body: &[u8],
+    ) -> Result<VerifiedWebhook, RailError> {
+        let signature = headers
+            .get("stripe-signature")
+            .ok_or(RailError::SignatureInvalid)?;
         let (ts, v1) = parse_stripe_signature(signature).ok_or(RailError::SignatureInvalid)?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         if !within_tolerance(ts, now, STRIPE_TOLERANCE_SECS) {
             return Err(RailError::TimestampOutsideTolerance);
         }
@@ -97,7 +126,8 @@ impl PaymentRail for StripeRail {
         if !constant_time_eq(v1.as_bytes(), expected_v1.as_bytes()) {
             return Err(RailError::SignatureInvalid);
         }
-        let event: StripeEvent = serde_json::from_slice(body).map_err(|_| RailError::UnknownEvent)?;
+        let event: StripeEvent =
+            serde_json::from_slice(body).map_err(|_| RailError::UnknownEvent)?;
         let kind = match event.kind.as_str() {
             "payment_intent.succeeded" => WebhookKind::PaymentSucceeded,
             "payment_intent.payment_failed" => WebhookKind::PaymentFailed,
@@ -106,7 +136,10 @@ impl PaymentRail for StripeRail {
             _ => return Err(RailError::UnknownEvent),
         };
         let receipt_hash = hex::encode(Sha256::digest(body));
-        if !self.receipts.store_receipt(RailKind::Stripe, &event.id, &receipt_hash) {
+        if !self
+            .receipts
+            .store_receipt(RailKind::Stripe, &event.id, &receipt_hash)
+        {
             return Err(RailError::DuplicateEvent(event.id));
         }
         Ok(VerifiedWebhook {
@@ -119,13 +152,22 @@ impl PaymentRail for StripeRail {
 
     async fn refund(&self, req: RefundRequest) -> Result<RefundReceipt, RailError> {
         // API refunds; disputes arrive as webhooks (chargebacks, view 11)
-        let digest = hex::encode(Sha256::digest(format!("re_{}|{}", req.intent_id, req.amount).as_bytes()));
-        Ok(RefundReceipt { refund_id: format!("re_{}", &digest[..12]), amount: req.amount })
+        let digest = hex::encode(Sha256::digest(
+            format!("re_{}|{}", req.intent_id, req.amount).as_bytes(),
+        ));
+        Ok(RefundReceipt {
+            refund_id: format!("re_{}", &digest[..12]),
+            amount: req.amount,
+        })
     }
 
     async fn fetch_report(&self, day: chrono::NaiveDate) -> Result<SettlementReport, RailError> {
         // Balance / payout transaction APIs (verify)
-        Ok(SettlementReport { rail: RailKind::Stripe, day, lines: Vec::new() })
+        Ok(SettlementReport {
+            rail: RailKind::Stripe,
+            day,
+            lines: Vec::new(),
+        })
     }
 }
 
@@ -161,7 +203,11 @@ mod tests {
     }
 
     fn rail() -> StripeRail {
-        StripeRail::new("whsec_stripe".into(), Box::new(StubTransport), Arc::new(InMemoryReceiptStore::new()))
+        StripeRail::new(
+            "whsec_stripe".into(),
+            Box::new(StubTransport),
+            Arc::new(InMemoryReceiptStore::new()),
+        )
     }
 
     fn body() -> Vec<u8> {
@@ -177,19 +223,30 @@ mod tests {
     #[tokio::test]
     async fn fresh_timestamp_accepted() {
         let rail = rail();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
         let body = body();
-        let verified = rail.verify_webhook(&headers(&rail, &body, now), &body).await.unwrap();
+        let verified = rail
+            .verify_webhook(&headers(&rail, &body, now), &body)
+            .await
+            .unwrap();
         assert_eq!(verified.kind, WebhookKind::PaymentSucceeded);
     }
 
     #[tokio::test]
     async fn stale_timestamp_rejected() {
         let rail = rail();
-        let stale = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 - 3_600;
+        let stale = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            - 3_600;
         let body = body();
         assert!(matches!(
-            rail.verify_webhook(&headers(&rail, &body, stale), &body).await,
+            rail.verify_webhook(&headers(&rail, &body, stale), &body)
+                .await,
             Err(RailError::TimestampOutsideTolerance)
         ));
     }
@@ -197,11 +254,18 @@ mod tests {
     #[tokio::test]
     async fn event_id_dedup() {
         let rail = rail();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
         let body = body();
-        assert!(rail.verify_webhook(&headers(&rail, &body, now), &body).await.is_ok());
+        assert!(rail
+            .verify_webhook(&headers(&rail, &body, now), &body)
+            .await
+            .is_ok());
         assert!(matches!(
-            rail.verify_webhook(&headers(&rail, &body, now), &body).await,
+            rail.verify_webhook(&headers(&rail, &body, now), &body)
+                .await,
             Err(RailError::DuplicateEvent(_))
         ));
     }

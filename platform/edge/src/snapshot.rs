@@ -41,18 +41,25 @@ impl SnapshotChain {
     pub fn new(venue_id: String, signer_key: &[u8]) -> Self {
         // genesis snapshot
         let genesis_digest = hex::encode(Sha256::digest(format!("{venue_id}|genesis").as_bytes()));
-        let mut chain = Self { venue_id: venue_id.clone(), snapshots: Vec::new() };
+        let mut chain = Self {
+            venue_id: venue_id.clone(),
+            snapshots: Vec::new(),
+        };
         let genesis = chain.build_snapshot(0, String::new(), genesis_digest, signer_key);
         chain.snapshots.push(genesis);
         chain
     }
 
-    fn build_snapshot(&self, seq: u64, prev_hash: String, state_digest: String, signer_key: &[u8]) -> SignedSnapshot {
+    fn build_snapshot(
+        &self,
+        seq: u64,
+        prev_hash: String,
+        state_digest: String,
+        signer_key: &[u8],
+    ) -> SignedSnapshot {
         let created_at = Utc::now();
         let mut mac = HmacSha256::new_from_slice(signer_key).expect("hmac key");
-        mac.update(
-            format!("{}|{seq}|{prev_hash}|{state_digest}", self.venue_id).as_bytes(),
-        );
+        mac.update(format!("{}|{seq}|{prev_hash}|{state_digest}", self.venue_id).as_bytes());
         SignedSnapshot {
             venue_id: self.venue_id.clone(),
             seq,
@@ -91,8 +98,11 @@ impl SnapshotChain {
         for snapshot in &self.snapshots {
             let mut mac = HmacSha256::new_from_slice(signer_key).expect("hmac key");
             mac.update(
-                format!("{}|{}|{}|{}", snapshot.venue_id, snapshot.seq, snapshot.prev_hash, snapshot.state_digest)
-                    .as_bytes(),
+                format!(
+                    "{}|{}|{}|{}",
+                    snapshot.venue_id, snapshot.seq, snapshot.prev_hash, snapshot.state_digest
+                )
+                .as_bytes(),
             );
             let expected = hex::encode(mac.finalize().into_bytes());
             if expected != snapshot.signature {

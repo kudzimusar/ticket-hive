@@ -14,10 +14,18 @@ pub struct Posting {
 
 impl Posting {
     pub fn dr(account: Account, amount: u64) -> Self {
-        Self { account, dr: amount, cr: 0 }
+        Self {
+            account,
+            dr: amount,
+            cr: 0,
+        }
     }
     pub fn cr(account: Account, amount: u64) -> Self {
-        Self { account, dr: 0, cr: amount }
+        Self {
+            account,
+            dr: 0,
+            cr: amount,
+        }
     }
 }
 
@@ -43,7 +51,13 @@ mod tests {
     #[test]
     fn captured_payment_balances() {
         let p = vec![
-            Posting::dr(Account::RailClearing { rail: Rail::Paynow, ccy: Currency::Usd }, 4_635),
+            Posting::dr(
+                Account::RailClearing {
+                    rail: Rail::Paynow,
+                    ccy: Currency::Usd,
+                },
+                4_635,
+            ),
             Posting::cr(Account::Escrow, 4_635),
         ];
         assert!(balanced(&p));

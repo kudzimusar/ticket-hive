@@ -37,7 +37,11 @@ pub struct WaitingRoom {
 
 impl WaitingRoom {
     pub fn new(origin_capacity: usize) -> Self {
-        Self { queue: VecDeque::new(), admitted: 0, capacity: origin_capacity }
+        Self {
+            queue: VecDeque::new(),
+            admitted: 0,
+            capacity: origin_capacity,
+        }
     }
 
     /// A fan joins the queue (CDN-served page shows position).
@@ -57,7 +61,9 @@ impl WaitingRoom {
     pub fn try_admit(&mut self, now: DateTime<Utc>) -> Vec<TicketId> {
         let mut admitted_now = Vec::new();
         while self.admitted < self.capacity {
-            let Some(ticket) = self.queue.front_mut() else { break };
+            let Some(ticket) = self.queue.front_mut() else {
+                break;
+            };
             if ticket.admitted {
                 self.queue.pop_front();
                 continue;
@@ -114,7 +120,11 @@ mod tests {
         assert_eq!(room.position(a), Some(0));
         assert_eq!(room.position(b), Some(1));
         room.try_admit(Utc::now());
-        assert_eq!(room.position(b), Some(0), "b moves to front after a admitted");
+        assert_eq!(
+            room.position(b),
+            Some(0),
+            "b moves to front after a admitted"
+        );
         assert_eq!(room.position(a), None, "admitted fan leaves the queue");
     }
 }

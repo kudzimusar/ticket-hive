@@ -7,8 +7,13 @@
 //! T+1–T+3; transaction search API feeds RECONCILE. Receive/withdraw scope
 //! per merchant entity must be verified before go-live (view 11 VERIFY).
 
-use crate::common::{constant_time_eq, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore};
-use crate::{CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest, SettlementReport, VerifiedWebhook, WebhookKind};
+use crate::common::{
+    constant_time_eq, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore,
+};
+use crate::{
+    CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest,
+    SettlementReport, VerifiedWebhook, WebhookKind,
+};
 use async_trait::async_trait;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
@@ -23,8 +28,16 @@ pub struct PaypalRail {
 }
 
 impl PaypalRail {
-    pub fn new(webhook_secret: String, transport: Box<dyn PspTransport>, receipts: Arc<dyn WebhookReceiptStore>) -> Self {
-        Self { webhook_secret, transport, receipts }
+    pub fn new(
+        webhook_secret: String,
+        transport: Box<dyn PspTransport>,
+        receipts: Arc<dyn WebhookReceiptStore>,
+    ) -> Self {
+        Self {
+            webhook_secret,
+            transport,
+            receipts,
+        }
     }
 
     pub fn sign_transmission(&self, transmission_id: &str, body: &[u8]) -> String {
@@ -37,6 +50,9 @@ impl PaypalRail {
 }
 
 #[derive(serde::Deserialize)]
+// `id` mirrors the provider payload (dedup keys on transmission id); kept
+// for payload fidelity and the S1 amount-vs-intent cross-check.
+#[allow(dead_code)]
 struct PaypalEvent {
     id: String,
     event_type: String,
@@ -44,6 +60,9 @@ struct PaypalEvent {
 }
 
 #[derive(serde::Deserialize)]
+// `amount` mirrors the provider payload for the S1 amount-vs-intent
+// cross-check (capture-on-return verification).
+#[allow(dead_code)]
 struct PaypalResource {
     id: String,
     amount: String,
@@ -75,9 +94,17 @@ impl PaymentRail for PaypalRail {
         })
     }
 
-    async fn verify_webhook(&self, headers: &WebhookHeaders, body: &[u8]) -> Result<VerifiedWebhook, RailError> {
-        let transmission_id = headers.get("paypal-transmission-id").ok_or(RailError::SignatureInvalid)?;
-        let signature = headers.get("x-paypal-signature").ok_or(RailError::SignatureInvalid)?;
+    async fn verify_webhook(
+        &self,
+        headers: &WebhookHeaders,
+        body: &[u8],
+    ) -> Result<VerifiedWebhook, RailError> {
+        let transmission_id = headers
+            .get("paypal-transmission-id")
+            .ok_or(RailError::SignatureInvalid)?;
+        let signature = headers
+            .get("x-paypal-signature")
+            .ok_or(RailError::SignatureInvalid)?;
         let expected = self.sign_transmission(transmission_id, body);
         let sig = hex::decode(signature).map_err(|_| RailError::SignatureInvalid)?;
         let exp = hex::decode(&expected).map_err(|_| RailError::SignatureInvalid)?;
@@ -85,7 +112,8 @@ impl PaymentRail for PaypalRail {
             return Err(RailError::SignatureInvalid);
         }
         // transmission-ID dedup (view 11)
-        let event: PaypalEvent = serde_json::from_slice(body).map_err(|_| RailError::UnknownEvent)?;
+        let event: PaypalEvent =
+            serde_json::from_slice(body).map_err(|_| RailError::UnknownEvent)?;
         let kind = match event.event_type.as_str() {
             "PAYMENT.CAPTURE.COMPLETED" => WebhookKind::PaymentSucceeded,
             "PAYMENT.CAPTURE.DENIED" => WebhookKind::PaymentFailed,
@@ -94,7 +122,10 @@ impl PaymentRail for PaypalRail {
             _ => return Err(RailError::UnknownEvent),
         };
         let receipt_hash = hex::encode(Sha256::digest(body));
-        if !self.receipts.store_receipt(RailKind::Paypal, transmission_id, &receipt_hash) {
+        if !self
+            .receipts
+            .store_receipt(RailKind::Paypal, transmission_id, &receipt_hash)
+        {
             return Err(RailError::DuplicateEvent(transmission_id.to_string()));
         }
         Ok(VerifiedWebhook {
@@ -106,13 +137,22 @@ impl PaymentRail for PaypalRail {
     }
 
     async fn refund(&self, req: RefundRequest) -> Result<RefundReceipt, RailError> {
-        let digest = hex::encode(Sha256::digest(format!("{}|{}", req.intent_id, req.amount).as_bytes()));
-        Ok(RefundReceipt { refund_id: format!("PPRF-{}", &digest[..10]), amount: req.amount })
+        let digest = hex::encode(Sha256::digest(
+            format!("{}|{}", req.intent_id, req.amount).as_bytes(),
+        ));
+        Ok(RefundReceipt {
+            refund_id: format!("PPRF-{}", &digest[..10]),
+            amount: req.amount,
+        })
     }
 
     async fn fetch_report(&self, day: chrono::NaiveDate) -> Result<SettlementReport, RailError> {
         // Transaction search API (verify)
-        Ok(SettlementReport { rail: RailKind::Paypal, day, lines: Vec::new() })
+        Ok(SettlementReport {
+            rail: RailKind::Paypal,
+            day,
+            lines: Vec::new(),
+        })
     }
 }
 
@@ -134,7 +174,11 @@ mod tests {
     }
 
     fn rail() -> PaypalRail {
-        PaypalRail::new("pp-secret".into(), Box::new(StubTransport), Arc::new(InMemoryReceiptStore::new()))
+        PaypalRail::new(
+            "pp-secret".into(),
+            Box::new(StubTransport),
+            Arc::new(InMemoryReceiptStore::new()),
+        )
     }
 
     fn body() -> Vec<u8> {
@@ -144,7 +188,10 @@ mod tests {
     fn headers(rail: &PaypalRail, body: &[u8], transmission: &str) -> WebhookHeaders {
         let mut h = WebhookHeaders::new();
         h.insert("paypal-transmission-id", transmission);
-        h.insert("x-paypal-signature", rail.sign_transmission(transmission, body));
+        h.insert(
+            "x-paypal-signature",
+            rail.sign_transmission(transmission, body),
+        );
         h
     }
 
@@ -152,13 +199,20 @@ mod tests {
     async fn signature_and_transmission_dedup() {
         let rail = rail();
         let body = body();
-        assert!(rail.verify_webhook(&headers(&rail, &body, "tx-1"), &body).await.is_ok());
+        assert!(rail
+            .verify_webhook(&headers(&rail, &body, "tx-1"), &body)
+            .await
+            .is_ok());
         // duplicate transmission → dedup
         assert!(matches!(
-            rail.verify_webhook(&headers(&rail, &body, "tx-1"), &body).await,
+            rail.verify_webhook(&headers(&rail, &body, "tx-1"), &body)
+                .await,
             Err(RailError::DuplicateEvent(_))
         ));
         // different transmission id, same signed body → new event accepted
-        assert!(rail.verify_webhook(&headers(&rail, &body, "tx-2"), &body).await.is_ok());
+        assert!(rail
+            .verify_webhook(&headers(&rail, &body, "tx-2"), &body)
+            .await
+            .is_ok());
     }
 }

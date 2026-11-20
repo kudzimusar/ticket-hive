@@ -19,8 +19,8 @@
 //! admission rights (view 28).
 
 pub mod common;
-pub mod paypal;
 pub mod paynow;
+pub mod paypal;
 pub mod paystack;
 pub mod sandbox;
 pub mod stripe;

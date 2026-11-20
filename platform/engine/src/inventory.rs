@@ -37,7 +37,7 @@ impl MinorUnits {
 
 impl std::fmt::Display for MinorUnits {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}", self.0 / 100, format!("{:02}", self.0 % 100))
+        write!(f, "{}.{:02}", self.0 / 100, self.0 % 100)
     }
 }
 
@@ -80,6 +80,29 @@ pub struct PriceTier {
 }
 
 impl PriceTier {
+    /// Build a tier with its starting remaining count — loads the TrailBase
+    /// inventory projection into the engine. `remaining` stays private so all
+    /// mutations flow through the atomic `reserve`/`release` paths.
+    pub fn new(
+        tier_id: String,
+        name: String,
+        zone_id: String,
+        price: MinorUnits,
+        ccy: Currency,
+        remaining: u32,
+        per_order_limit: u32,
+    ) -> Self {
+        Self {
+            tier_id,
+            name,
+            zone_id,
+            price,
+            ccy,
+            remaining: AtomicU32::new(remaining),
+            per_order_limit,
+        }
+    }
+
     fn remaining(&self) -> u32 {
         self.remaining.load(Ordering::SeqCst)
     }
@@ -140,12 +163,17 @@ impl Inventory {
         let mut remaining = tier.remaining();
         loop {
             if remaining < qty {
-                return Err(InventoryError::Insufficient { requested: qty, remaining });
+                return Err(InventoryError::Insufficient {
+                    requested: qty,
+                    remaining,
+                });
             }
-            match tier
-                .remaining
-                .compare_exchange(remaining, remaining - qty, Ordering::SeqCst, Ordering::SeqCst)
-            {
+            match tier.remaining.compare_exchange(
+                remaining,
+                remaining - qty,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
                 Ok(_) => {
                     return Ok(Reservation {
                         tier_id: tier.tier_id.clone(),
@@ -187,14 +215,15 @@ mod tests {
     fn concurrent_reservations_never_oversell() {
         // S3 acceptance (view 14): 5k parallel hold attempts on 1k seats →
         // exactly 1k held, zero oversell. Modelled here with reserve-only.
-        let inv = Inventory::new("evt-1".into(), vec![tier("ga", 1_000)]);
+        let inv = std::sync::Arc::new(Inventory::new("evt-1".into(), vec![tier("ga", 1_000)]));
         let counter = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let mut handles = Vec::new();
         for _ in 0..64 {
-            let inv = std::sync::Arc::new(&inv);
+            let inv = std::sync::Arc::clone(&inv);
             let counter = std::sync::Arc::clone(&counter);
             handles.push(std::thread::spawn(move || {
-                for _ in 0..78 { // 64 × 78 ≈ 4992 attempts > 1000 seats
+                for _ in 0..78 {
+                    // 64 × 78 ≈ 4992 attempts > 1000 seats
                     if inv.reserve("ga", 1).is_ok() {
                         counter.fetch_add(1, Ordering::SeqCst);
                     }
@@ -229,7 +258,7 @@ mod tests {
         // $1.34 fan fee on $16.80 AOV ≈ 8% (view 21)
         let fee = MinorUnits(1_680).apply_bps(800).unwrap();
         assert_eq!(fee.0, 134);
-        // half-up: 100 bps on 15 → 1.5c → 2c
-        assert_eq!(MinorUnits(15).apply_bps(100).unwrap().0, 2);
+        // half-up: 1000 bps (10%) on 15 → 1.5c → 2c
+        assert_eq!(MinorUnits(15).apply_bps(1_000).unwrap().0, 2);
     }
 }

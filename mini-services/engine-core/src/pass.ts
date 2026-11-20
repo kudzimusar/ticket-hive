@@ -144,10 +144,12 @@ export interface ScanOutcome {
 
 /** Offline-style gate scan: verify the rotating code against cached seeds,
  * apply revocation + first-admission rules, classify duplicates (view 13:
- * partitioned-zone duplicate adjudication). */
+ * partitioned-zone duplicate adjudication). Revoked/transferred rights stay
+ * matched by seed so the scanner can CLASSIFY the rejection (fail-closed;
+ * runbook: a stale revocation list never admits). */
 export function gateScan(code: string, lane: string, stewardId: string): ScanOutcome {
   const active = db
-    .query("SELECT id, holder_seed, status FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED')")
+    .query("SELECT id, holder_seed, status FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED','REVOKED','TRANSFERRED')")
     .all() as { id: string; holder_seed: string; status: string }[];
   let matched: { id: string; holder_seed: string } | undefined;
   for (const right of active) {
@@ -170,10 +172,15 @@ export function gateScan(code: string, lane: string, stewardId: string): ScanOut
       [matched.id, lane, stewardId, result, "duplicate", now()]);
     return { result, right_id: matched.id, classification: result === "DUPLICATE_OTHER_LANE" ? "conflict" : "duplicate", ...base };
   }
-  if (status.status !== "ACTIVE") {
+  if (status.status === "REVOKED") {
     db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
       [matched.id, lane, stewardId, "REJECTED_REVOKED", "rejected", now()]);
     return { result: "REJECTED_REVOKED", right_id: matched.id, classification: "rejected", ...base };
+  }
+  if (status.status !== "ACTIVE") {
+    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
+      [matched.id, lane, stewardId, "REJECTED_NOT_ACTIVE", "rejected", now()]);
+    return { result: "REJECTED_NOT_ACTIVE", right_id: matched.id, classification: "rejected", ...base };
   }
   // first admission — consume the right and record the dedup key
   db.run("UPDATE admission_rights SET status = 'CONSUMED' WHERE id = ?", [matched.id]);

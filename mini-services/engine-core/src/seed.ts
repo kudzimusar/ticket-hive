@@ -225,6 +225,7 @@ export function seed() {
       ["u_promoter", "promoter@tickethive.africa", "Kudzai (Promoter)", "promoter", "demo-promoter"],
       ["u_staff", "staff@tickethive.africa", "Sipho (Gate Staff)", "staff", "demo-staff"],
       ["u_admin", "admin@tickethive.africa", "Thandi (Admin)", "admin", "demo-admin"],
+      ["u_drill", "drill@tickethive.africa", "Naledi (Ops Drill Runner)", "admin", "demo-drill"],
     ];
     for (const u of users) {
       db.run("INSERT INTO users (id, email, name, role, token) VALUES (?,?,?,?,?)", u);

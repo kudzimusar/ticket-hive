@@ -2,7 +2,7 @@
 //! causal upload on reconnect, duplicate-conflict classification, exception
 //! manager review.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -31,7 +31,9 @@ pub enum SyncOutcome {
     Duplicate,
     /// Same right, different lane within the overlap window —
     /// partitioned-zone adjudication required (exception manager review).
-    Conflict { reason: String },
+    Conflict {
+        reason: String,
+    },
 }
 
 /// Offline-first queue: local append-only scan log with dedup keys,
@@ -57,7 +59,11 @@ impl SyncQueue {
     /// device's own duplicate — kept as one pending record.
     pub fn enqueue(&mut self, record: ScanRecord) {
         let key = format!("{}|{}", record.right_id, record.lane);
-        if self.pending.iter().any(|r| format!("{}|{}", r.right_id, r.lane) == key) {
+        if self
+            .pending
+            .iter()
+            .any(|r| format!("{}|{}", r.right_id, r.lane) == key)
+        {
             return;
         }
         self.pending.push(record);
@@ -71,8 +77,10 @@ impl SyncQueue {
             outcomes.push(self.classify(&record));
             let key = format!("{}|{}", record.right_id, record.lane);
             self.uploaded_keys.insert(key);
-            self.uploaded_rights
-                .insert(record.right_id.clone(), (record.lane.clone(), record.scanned_at));
+            self.uploaded_rights.insert(
+                record.right_id.clone(),
+                (record.lane.clone(), record.scanned_at),
+            );
         }
         outcomes
     }
@@ -85,7 +93,9 @@ impl SyncQueue {
             return SyncOutcome::Duplicate;
         }
         if let Some((lane, at)) = self.uploaded_rights.get(&record.right_id) {
-            if lane != &record.lane && (record.scanned_at - *at).num_seconds().abs() <= CONFLICT_WINDOW_SECS {
+            if lane != &record.lane
+                && (record.scanned_at - *at).num_seconds().abs() <= CONFLICT_WINDOW_SECS
+            {
                 return SyncOutcome::Conflict {
                     reason: format!(
                         "right {} scanned on lanes {lane} and {} within {CONFLICT_WINDOW_SECS}s — partitioned-zone adjudication (view 13)",
@@ -105,6 +115,7 @@ impl SyncQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Duration;
 
     fn record(right: &str, lane: &str, secs: i64) -> ScanRecord {
         ScanRecord {
@@ -137,7 +148,10 @@ mod tests {
         let outcomes = queue.drain();
         assert_eq!(outcomes.len(), 2);
         assert_eq!(outcomes[0], SyncOutcome::Accepted);
-        assert!(matches!(outcomes[1], SyncOutcome::Conflict { .. }), "partitioned zones conflict");
+        assert!(
+            matches!(outcomes[1], SyncOutcome::Conflict { .. }),
+            "partitioned zones conflict"
+        );
     }
 
     #[test]

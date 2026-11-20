@@ -83,7 +83,10 @@ mod tests {
             order_id: "ord-1".into(),
             event_id: "evt-1".into(),
             state: "PAYMENT_PENDING".into(),
-            lines: vec![PaidLine { tier_id: "ga".into(), qty: 2 }],
+            lines: vec![PaidLine {
+                tier_id: "ga".into(),
+                qty: 2,
+            }],
         };
         assert!(matches!(issue(&order), Err(IssueError::OrderNotPaid)));
     }
@@ -94,7 +97,10 @@ mod tests {
             order_id: "ord-1".into(),
             event_id: "evt-1".into(),
             state: "PAID_ISSUED".into(),
-            lines: vec![PaidLine { tier_id: "ga".into(), qty: 3 }],
+            lines: vec![PaidLine {
+                tier_id: "ga".into(),
+                qty: 3,
+            }],
         };
         let rights = issue(&order).unwrap();
         assert_eq!(rights.len(), 3);

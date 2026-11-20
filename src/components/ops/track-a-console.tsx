@@ -2,21 +2,22 @@
 
 /**
  * Track A console — Phase 0 execution evidence (master plan views 24, 14, 9):
- * the eight master acceptance gates, the monorepo map, the Sprint S1 RBAC
- * matrix runner, live engine stats, ledger invariants and the three-way
- * reconciliation — the G6 "platform skeleton" evidence bundle.
+ * the eight master acceptance gates, the G7 operations drill runner, the G3
+ * PSP readiness tracker, the monorepo map, the Sprint S1 RBAC matrix runner,
+ * live engine stats, ledger invariants and the three-way reconciliation —
+ * the G6 "platform skeleton" evidence bundle.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, Boxes, CheckCircle2, CircleDashed, FileSpreadsheet, FlaskConical,
-  Landmark, Loader2, Play, RefreshCcw, Scale, ShieldCheck, XCircle,
+  Activity, Boxes, CheckCircle2, CircleDashed, CreditCard, FileSpreadsheet,
+  FlaskConical, Landmark, Loader2, Play, RefreshCcw, Scale, ShieldCheck,
+  Siren, Timer, XCircle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 
@@ -25,11 +26,11 @@ import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 const GATES = [
   { id: "G1", name: "Legal & clean-room", owner: "Counsel", due: "Week 6", status: "scheduled", note: "Counsel retained; clean-room program; teardown matrix sign-off; Pass FTO memo" },
   { id: "G2", name: "Entity & banking", owner: "COO", due: "Week 10", status: "scheduled", note: "ZW + ZA entities; safeguarded client-money accounts in both markets" },
-  { id: "G3", name: "Payments", owner: "CTO", due: "Week 10", status: "in_progress", note: "4 PSP agreements (Paynow, Paystack, Stripe, PayPal); sandbox adapters integrated end-to-end below" },
+  { id: "G3", name: "Payments", owner: "CTO", due: "Week 10", status: "in_progress", note: "4 PSP agreements (Paynow, Paystack, Stripe, PayPal) remain vendor-side; sandbox rails drill-verified end-to-end (D2 failover + dedup + recon) — tracker below" },
   { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "scheduled", note: "Core 8 hired and onboarded" },
   { id: "G5", name: "Supply", owner: "COO", due: "Week 12", status: "scheduled", note: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA" },
-  { id: "G6", name: "Platform skeleton", owner: "CTO", due: "Week 12", status: "in_progress", note: "Monorepo + CI; TrailBase schema v1; RBAC; dev environment — evidence below" },
-  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "demo_ready", note: "Offline scanner kit + POS + signed admission manifest — gate console live" },
+  { id: "G6", name: "Platform skeleton", owner: "CTO", due: "Week 12", status: "done", note: "Monorepo + CI executed (fmt + clippy clean · 66/66 Rust tests); TrailBase schema v1; RBAC 10/10; dev environment live — GitHub runner + af-south-1 staging deploy land S1" },
+  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "demo_ready", note: "Offline scanner kit + POS + signed admission manifest — gate console live; 4 runbook drills executed in-sandbox (below); field-kit drills at lighthouse events (Phase 0/1)" },
   { id: "G8", name: "Baseline & capital", owner: "Founder", due: "Week 12", status: "scheduled", note: "W4 baseline locked; investor pack; PRE-RAISE items closed" },
 ] as const;
 
@@ -37,6 +38,7 @@ const STATUS_META: Record<string, { label: string; className: string }> = {
   scheduled: { label: "SCHEDULED", className: "border-[#6E6148]/60 text-[#8A7A5C]" },
   in_progress: { label: "IN PROGRESS", className: "border-[#F6C453]/60 text-[#F6C453]" },
   demo_ready: { label: "DEMO READY", className: "border-[#E8821E]/60 text-[#E8821E]" },
+  drills_ok: { label: "DRILLS PASS", className: "border-[#2E9C83]/60 text-[#2E9C83]" },
   done: { label: "DONE", className: "border-[#2E9C83]/60 text-[#2E9C83]" },
 };
 
@@ -51,6 +53,8 @@ const PACKAGES = [
   { name: "web/", lang: "TypeScript", desc: "Next.js PWA — this app: fan journey, passes, gate ops, console", loc: "this" },
   { name: "ops/", lang: "Terraform+", desc: "af-south-1 + EU DR, runbooks, load tests, docker dev stack", loc: "281" },
 ];
+
+const CI_SUMMARY = "Rust CI executed on the sandbox toolchain — cargo fmt clean · clippy -D warnings clean · 66/66 tests (engine 21 · ledger 10 · adapters 17 · pass 12 · edge 6). .github/workflows/ci.yml committed; the GitHub runner fires on first push (S1).";
 
 /* ---------------- RBAC matrix runner (view 14 S1) ---------------- */
 
@@ -68,6 +72,7 @@ const MATRIX: MatrixRow[] = [
   { role: "fan", method: "GET", path: "/api/promoter/events", expect: 403 },
   { role: "fan", method: "POST", path: "/api/gate/scan", expect: 403 },
   { role: "fan", method: "POST", path: "/api/admin/reseed", expect: 403 },
+  { role: "fan", method: "POST", path: "/api/ops/drills/D1/run", expect: 403 },
   { role: "promoter", method: "POST", path: "/api/admin/reseed", expect: 403 },
   { role: "staff", method: "POST", path: "/api/admin/reseed", expect: 403 },
   { role: "staff", method: "GET", path: "/api/ops/stats", expect: 403 },
@@ -85,6 +90,51 @@ async function probe(row: MatrixRow): Promise<MatrixRow> {
     return { ...row, got: status, pass: status === row.expect };
   }
 }
+
+/* ---------------- drills (G7) + PSP readiness (G3) ---------------- */
+
+interface DrillCatalogItem {
+  id: string;
+  name: string;
+  runbook: string;
+  description: string;
+  gate: string;
+  last_run: { run_id: string; verdict: string; started_at: string; duration_ms: number } | null;
+}
+
+interface DrillStepView {
+  name: string;
+  status: string;
+  detail: string;
+  ms: number;
+}
+
+interface DrillReportView {
+  run_id: string;
+  drill_id: string;
+  verdict: string;
+  runbook: string;
+  summary: string;
+  duration_ms: number;
+  started_at: string;
+  steps: DrillStepView[];
+}
+
+interface DrillHistoryRow {
+  run_id: string;
+  drill_id: string;
+  verdict: string;
+  summary: string;
+  duration_ms: number;
+  started_at: string;
+}
+
+const PSP_RAILS: { rail: string; label: string; detail: string; drill: string | null; note: string }[] = [
+  { rail: "paynow", label: "Paynow", detail: "EcoCash · OneMoney · InnBucks · ZimSwitch — ZW", drill: "D3", note: "delayed-confirmation + offline codes drill-verified" },
+  { rail: "paystack", label: "Paystack + Ozow", detail: "Cards · Ozow EFT · wallets — ZA", drill: "D2", note: "decline → Ozow failover + forged-signature rejection" },
+  { rail: "stripe", label: "Stripe", detail: "International card — diaspora, ZW · ZA", drill: null, note: "adapter + webhook verification live; capture via fan checkout" },
+  { rail: "paypal", label: "PayPal", detail: "Diaspora wallet — ZW · ZA", drill: "D4", note: "capture → compensating refund drill-verified" },
+];
 
 /* ---------------- stats types ---------------- */
 
@@ -121,12 +171,24 @@ interface ReconRow {
   match: boolean;
 }
 
+function fmtAgo(iso: string): string {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  return `${Math.floor(s / 3600)}h ago`;
+}
+
 export function TrackAConsole() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [recon, setRecon] = useState<{ ok: boolean; rows: ReconRow[]; discrepancies: string[] } | null>(null);
   const [matrix, setMatrix] = useState<MatrixRow[] | null>(null);
   const [matrixBusy, setMatrixBusy] = useState(false);
   const [journal, setJournal] = useState<{ seq: number; kind: string; event_key: string; created_at: string }[] | null>(null);
+  const [drills, setDrills] = useState<DrillCatalogItem[] | null>(null);
+  const [drillHistory, setDrillHistory] = useState<DrillHistoryRow[]>([]);
+  const [running, setRunning] = useState<string | null>(null);
+  const [report, setReport] = useState<DrillReportView | null>(null);
+  const [drillError, setDrillError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -141,13 +203,24 @@ export function TrackAConsole() {
     }
   }, []);
 
+  const loadDrills = useCallback(async () => {
+    try {
+      const d = await engineFetch<{ drills: DrillCatalogItem[]; history: DrillHistoryRow[] }>("/api/ops/drills", { role: "admin" });
+      setDrills(d.drills);
+      setDrillHistory(d.history);
+    } catch {
+      /* keep last values */
+    }
+  }, []);
+
   useEffect(() => {
     // poll engine stats; setState lands in the promise callback
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    void loadDrills();
     const id = setInterval(() => void load(), 6000);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, loadDrills]);
 
   const runMatrix = async () => {
     setMatrixBusy(true);
@@ -158,6 +231,39 @@ export function TrackAConsole() {
     }
     setMatrixBusy(false);
   };
+
+  const fireDrill = useCallback(async (id: string): Promise<DrillReportView | null> => {
+    try {
+      const r = await engineFetch<{ report: DrillReportView }>(`/api/ops/drills/${id}/run`, { method: "POST", role: "admin" });
+      setReport(r.report);
+      setDrillError(null);
+      return r.report;
+    } catch (e) {
+      setDrillError(e instanceof Error ? e.message : "drill failed to run");
+      return null;
+    }
+  }, []);
+
+  const runDrill = async (id: string) => {
+    setRunning(id);
+    await fireDrill(id);
+    await loadDrills();
+    await load();
+    setRunning(null);
+  };
+
+  const runAllDrills = async () => {
+    setRunning("ALL");
+    for (const d of drills ?? []) {
+      await fireDrill(d.id);
+    }
+    await loadDrills();
+    await load();
+    setRunning(null);
+  };
+
+  const allDrillsPass = !!drills && drills.length > 0 && drills.every((d) => d.last_run?.verdict === "PASS");
+  const g7Status = allDrillsPass ? "drills_ok" : "demo_ready";
 
   const invariantList = stats
     ? [
@@ -178,9 +284,10 @@ export function TrackAConsole() {
             <p className="text-[11px] uppercase tracking-[0.2em] text-[#C9A96A] font-mono">Phase 0 · Track A · Rust + TrailBase platform skeleton</p>
             <h1 className="font-outfit text-2xl font-bold text-[#FAF5EC] mt-1">Execution console</h1>
             <p className="text-sm text-[#8A7A5C] mt-1 max-w-xl">
-              Gate G6 evidence: monorepo + CI, TrailBase schema v1, RBAC matrix, deployed dev environment —
-              with the Rust domain rules running live (engine-core on SQLite projection; PostgreSQL is the
-              financial authority in production, Rule R3).
+              Gate G6 evidence: monorepo + CI executed, TrailBase schema v1, RBAC matrix, deployed dev
+              environment — the Rust domain rules run live (engine-core on SQLite projection; PostgreSQL
+              is the financial authority in production, Rule R3). Gate G7 drill evidence and the G3 PSP
+              tracker below.
             </p>
           </div>
           <div className="flex gap-2">
@@ -213,7 +320,9 @@ export function TrackAConsole() {
                   <p className="text-sm font-semibold text-[#FAF5EC]">
                     <span className="font-mono text-[#F6C453] mr-2">{g.id}</span>{g.name}
                   </p>
-                  <Badge variant="outline" className={STATUS_META[g.status].className}>{STATUS_META[g.status].label}</Badge>
+                  <Badge variant="outline" className={STATUS_META[g.id === "G7" ? g7Status : g.status].className}>
+                    {STATUS_META[g.id === "G7" ? g7Status : g.status].label}
+                  </Badge>
                 </div>
                 <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{g.note}</p>
                 <p className="text-[10px] text-[#6E6148] mt-1.5 font-mono">{g.owner} · due {g.due}</p>
@@ -223,6 +332,126 @@ export function TrackAConsole() {
           <p className="text-[11px] text-[#6E6148] mt-3">
             Partial passes require a written founder waiver naming the gate, the risk accepted and the compensation (view 24 DECISION).
           </p>
+        </CardContent>
+      </Card>
+
+      {/* G7 drills */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+              <Siren className="h-4 w-4 text-[#F6C453]" aria-hidden /> G7 operations drills — runbook evidence
+            </CardTitle>
+            <Button
+              size="sm"
+              className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold"
+              disabled={!!running || !drills}
+              onClick={() => void runAllDrills()}
+            >
+              {running === "ALL" ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
+              Run all four
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p className="text-xs text-[#8A7A5C] mb-4">
+            Actions ride the live HTTP surface (RBAC + signed webhooks); assertions read the append-only
+            ledger as the auditor. Every run files an immutable report — the Phase 0 evidence vault.
+          </p>
+          <div className="grid gap-2.5 md:grid-cols-2">
+            {(drills ?? []).map((d) => (
+              <div key={d.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-[#FAF5EC]">
+                    <span className="font-mono text-[#F6C453] mr-2">{d.id}</span>{d.name}
+                  </p>
+                  {d.last_run ? (
+                    <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-[#2E9C83] shrink-0" : "border-[#E8505A]/60 text-[#E8505A] shrink-0"}>
+                      {d.last_run.verdict} · {fmtAgo(d.last_run.started_at)}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="border-[#6E6148]/60 text-[#8A7A5C] shrink-0">NOT RUN</Badge>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{d.description}</p>
+                <div className="flex items-center justify-between gap-2 mt-auto pt-1">
+                  <span className="text-[10px] text-[#6E6148] font-mono truncate">{d.runbook}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 hover:text-[#F6C453] h-7 px-3"
+                    disabled={!!running}
+                    onClick={() => void runDrill(d.id)}
+                  >
+                    {running === d.id ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Play className="h-3 w-3 mr-1" aria-hidden />}
+                    Run
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {!drills && (
+              <p className="text-sm text-[#6E6148] py-4 text-center md:col-span-2">
+                <Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading drill catalog…
+              </p>
+            )}
+          </div>
+          {drillError && <p className="mt-3 text-sm text-[#F0A8AC]">{drillError}</p>}
+
+          {(report || drillHistory.length > 0) && (
+            <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_300px]">
+              {/* latest report */}
+              {report && (
+                <div className={`rounded-xl border p-4 ${report.verdict === "PASS" ? "border-[#2E9C83]/50 bg-[#2E9C83]/5" : "border-[#E8505A]/50 bg-[#E8505A]/5"}`}>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <p className={`font-outfit text-base font-bold flex items-center gap-2 ${report.verdict === "PASS" ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                      {report.verdict === "PASS" ? <CheckCircle2 className="h-5 w-5" aria-hidden /> : <XCircle className="h-5 w-5" aria-hidden />}
+                      {report.drill_id} — {report.verdict}
+                    </p>
+                    <span className="text-[11px] text-[#8A7A5C] font-mono flex items-center gap-1">
+                      <Timer className="h-3 w-3" aria-hidden /> {report.duration_ms} ms · run {report.run_id.slice(4, 12)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#C9B896] mb-3 leading-relaxed">{report.summary}</p>
+                  <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                    {report.steps.map((s, i) => (
+                      <div key={i} className="rounded-lg border border-[#3A2E1E] bg-[#221A12] px-3 py-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs font-medium text-[#FAF5EC] flex items-start gap-1.5">
+                            {s.status === "pass" ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] mt-0.5 shrink-0" aria-hidden />
+                            ) : (
+                              <XCircle className="h-3.5 w-3.5 text-[#E8505A] mt-0.5 shrink-0" aria-hidden />
+                            )}
+                            {s.name}
+                          </p>
+                          <span className="text-[10px] text-[#6E6148] font-mono shrink-0 mt-0.5">{s.ms} ms</span>
+                        </div>
+                        <p className="text-[11px] text-[#8A7A5C] mt-1 pl-5 leading-relaxed">{s.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {/* history */}
+              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4">
+                <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] mb-3">Evidence vault — recent runs</p>
+                <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                  {drillHistory.slice(0, 10).map((h) => (
+                    <div key={h.run_id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono text-[#C9B896]">{h.drill_id}</span>
+                      <span className="text-[#6E6148] font-mono text-[10px]">{h.duration_ms} ms · {fmtAgo(h.started_at)}</span>
+                      {h.verdict === "PASS" ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden />
+                      ) : (
+                        <XCircle className="h-3.5 w-3.5 text-[#E8505A] shrink-0" aria-hidden />
+                      )}
+                    </div>
+                  ))}
+                  {drillHistory.length === 0 && <p className="text-xs text-[#6E6148] text-center py-2">No runs yet.</p>}
+                </div>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -247,9 +476,12 @@ export function TrackAConsole() {
                 <p className="text-[11px] text-[#8A7A5C] mt-1">{p.desc}</p>
               </div>
             ))}
-            <p className="text-[11px] text-[#6E6148] pt-1">
-              CI: fmt + clippy -D warnings + cargo test + web build; staging auto-deploy from main (S1).
+            <p className="text-[11px] text-[#6E6148] pt-1 leading-relaxed">
+              CI: fmt + clippy -D warnings + cargo test + web lint; staging auto-deploy from main (S1).
               Property tests: postings sum to zero · no negative balances · Σ refunds ≤ captured (view 16).
+            </p>
+            <p className="text-[11px] text-[#2E9C83]/90 pt-1 leading-relaxed flex items-start gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden /> {CI_SUMMARY}
             </p>
           </CardContent>
         </Card>
@@ -271,7 +503,7 @@ export function TrackAConsole() {
                 Run matrix ({MATRIX.length} probes)
               </Button>
               {matrix && (
-                <div className="mt-3 rounded-lg border border-[#3A2E1E] bg-[#221A12] divide-y divide-[#2A2117]">
+                <div className="mt-3 rounded-lg border border-[#3A2E1E] bg-[#221A12] divide-y divide-[#2A2117] max-h-72 overflow-y-auto [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
                   {matrix.map((m, i) => (
                     <div key={i} className="flex items-center justify-between px-3 py-1.5 text-xs">
                       <span className="font-mono text-[#C9B896]">{m.role} → {m.method} {m.path}</span>
@@ -412,6 +644,48 @@ export function TrackAConsole() {
           </CardContent>
         </Card>
       </div>
+
+      {/* PSP readiness (G3) */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+            <CreditCard className="h-4 w-4 text-[#F6C453]" aria-hidden /> G3 PSP readiness — sandbox rails vs. agreements
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-xs text-[#8A7A5C] mb-4">
+            Engineering side is integrated and drill-verified end-to-end; the four PSP agreements remain
+            vendor-side (G3 partially staged — honest status).
+          </p>
+          <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-4">
+            {PSP_RAILS.map((p) => {
+              const live = stats?.rails.find((r) => r.rail === p.rail);
+              const drillItem = drills?.find((d) => d.id === p.drill);
+              const drillVerified = drillItem?.last_run?.verdict === "PASS";
+              return (
+                <div key={p.rail} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#FAF5EC]">{p.label}</p>
+                    {drillVerified ? (
+                      <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] shrink-0">D{p.drill} ✓</Badge>
+                    ) : p.drill ? (
+                      <Badge variant="outline" className="border-[#E8821E]/60 text-[#E8821E] shrink-0">D{p.drill}?</Badge>
+                    ) : (
+                      <Badge variant="outline" className="border-[#6E6148]/60 text-[#8A7A5C] shrink-0">checkout</Badge>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{p.detail}</p>
+                  <p className="text-[10px] text-[#6E6148] leading-relaxed">{p.note}</p>
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[#8A7A5C] pt-1 border-t border-[#3A2E1E]">
+                    <span>{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
+                    <Badge variant="outline" className="border-[#E8821E]/60 text-[#E8821E]">AGREEMENT PENDING</Badge>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       <Separator className="bg-[#3A2E1E]" />
       <p className="text-[11px] text-[#6E6148] leading-relaxed">

@@ -32,7 +32,10 @@ pub enum OrderState {
 
 impl OrderState {
     pub fn terminal(&self) -> bool {
-        matches!(self, OrderState::PaidIssued | OrderState::Reversed | OrderState::Expired)
+        matches!(
+            self,
+            OrderState::PaidIssued | OrderState::Reversed | OrderState::Expired
+        )
     }
 }
 
@@ -81,6 +84,12 @@ impl Order {
     }
 }
 
+impl Default for Order {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TransitionAck {
     Applied,
@@ -92,7 +101,10 @@ pub enum TransitionAck {
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TransitionError {
     #[error("illegal transition {from:?} on {event:?}")]
-    Illegal { from: OrderState, event: &'static str },
+    Illegal {
+        from: OrderState,
+        event: &'static str,
+    },
     #[error("ttl expired at {0}")]
     TtlExpired(DateTime<Utc>),
 }
@@ -102,7 +114,12 @@ pub struct OrderMachine;
 impl OrderMachine {
     /// Apply one event. Every channel (web/PWA, box office, WhatsApp/USSD,
     /// native) drives this same machine — no channel-local state.
-    pub fn transition(order: &mut Order, event: OrderEvent, now: DateTime<Utc>) -> Result<TransitionAck, TransitionError> {
+    pub fn transition(
+        &self,
+        order: &mut Order,
+        event: OrderEvent,
+        now: DateTime<Utc>,
+    ) -> Result<TransitionAck, TransitionError> {
         use OrderEvent as E;
         use OrderState as S;
         match (&event, order.state) {
@@ -119,7 +136,8 @@ impl OrderMachine {
                     }
                 }
                 order.state = S::PaymentPending;
-                order.payment_expires_at = Some(now + chrono::Duration::seconds(PAYMENT_PENDING_TTL_SECS));
+                order.payment_expires_at =
+                    Some(now + chrono::Duration::seconds(PAYMENT_PENDING_TTL_SECS));
                 Ok(TransitionAck::Applied)
             }
             (E::SignedWebhookCommit, S::PaymentPending) => {
@@ -151,7 +169,7 @@ impl OrderMachine {
                 Ok(TransitionAck::Applied)
             }
             (other_event, from) => Err(TransitionError::Illegal {
-                from: *from,
+                from,
                 event: event_name(other_event),
             }),
         }
@@ -180,11 +198,20 @@ mod tests {
         let mut order = Order::new();
         let now = Utc::now();
         let m = OrderMachine;
-        assert_eq!(m.transition(&mut order, OrderEvent::InventoryReserved, now), Ok(TransitionAck::Applied));
+        assert_eq!(
+            m.transition(&mut order, OrderEvent::InventoryReserved, now),
+            Ok(TransitionAck::Applied)
+        );
         assert_eq!(order.state, OrderState::Held);
-        assert_eq!(m.transition(&mut order, OrderEvent::PspIntentAccepted, now), Ok(TransitionAck::Applied));
+        assert_eq!(
+            m.transition(&mut order, OrderEvent::PspIntentAccepted, now),
+            Ok(TransitionAck::Applied)
+        );
         assert_eq!(order.state, OrderState::PaymentPending);
-        assert_eq!(m.transition(&mut order, OrderEvent::SignedWebhookCommit, now), Ok(TransitionAck::Applied));
+        assert_eq!(
+            m.transition(&mut order, OrderEvent::SignedWebhookCommit, now),
+            Ok(TransitionAck::Applied)
+        );
         assert_eq!(order.state, OrderState::PaidIssued);
         assert!(order.state.terminal());
     }
@@ -194,9 +221,12 @@ mod tests {
         let mut order = Order::new();
         let now = Utc::now();
         let m = OrderMachine;
-        m.transition(&mut order, OrderEvent::InventoryReserved, now).unwrap();
-        m.transition(&mut order, OrderEvent::PspIntentAccepted, now).unwrap();
-        m.transition(&mut order, OrderEvent::Declined { hold_alive: true }, now).unwrap();
+        m.transition(&mut order, OrderEvent::InventoryReserved, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::PspIntentAccepted, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::Declined { hold_alive: true }, now)
+            .unwrap();
         assert_eq!(order.state, OrderState::Held);
     }
 
@@ -205,10 +235,17 @@ mod tests {
         let mut order = Order::new();
         let now = Utc::now();
         let m = OrderMachine;
-        m.transition(&mut order, OrderEvent::InventoryReserved, now).unwrap();
-        m.transition(&mut order, OrderEvent::PspIntentAccepted, now).unwrap();
-        m.transition(&mut order, OrderEvent::Declined { hold_alive: false }, now).unwrap();
-        assert_eq!(order.state, OrderState::Expired, "view 12: decline/timeout → HELD if alive, else EXPIRED");
+        m.transition(&mut order, OrderEvent::InventoryReserved, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::PspIntentAccepted, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::Declined { hold_alive: false }, now)
+            .unwrap();
+        assert_eq!(
+            order.state,
+            OrderState::Expired,
+            "view 12: decline/timeout → HELD if alive, else EXPIRED"
+        );
     }
 
     #[test]
@@ -216,9 +253,12 @@ mod tests {
         let mut order = Order::new();
         let now = Utc::now();
         let m = OrderMachine;
-        m.transition(&mut order, OrderEvent::InventoryReserved, now).unwrap();
-        m.transition(&mut order, OrderEvent::PspIntentAccepted, now).unwrap();
-        m.transition(&mut order, OrderEvent::SignedWebhookCommit, now).unwrap();
+        m.transition(&mut order, OrderEvent::InventoryReserved, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::PspIntentAccepted, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::SignedWebhookCommit, now)
+            .unwrap();
         assert_eq!(
             m.transition(&mut order, OrderEvent::SignedWebhookCommit, now),
             Ok(TransitionAck::DuplicateIgnored),
@@ -231,7 +271,8 @@ mod tests {
         let mut order = Order::new();
         let now = Utc::now();
         let m = OrderMachine;
-        m.transition(&mut order, OrderEvent::InventoryReserved, now).unwrap();
+        m.transition(&mut order, OrderEvent::InventoryReserved, now)
+            .unwrap();
         let past = now + Duration::seconds(481);
         assert!(matches!(
             m.transition(&mut order, OrderEvent::PspIntentAccepted, past),
@@ -245,14 +286,18 @@ mod tests {
         let now = Utc::now();
         let m = OrderMachine;
         // refund from HELD is illegal
-        m.transition(&mut order, OrderEvent::InventoryReserved, now).unwrap();
+        m.transition(&mut order, OrderEvent::InventoryReserved, now)
+            .unwrap();
         assert!(matches!(
             m.transition(&mut order, OrderEvent::RefundPolicy, now),
             Err(TransitionError::Illegal { .. })
         ));
-        m.transition(&mut order, OrderEvent::PspIntentAccepted, now).unwrap();
-        m.transition(&mut order, OrderEvent::SignedWebhookCommit, now).unwrap();
-        m.transition(&mut order, OrderEvent::RefundPolicy, now).unwrap();
+        m.transition(&mut order, OrderEvent::PspIntentAccepted, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::SignedWebhookCommit, now)
+            .unwrap();
+        m.transition(&mut order, OrderEvent::RefundPolicy, now)
+            .unwrap();
         assert_eq!(order.state, OrderState::Reversed);
     }
 }

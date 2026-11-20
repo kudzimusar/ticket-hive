@@ -20,6 +20,7 @@ import { createIntent, sandboxPay, handleWebhookInternal, signWebhook } from "./
 import {
   displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
+import { DRILL_CATALOG, runDrill } from "./drills";
 
 const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
 const PAYMENT_TTL_SECS = 1800; // 30 minutes (view 12)
@@ -99,7 +100,7 @@ function sweepExpired() {
     const tx = db.transaction(() => {
       db.run("UPDATE holds SET state = 'EXPIRED' WHERE id = ?", [hold.id]);
       db.run("UPDATE tiers SET remaining = remaining + ? WHERE id = ?", [hold.qty, hold.tier_id]);
-      appendEvent({ kind: "hold_expired", hold_id: hold.id, reason_code: "TTL" });
+      appendEvent({ kind: "hold_expired", hold_id: hold.id, reason_code: "TTL", qty: hold.qty });
       if (hold.order_state === "HELD" || hold.order_state === "PAYMENT_PENDING") {
         db.run("UPDATE orders SET state = 'EXPIRED', updated_at = ? WHERE id = ?", [now(), hold.order_id]);
       }
@@ -169,6 +170,7 @@ route("GET", "/api/events", ({ url }) => {
   const category = url.searchParams.get("category");
   const q = url.searchParams.get("q")?.toLowerCase();
   let rows = db.query("SELECT * FROM events ORDER BY starts_at").all() as any[];
+  rows = rows.filter((r) => r.status !== "DRILL"); // drill fixtures stay out of public discovery
   if (city) rows = rows.filter((r) => r.city === city);
   if (category) rows = rows.filter((r) => r.category === category);
   if (q) rows = rows.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(q));
@@ -455,6 +457,36 @@ route("GET", "/api/ops/stats", () => {
 
 route("GET", "/api/ops/reconciliation", () => json(reconcile()));
 
+/* -- G7 operations drills (admin; runbook-determined, view 24 gate 7) -- */
+
+route("GET", "/api/ops/drills", () => {
+  const runs = db.query("SELECT * FROM drill_runs ORDER BY started_at DESC LIMIT 24").all() as any[];
+  const history = runs.slice(0, 12).map((r) => ({
+    run_id: r.run_id,
+    drill_id: r.drill_id,
+    verdict: r.verdict,
+    summary: r.summary,
+    duration_ms: r.duration_ms,
+    started_at: r.started_at,
+    steps: JSON.parse(r.steps_json) as { name: string; status: string; detail: string; ms: number }[],
+  }));
+  const drills = DRILL_CATALOG.map((c) => {
+    const last = runs.find((r) => r.drill_id === c.id);
+    return {
+      ...c,
+      last_run: last ? { run_id: last.run_id, verdict: last.verdict, started_at: last.started_at, duration_ms: last.duration_ms } : null,
+    };
+  });
+  return json({ drills, history });
+});
+
+route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
+  const id = params.id.toUpperCase();
+  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4)`, 404);
+  const report = await runDrill(id);
+  return json({ report }, report.verdict === "PASS" ? 201 : 200);
+});
+
 route("GET", "/api/ledger/journal", () => {
   const events = db.query("SELECT * FROM ledger_events ORDER BY seq").all() as any[];
   const out = events.map((e) => ({
@@ -533,7 +565,9 @@ const server = Bun.serve({
         return err("FORBIDDEN", `role '${guard.required}' required (RBAC matrix, view 14 S1)`, 403, { required_role: guard.required, your_role: user?.role ?? "anonymous" });
       }
       let body: any = null;
-      if (req.method === "POST") {
+      // webhook routes verify the RAW body bytes (signatures) — the request
+      // body may only be consumed once, so skip the JSON pre-parse for them.
+      if (req.method === "POST" && !url.pathname.startsWith("/api/webhooks/")) {
         try {
           body = await req.json();
         } catch {
@@ -555,6 +589,8 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/gate/revocations")) return "/api/gate/revocations";
   if (path.startsWith("/api/ops/stats")) return "/api/ops/stats";
   if (path.startsWith("/api/ops/reconciliation")) return "/api/ops/reconciliation";
+  if (path.startsWith("/api/ops/drills/")) return "/api/ops/drills/run";
+  if (path === "/api/ops/drills") return "/api/ops/drills";
   if (path.startsWith("/api/ledger/journal")) return "/api/ledger/journal";
   if (path.startsWith("/api/ledger/replay")) return "/api/ledger/replay";
   if (path.startsWith("/api/admin/reseed")) return "/api/admin/reseed";

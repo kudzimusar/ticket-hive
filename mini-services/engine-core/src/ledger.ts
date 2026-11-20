@@ -16,7 +16,7 @@ export interface Posting {
 export type EconomicEvent =
   | { kind: "order_committed"; order_id: string; event_id: string; fan_id: string; lines: string[]; correlation_id: string }
   | { kind: "hold_placed"; hold_id: string; order_id: string; seats: string[]; expires_at: string }
-  | { kind: "hold_expired"; hold_id: string; reason_code: string }
+  | { kind: "hold_expired"; hold_id: string; reason_code: string; qty: number }
   | { kind: "payment_intent_created"; intent_id: string; rail: string; provider_txn_id: string; order_id: string; amount: number; ccy: string; idem_key: string }
   | { kind: "payment_captured"; payment_id: string; intent_id: string; provider_txn_id: string; rail: string; amount: number; ccy: string; webhook_receipt_hash: string }
   | { kind: "fees_and_splits_accrued"; payment_id: string; gross: number; fan_fee: number; client_fee: number; payments_margin: number; rail_fee: number; artist_royalty: number; venue_fee: number; wht: number; vat: number }
@@ -50,8 +50,8 @@ export function postingsFor(e: EconomicEvent): Posting[] {
       ];
     case "hold_expired":
       return [
-        { account: "Inventory.Available", dr: 1 },
-        { account: "Inventory.Held", cr: 1 },
+        { account: "Inventory.Available", dr: e.qty },
+        { account: "Inventory.Held", cr: e.qty },
       ];
     case "order_committed":
       return [

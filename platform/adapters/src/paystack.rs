@@ -6,8 +6,13 @@
 //! (verify). Refunds: API full + partial. Settlement T+2 ZA bank; daily
 //! settlement report API.
 
-use crate::common::{constant_time_eq, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore};
-use crate::{CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest, SettlementReport, VerifiedWebhook, WebhookKind};
+use crate::common::{
+    constant_time_eq, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore,
+};
+use crate::{
+    CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest,
+    SettlementReport, VerifiedWebhook, WebhookKind,
+};
 use async_trait::async_trait;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha512};
@@ -22,8 +27,16 @@ pub struct PaystackRail {
 }
 
 impl PaystackRail {
-    pub fn new(secret_key: String, transport: Box<dyn PspTransport>, receipts: Arc<dyn WebhookReceiptStore>) -> Self {
-        Self { secret_key, transport, receipts }
+    pub fn new(
+        secret_key: String,
+        transport: Box<dyn PspTransport>,
+        receipts: Arc<dyn WebhookReceiptStore>,
+    ) -> Self {
+        Self {
+            secret_key,
+            transport,
+            receipts,
+        }
     }
 
     pub fn sign_body(&self, body: &[u8]) -> String {
@@ -66,21 +79,28 @@ impl PaymentRail for PaystackRail {
         }
         Ok(RailIntent {
             intent_id: format!("pi_psk_{}", &digest[12..24]),
-            provider_txn_id: reference,
+            provider_txn_id: reference.clone(),
             rail: RailKind::Paystack,
             redirect_url: Some(format!("https://sandbox.checkout.paystack.com/{reference}")),
         })
     }
 
-    async fn verify_webhook(&self, headers: &WebhookHeaders, body: &[u8]) -> Result<VerifiedWebhook, RailError> {
-        let signature = headers.get("x-paystack-signature").ok_or(RailError::SignatureInvalid)?;
+    async fn verify_webhook(
+        &self,
+        headers: &WebhookHeaders,
+        body: &[u8],
+    ) -> Result<VerifiedWebhook, RailError> {
+        let signature = headers
+            .get("x-paystack-signature")
+            .ok_or(RailError::SignatureInvalid)?;
         let expected = self.sign_body(body);
         let sig = hex::decode(signature).map_err(|_| RailError::SignatureInvalid)?;
         let exp = hex::decode(&expected).map_err(|_| RailError::SignatureInvalid)?;
         if !constant_time_eq(&sig, &exp) {
             return Err(RailError::SignatureInvalid);
         }
-        let payload: PaystackCallback = serde_json::from_slice(body).map_err(|_| RailError::UnknownEvent)?;
+        let payload: PaystackCallback =
+            serde_json::from_slice(body).map_err(|_| RailError::UnknownEvent)?;
         let event_id = payload.data.id.to_string();
         let kind = match payload.event.as_str() {
             "charge.success" if payload.data.status == "success" => WebhookKind::PaymentSucceeded,
@@ -89,7 +109,10 @@ impl PaymentRail for PaystackRail {
             _ => return Err(RailError::UnknownEvent),
         };
         let receipt_hash = hex::encode(Sha512::digest(body));
-        if !self.receipts.store_receipt(RailKind::Paystack, &event_id, &receipt_hash) {
+        if !self
+            .receipts
+            .store_receipt(RailKind::Paystack, &event_id, &receipt_hash)
+        {
             return Err(RailError::DuplicateEvent(event_id));
         }
         Ok(VerifiedWebhook {
@@ -106,7 +129,9 @@ impl PaymentRail for PaystackRail {
         }
         // API full + partial refunds (view 11). The engine enforces
         // Σ refunds ≤ captured against the ledger before calling.
-        let receipt = hex::encode(Sha512::digest(format!("{}|{}", req.intent_id, req.amount).as_bytes()));
+        let receipt = hex::encode(Sha512::digest(
+            format!("{}|{}", req.intent_id, req.amount).as_bytes(),
+        ));
         Ok(RefundReceipt {
             refund_id: format!("PSKRF-{}", &receipt[..10]),
             amount: req.amount,
@@ -115,7 +140,11 @@ impl PaymentRail for PaystackRail {
 
     async fn fetch_report(&self, day: chrono::NaiveDate) -> Result<SettlementReport, RailError> {
         // Daily settlement report API (verify) → normalized lines
-        Ok(SettlementReport { rail: RailKind::Paystack, day, lines: Vec::new() })
+        Ok(SettlementReport {
+            rail: RailKind::Paystack,
+            day,
+            lines: Vec::new(),
+        })
     }
 }
 
@@ -137,7 +166,11 @@ mod tests {
     }
 
     fn rail() -> PaystackRail {
-        PaystackRail::new("sk_test_za".into(), Box::new(StubTransport), Arc::new(InMemoryReceiptStore::new()))
+        PaystackRail::new(
+            "sk_test_za".into(),
+            Box::new(StubTransport),
+            Arc::new(InMemoryReceiptStore::new()),
+        )
     }
 
     fn body() -> Vec<u8> {
@@ -154,17 +187,27 @@ mod tests {
     async fn signature_accept_and_tamper_reject() {
         let rail = rail();
         let body = body();
-        assert!(rail.verify_webhook(&headers(&rail, &body), &body).await.is_ok());
+        assert!(rail
+            .verify_webhook(&headers(&rail, &body), &body)
+            .await
+            .is_ok());
         let mut tampered = body.clone();
         tampered[10] = b'f'; // "charge.success" → "charfe.success"
-        assert!(matches!(rail.verify_webhook(&headers(&rail, &body), &tampered).await, Err(RailError::SignatureInvalid)));
+        assert!(matches!(
+            rail.verify_webhook(&headers(&rail, &body), &tampered).await,
+            Err(RailError::SignatureInvalid)
+        ));
     }
 
     #[tokio::test]
     async fn partial_refund_recorded() {
         let rail = rail();
         let receipt = rail
-            .refund(RefundRequest { intent_id: "PSK-ABC".into(), amount: 1_500, reason: "fan request".into() })
+            .refund(RefundRequest {
+                intent_id: "PSK-ABC".into(),
+                amount: 1_500,
+                reason: "fan request".into(),
+            })
             .await
             .unwrap();
         assert_eq!(receipt.amount, 1_500);

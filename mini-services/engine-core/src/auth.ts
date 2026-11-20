@@ -34,6 +34,8 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/gate/revocations": "staff",
   "GET /api/ops/stats": "admin",
   "GET /api/ops/reconciliation": "admin",
+  "GET /api/ops/drills": "admin",
+  "POST /api/ops/drills/run": "admin",
   "GET /api/ledger/journal": "admin",
   "GET /api/ledger/replay": "admin",
   "POST /api/admin/reseed": "admin",

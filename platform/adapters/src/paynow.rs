@@ -8,8 +8,13 @@
 //! portal/API — no chargebacks. Settlement T+1–T+2 ZW bank; daily
 //! transaction export feeds RECONCILE.
 
-use crate::common::{constant_time_eq, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore};
-use crate::{CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest, SettlementReport, VerifiedWebhook, WebhookKind};
+use crate::common::{
+    constant_time_eq, PspStatus, PspTransport, WebhookHeaders, WebhookReceiptStore,
+};
+use crate::{
+    CreateIntent, PaymentRail, RailError, RailIntent, RailKind, RefundReceipt, RefundRequest,
+    SettlementReport, VerifiedWebhook, WebhookKind,
+};
 use async_trait::async_trait;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha512};
@@ -25,8 +30,18 @@ pub struct PaynowRail {
 }
 
 impl PaynowRail {
-    pub fn new(integration_id: String, secret: String, transport: Box<dyn PspTransport>, receipts: Arc<dyn WebhookReceiptStore>) -> Self {
-        Self { integration_id, secret, transport, receipts }
+    pub fn new(
+        integration_id: String,
+        secret: String,
+        transport: Box<dyn PspTransport>,
+        receipts: Arc<dyn WebhookReceiptStore>,
+    ) -> Self {
+        Self {
+            integration_id,
+            secret,
+            transport,
+            receipts,
+        }
     }
 
     /// Sign a callback payload the way the provider does (sandbox helper).
@@ -59,18 +74,30 @@ impl PaymentRail for PaynowRail {
         }
         Ok(RailIntent {
             intent_id: format!("pi_pnow_{}", &hex::encode(digest)[12..24]),
-            provider_txn_id,
+            provider_txn_id: provider_txn_id.clone(),
             rail: RailKind::Paynow,
-            redirect_url: Some(format!("https://sandbox.paynow.co.zw/checkout/{provider_txn_id}")),
+            redirect_url: Some(format!(
+                "https://sandbox.paynow.co.zw/checkout/{provider_txn_id}"
+            )),
         })
     }
 
-    async fn verify_webhook(&self, headers: &WebhookHeaders, body: &[u8]) -> Result<VerifiedWebhook, RailError> {
+    async fn verify_webhook(
+        &self,
+        headers: &WebhookHeaders,
+        body: &[u8],
+    ) -> Result<VerifiedWebhook, RailError> {
         let guid = headers.get("x-paynow-guid").unwrap_or("guid");
-        let signature = headers.get("x-paynow-signature").ok_or(RailError::SignatureInvalid)?;
-        let expected = self.sign_callback(&self.integration_id, guid, &String::from_utf8_lossy(body));
+        let signature = headers
+            .get("x-paynow-signature")
+            .ok_or(RailError::SignatureInvalid)?;
+        let expected =
+            self.sign_callback(&self.integration_id, guid, &String::from_utf8_lossy(body));
         let sig_bytes = hex::decode(signature).map_err(|_| RailError::SignatureInvalid)?;
-        if !constant_time_eq(&sig_bytes, &hex::decode(&expected).map_err(|_| RailError::SignatureInvalid)?) {
+        if !constant_time_eq(
+            &sig_bytes,
+            &hex::decode(&expected).map_err(|_| RailError::SignatureInvalid)?,
+        ) {
             return Err(RailError::SignatureInvalid);
         }
         let payload: PaynowCallback =
@@ -82,7 +109,10 @@ impl PaymentRail for PaynowRail {
             _ => return Err(RailError::UnknownEvent),
         };
         let receipt_hash = hex::encode(Sha512::digest(body));
-        if !self.receipts.store_receipt(RailKind::Paynow, &payload.reference, &receipt_hash) {
+        if !self
+            .receipts
+            .store_receipt(RailKind::Paynow, &payload.reference, &receipt_hash)
+        {
             return Err(RailError::DuplicateEvent(payload.reference));
         }
         Ok(VerifiedWebhook {
@@ -104,7 +134,11 @@ impl PaymentRail for PaynowRail {
 
     async fn fetch_report(&self, _day: chrono::NaiveDate) -> Result<SettlementReport, RailError> {
         // Daily transaction export (verify) — normalized into SettlementReport
-        Ok(SettlementReport { rail: RailKind::Paynow, day: _day, lines: Vec::new() })
+        Ok(SettlementReport {
+            rail: RailKind::Paynow,
+            day: _day,
+            lines: Vec::new(),
+        })
     }
 }
 
@@ -127,7 +161,7 @@ mod tests {
             "int-123".into(),
             "zw-secret".into(),
             Box::new(StubTransport),
-            Arc::clone(&receipts),
+            Arc::clone(&receipts) as Arc<dyn WebhookReceiptStore>,
         );
         (rail, receipts)
     }
@@ -145,7 +179,8 @@ mod tests {
     }
 
     fn callback_body(status: &str) -> Vec<u8> {
-        format!(r#"{{"reference":"pnw-evt-1","provider_txn_id":"PNW-ABC","status":"{status}"}}"#).into_bytes()
+        format!(r#"{{"reference":"pnw-evt-1","provider_txn_id":"PNW-ABC","status":"{status}"}}"#)
+            .into_bytes()
     }
 
     fn signed_headers(rail: &PaynowRail, body: &[u8]) -> WebhookHeaders {
@@ -174,7 +209,10 @@ mod tests {
         let mut evil = serde_json::from_slice::<serde_json::Value>(&tampered).unwrap();
         evil["status"] = serde_json::json!("awaiting_delivery"); // status swap after signing
         let evil_bytes = serde_json::to_vec(&evil).unwrap();
-        assert!(matches!(rail.verify_webhook(&headers, &evil_bytes).await, Err(RailError::SignatureInvalid)));
+        assert!(matches!(
+            rail.verify_webhook(&headers, &evil_bytes).await,
+            Err(RailError::SignatureInvalid)
+        ));
     }
 
     #[tokio::test]
@@ -183,7 +221,11 @@ mod tests {
         let body = callback_body("awaiting_delivery");
         let headers = signed_headers(&rail, &body);
         let verified = rail.verify_webhook(&headers, &body).await.unwrap();
-        assert_eq!(verified.kind, WebhookKind::TransmissionTest, "poll continues inside PAYMENT_PENDING TTL");
+        assert_eq!(
+            verified.kind,
+            WebhookKind::TransmissionTest,
+            "poll continues inside PAYMENT_PENDING TTL"
+        );
     }
 
     #[tokio::test]
@@ -192,7 +234,10 @@ mod tests {
         let body = callback_body("paid");
         let headers = signed_headers(&rail, &body);
         assert!(rail.verify_webhook(&headers, &body).await.is_ok());
-        assert!(matches!(rail.verify_webhook(&headers, &body).await, Err(RailError::DuplicateEvent(_))));
+        assert!(matches!(
+            rail.verify_webhook(&headers, &body).await,
+            Err(RailError::DuplicateEvent(_))
+        ));
         assert!(store.has_receipt(RailKind::Paynow, "pnw-evt-1"));
     }
 
@@ -209,8 +254,18 @@ mod tests {
         };
         let a = rail.create_intent(req.clone()).await.unwrap();
         let b = rail.create_intent(req).await.unwrap();
-        assert_eq!(a.provider_txn_id, b.provider_txn_id, "same idem key → same provider txn");
-        assert!(matches!(rail.create_intent(CreateIntent { idem_key: String::new(), ..a.into_req() }).await, Err(RailError::MissingIdempotencyKey)));
+        assert_eq!(
+            a.provider_txn_id, b.provider_txn_id,
+            "same idem key → same provider txn"
+        );
+        assert!(matches!(
+            rail.create_intent(CreateIntent {
+                idem_key: String::new(),
+                ..a.into_req()
+            })
+            .await,
+            Err(RailError::MissingIdempotencyKey)
+        ));
     }
 
     trait IntoReq {

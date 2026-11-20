@@ -106,7 +106,7 @@ impl HoldManager {
     ) -> Result<(Hold, Reservation), HoldError> {
         // per-token limit first (view 14 S3)
         {
-            let mut shard = self.shard.lock().expect("hold shard lock");
+            let shard = self.shard.lock().expect("hold shard lock");
             let key = (payment_token.to_string(), tier_id.to_string());
             let already = shard.per_token.get(&key).copied().unwrap_or(0);
             if already + qty > self.per_token_limit {
@@ -174,13 +174,21 @@ impl HoldManager {
     }
 
     /// TTL reclaim sweep. Returns each expired hold **at most once**
-    /// (view 10: "expiry job enqueues once per hold_id; dedup on replay").
-    pub fn sweep_expired(&self, now: DateTime<Utc>) -> Vec<Hold> {
+    /// (view 10: "expiry job enqueues once per hold_id; dedup on replay")
+    /// and releases its seats back to the tier (view 12: EXPIRED = timeout
+    /// release rights — "TTL reclaim restores inventory").
+    pub fn sweep_expired(&self, now: DateTime<Utc>, inventory: &Inventory) -> Vec<Hold> {
         let mut expired_now = Vec::new();
         let mut shard = self.shard.lock().expect("hold shard lock");
         for hold in shard.holds.values_mut() {
             if hold.state == HoldState::Active && now >= hold.expires_at {
                 hold.state = HoldState::Expired;
+                let _ = inventory.release(&Reservation {
+                    tier_id: hold.tier_id.clone(),
+                    qty: hold.qty,
+                    unit_price: crate::inventory::MinorUnits(0),
+                    ccy: crate::inventory::Currency::Usd,
+                });
                 expired_now.push(hold.clone());
             }
         }
@@ -202,38 +210,44 @@ impl HoldManager {
 mod tests {
     use super::*;
     use crate::inventory::{Currency, Inventory, MinorUnits, PriceTier};
-    use std::sync::atomic::AtomicU32;
     use std::sync::Arc;
 
     fn inv(remaining: u32) -> Inventory {
         Inventory::new(
             "evt-1".into(),
-            vec![PriceTier {
-                tier_id: "ga".into(),
-                name: "GA".into(),
-                zone_id: "z".into(),
-                price: MinorUnits(2_000),
-                ccy: Currency::Usd,
-                remaining: AtomicU32::new(remaining),
-                per_order_limit: 4,
-            }],
+            vec![PriceTier::new(
+                "ga".into(),
+                "GA".into(),
+                "z".into(),
+                MinorUnits(2_000),
+                Currency::Usd,
+                remaining,
+                4,
+            )],
         )
     }
 
     #[test]
     fn holds_never_exceed_inventory() {
-        let inventory = inv(50);
+        let inventory = Arc::new(inv(50));
         let mgr = Arc::new(HoldManager::new("evt-1".into(), 4));
         let mut handles = Vec::new();
         for i in 0..20 {
             let mgr = Arc::clone(&mgr);
-            let inventory = &inventory;
+            let inventory = Arc::clone(&inventory);
             handles.push(std::thread::spawn(move || {
                 let mut placed = 0usize;
                 for _ in 0..10 {
                     let now = Utc::now();
                     if mgr
-                        .place_hold(&format!("order-{i}"), &format!("tok-{i}"), "ga", 1, inventory, now)
+                        .place_hold(
+                            &format!("order-{i}"),
+                            &format!("tok-{i}"),
+                            "ga",
+                            1,
+                            &inventory,
+                            now,
+                        )
                         .is_ok()
                     {
                         placed += 1;
@@ -252,14 +266,30 @@ mod tests {
         let inventory = inv(10);
         let mgr = HoldManager::new("evt-1".into(), 4);
         let now = Utc::now();
-        let (hold, _) = mgr.place_hold("o-1", "tok-1", "ga", 2, &inventory, now).unwrap();
+        let (hold, _) = mgr
+            .place_hold("o-1", "tok-1", "ga", 2, &inventory, now)
+            .unwrap();
         assert_eq!(inventory.remaining("ga").unwrap(), 8);
 
         let past = now + chrono::Duration::seconds(HOLD_TTL_SECS + 1);
-        assert_eq!(mgr.sweep_expired(past).len(), 1, "first sweep fires");
-        assert!(mgr.sweep_expired(past).is_empty(), "dedup on replay (view 10)");
-        assert_eq!(inventory.remaining("ga").unwrap(), 10, "TTL reclaim restores inventory");
-        assert!(matches!(mgr.get(hold.hold_id).unwrap().state, HoldState::Expired));
+        assert_eq!(
+            mgr.sweep_expired(past, &inventory).len(),
+            1,
+            "first sweep fires"
+        );
+        assert!(
+            mgr.sweep_expired(past, &inventory).is_empty(),
+            "dedup on replay (view 10)"
+        );
+        assert_eq!(
+            inventory.remaining("ga").unwrap(),
+            10,
+            "TTL reclaim restores inventory"
+        );
+        assert!(matches!(
+            mgr.get(hold.hold_id).unwrap().state,
+            HoldState::Expired
+        ));
     }
 
     #[test]
@@ -267,9 +297,11 @@ mod tests {
         let inventory = inv(10);
         let mgr = HoldManager::new("evt-1".into(), 4);
         let now = Utc::now();
-        let (hold, _) = mgr.place_hold("o-1", "tok-1", "ga", 1, &inventory, now).unwrap();
+        let (hold, _) = mgr
+            .place_hold("o-1", "tok-1", "ga", 1, &inventory, now)
+            .unwrap();
         let past = now + chrono::Duration::seconds(HOLD_TTL_SECS + 1);
-        mgr.sweep_expired(past);
+        mgr.sweep_expired(past, &inventory);
         assert!(!hold.is_active(past), "expired hold is not active");
     }
 
@@ -278,8 +310,12 @@ mod tests {
         let inventory = inv(10);
         let mgr = HoldManager::new("evt-1".into(), 4);
         let now = Utc::now();
-        let (h1, _) = mgr.place_hold("o-1", "tok-1", "ga", 1, &inventory, now).unwrap();
-        let (h2, _) = mgr.place_hold("o-2", "tok-2", "ga", 1, &inventory, now).unwrap();
+        let (h1, _) = mgr
+            .place_hold("o-1", "tok-1", "ga", 1, &inventory, now)
+            .unwrap();
+        let (h2, _) = mgr
+            .place_hold("o-2", "tok-2", "ga", 1, &inventory, now)
+            .unwrap();
         assert!(h2.token > h1.token, "tokens are monotonic");
         // stale writer (h1's token) cannot release h2
         assert!(matches!(
@@ -293,7 +329,9 @@ mod tests {
         let inventory = inv(100);
         let mgr = HoldManager::new("evt-1".into(), 4);
         let now = Utc::now();
-        assert!(mgr.place_hold("o-1", "tok-1", "ga", 4, &inventory, now).is_ok());
+        assert!(mgr
+            .place_hold("o-1", "tok-1", "ga", 4, &inventory, now)
+            .is_ok());
         assert!(matches!(
             mgr.place_hold("o-2", "tok-1", "ga", 1, &inventory, now),
             Err(HoldError::LimitExceeded { .. })

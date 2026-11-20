@@ -22,7 +22,9 @@ pub mod rotation;
 
 pub use issuance::{AdmissionRight, IssueError, PaidOrder, RightStatus};
 pub use manifest::{sign_manifest, verify_manifest, ManifestError, SignedAdmissionManifest};
-pub use revocation::{issue_snapshot, is_revoked, verify_snapshot, RevocationError, RevocationList};
+pub use revocation::{
+    is_revoked, issue_snapshot, verify_snapshot, RevocationError, RevocationList,
+};
 pub use rotation::{
     display_code, offline_expires_at, verify_code, OFFLINE_VALIDITY_SECS, ROTATION_WINDOW_SECS,
 };

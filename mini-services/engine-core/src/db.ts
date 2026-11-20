@@ -194,6 +194,18 @@ CREATE TABLE IF NOT EXISTS rails_state (
   deduped_webhooks INTEGER NOT NULL DEFAULT 0,
   intents INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS drill_runs (
+  run_id TEXT PRIMARY KEY,
+  drill_id TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK (verdict IN ('PASS','FAIL')),
+  steps_json TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  runbook TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL
+);
 `);
 
 export const now = () => new Date().toISOString();
