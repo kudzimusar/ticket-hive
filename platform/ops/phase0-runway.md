@@ -1,0 +1,71 @@
+# Phase 0 runway — the working plan from today to Sprint S1
+
+> Status date: **2026-11-20** (10 days before Phase 0 opens)
+> Governing sources: master plan (25 views, execution baseline) + Venture Blueprint (51 views) + Rules R1–R6.
+> Change authority: founder sign-off only (view 25 COMMAND).
+> This file is the live checklist; the master plan remains the source of truth.
+
+## Where we stand — verified 2026-11-20
+
+| Gate | Name | Status | Evidence |
+|------|------|--------|----------|
+| G1 | Legal & clean-room | scheduled (Week 6) | owner-side: counsel |
+| G2 | Entity & banking | scheduled (Week 10) | owner-side: COO |
+| G3 | Payments | **partially staged** | engineering done + drill-verified; 4 agreement packs drafted & routed (`psp-agreements/`); countersignature vendor-side |
+| G4 | Team | scheduled (Week 12) | owner-side: founder |
+| G5 | Supply (40 LOIs) | scheduled (Week 12) | owner-side: COO |
+| G6 | Platform skeleton | **DONE for Phase 0** | monorepo + CI executed live (fmt/clippy clean, 66/66), schema v1, RBAC 10/10, dev env live |
+| G7 | Operations drill | **DRILLS PASS** | D1–D4 green repeatedly; harness hardened 2026-11-20; field-kit dry runs pending |
+| G8 | Baseline & capital | scheduled (Week 12) | owner-side: founder |
+
+## Horizon 0 — staging freeze (now → Dec 1, 2026) · engineering lane
+
+- [x] Track A skeleton complete + browser-verified end-to-end (2026-11-20)
+- [x] Rust CI executed live on the sandbox toolchain (2026-11-20)
+- [x] G7 drill harness hardened; D1–D4 green (2026-11-20)
+- [x] G3 agreement packs drafted + routed (2026-11-20)
+- [x] This runway plan filed (2026-11-20)
+- [ ] Monthly gate-review cadence armed (first run: Dec 1, 2026)
+- [ ] Clean-room repo hygiene pass (R5: no third-party code/assets in-tree) — before counsel kickoff
+
+## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
+
+Owner-side actions carry the dates; engineering prepares every artifact and verifies every result.
+
+| Week | Dates | What closes | Owner | Engineering supports with |
+|------|-------|-------------|-------|---------------------------|
+| W1–2 | Dec 1–14 | Counsel retained; clean-room program approved | Counsel (G1) | repo hygiene pass; teardown target matrix input |
+| W3–4 | Dec 15–28 | Counsel review of PSP packs (**Dec 18**); W4 financial baseline locked (**Dec 22–28**) | Counsel / Founder (G8) | pack amendments; baseline data exports |
+| W5–6 | Jan 4–17 | **G1 closes Week 6**: FTO memo for Pass design, teardown matrix sign-off | Counsel | Pass design docs (`pass/` crate + rotation specs) |
+| W7–8 | Jan 18–31 | G2 banking live, safeguarded accounts both markets; G3 negotiation round 1 (**Jan 15**) → countersignatures Paynow + Paynow-stack (**Feb 1**) | COO / CTO | promotion checklists staged per rail |
+| W9–10 | Feb 1–7 | **G3 closes Week 10** (Stripe + PayPal by Feb 5); **G2 closes Week 10** | CTO / COO | production credential handoff, three-way recon dry runs |
+| W11–12 | Feb 8–21 | G4 Core 8 onboarded; G5 40 LOIs signed (20 ZW incl. faith + 20 ZA); **G7 first field dry-run event** (offline scanner kit + POS + signed manifest) | Founder / COO | scanner kit software, drill script, evidence capture |
+| W13 | Feb 22–28 | **Gate review: all 8 pass or written founder waiver** | Founder | evidence vault bundle, drill reruns, status pack |
+
+**Standing cadence (view 25):** weekly scorecard · monthly gate review with drill rerun (1st of each month, automated) · any red indicator escalates to founder within 48h · partial passes require a written waiver naming gate, risk and compensation (view 24 DECISION).
+
+**Drill schedule (G7):** in-sandbox D1–D4 monthly (automated); PSP chaos-day quarterly (view 16); field-kit dry runs at lighthouse events — 4 across Phase 0/1 (runbook), first at W11–12.
+
+## Horizon 2 — Sprint S1 opens Mar 1, 2027
+
+Entry condition: all eight gates pass (or carry founder waivers). S1 scope (parked until then — do not pull forward):
+
+1. af-south-1 staging environment wiring (Terraform, `ops/`)
+2. GitHub Actions runner live — `ci.yml` fires on first push; staging auto-deploys from main
+3. Load test against staging: k6 10k-fan burst, checkout p95 < 1.5s, zero oversell invariant probe (view 16 / S8 release gate)
+4. MVP build per view 14 acceptance: fresh clone → CI green; schema v1 in production posture; RBAC demonstrated live; staging auto-deploy
+5. af-south-1 + EU DR topology live per `ops/README.md`
+
+## Horizon 3 — build order after MVP (Rule R4)
+
+Box office / offline POS → conversational channels (WhatsApp/USSD) → native apps. No launch dependency on app stores.
+
+## Lane split — who does what next
+
+- **Engineering (this sandbox, ready now):** monthly drills + gate reports; artifact prep for every owner-side date; S1 backlog parked.
+- **Founder:** G4 hires; G8 investor pack + PRE-RAISE items; gate waivers where needed; W4 baseline lock.
+- **Counsel:** G1 clean-room + FTO memo; PSP pack legal review (Dec 18).
+- **COO:** G2 entities + safeguarded banking; G5 promoter LOIs.
+- **CTO (+ vendors):** G3 countersignatures (Feb 1 / Feb 5).
+
+**Nothing is blocked on engineering today.** The next engineering action is the Dec 1 automated gate review; the next human action is counsel kickoff in W1–2.
