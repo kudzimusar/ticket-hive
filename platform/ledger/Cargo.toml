@@ -1,0 +1,20 @@
+[package]
+name = "tickethive-ledger"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TicketHive REA double-entry ledger: economic events, postings, splits, payout calculation (master plan view 10)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+sha3 = { workspace = true }
+hex = { workspace = true }
+async-trait = { workspace = true }
+sqlx = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

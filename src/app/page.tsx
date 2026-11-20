@@ -75,6 +75,14 @@ import { HiveMark, TicketHiveLogo } from "@/components/brand/logo"
 
 const PLAN_HREF = "/tickethive-brand-plan.xlsx"
 const BLUEPRINT_HREF = "/blueprint/tickethive-venture-blueprint.html"
+const PHASE0_HREF = "/blueprint/tickethive-phase0-master-plan.html"
+
+const PHASE0_WORKSTREAMS = [
+  { code: "W1", text: "The When — roadmap rebased on ZW + ZA, Phase 0 detail, critical path" },
+  { code: "W2", text: "The How — Rust + TrailBase MVP spec, 16-week sprints, 4 payment rails" },
+  { code: "W3", text: "The Open — 61 gap items, 22 verify flags, 9 risks — all owned" },
+  { code: "W4", text: "The Money — $1.12M Y1 base case, unit economics, runway" },
+]
 
 const BLUEPRINT_RULES = [
   { code: "R1", text: "First markets: Zimbabwe + South Africa — Wave 1 co-anchors, 2027" },
@@ -1878,6 +1886,57 @@ export default function Home() {
                   <a href={BLUEPRINT_HREF} target="_blank" rel="noopener">
                     <ExternalLink className="size-4" aria-hidden="true" />
                     Open the 51-view blueprint
+                  </a>
+                </Button>
+              </CardContent>
+            </Card>
+          </Reveal>
+          <Reveal className="mb-6" delay={0.05}>
+            <Card className="border-[#57CDB2]/30 bg-gradient-to-br from-[#0E2A26] via-[#122B2A] to-[#0B1D1C] shadow-md">
+              <CardContent className="flex flex-col gap-5 px-8 py-8">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#57CDB2] to-[#2E9C83] text-[#0B1D1C]">
+                      <Radar className="size-6" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="font-display text-xl font-bold text-[#FAF5EC]">Phase 0 Execution Master Plan</h3>
+                      <p className="text-xs text-[#F1E6D0]/60">25 interactive views · 4 parallel workstreams · Locked Nov 20, 2026</p>
+                    </div>
+                  </div>
+                  <span className="rounded-full border border-[#57CDB2]/40 bg-[#57CDB2]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-[#57CDB2]">
+                    Execution baseline
+                  </span>
+                </div>
+                <p className="max-w-3xl text-sm leading-relaxed text-[#F1E6D0]/75">
+                  The build-ready plan: roadmap rebased on <strong className="text-[#FAF5EC]">Zimbabwe + South Africa</strong>,
+                  the 16-week MVP engineering spec on <strong className="text-[#FAF5EC]">Rust + TrailBase</strong> with
+                  all four payment rails, every open item dispositioned, and the five-year model rebased —
+                  every view traceable to the blueprint and founder rules.
+                </p>
+                <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {PHASE0_WORKSTREAMS.map((w) => (
+                    <li
+                      key={w.code}
+                      className="flex items-start gap-2.5 rounded-lg border border-[#E9DCC3]/15 bg-[#FAF5EC]/5 px-3.5 py-3"
+                    >
+                      <span className="mt-0.5 rounded bg-[#57CDB2]/20 px-1.5 py-0.5 font-display text-[10px] font-extrabold tracking-wide text-[#57CDB2]">
+                        {w.code}
+                      </span>
+                      <span className="text-xs leading-relaxed text-[#F1E6D0]/85">{w.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  asChild
+                  className={cn(
+                    "mt-auto h-11 w-full bg-[#2E9C83] text-white hover:bg-[#1F7A66] sm:w-auto sm:self-start",
+                    FOCUS_VISIBLE
+                  )}
+                >
+                  <a href={PHASE0_HREF} target="_blank" rel="noopener">
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                    Open the Phase 0 master plan
                   </a>
                 </Button>
               </CardContent>
