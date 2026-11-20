@@ -322,14 +322,22 @@ async function drillOnsale(rec: Recorder, runId: string): Promise<string> {
   await rec.step("At-rest invariant — ledger inventory accounts == tier counts", () => {
     const inv = checkInvariants();
     const avail = replay().find((b) => b.account === "Inventory.Available");
-    const activeDrillQty = (
+    // Global like-for-like: every seat credited to the Available escrow is
+    // accounted for by a hold that is either still ACTIVE or was CONSUMED by
+    // a sale (expired holds debit back). Comparing the global balance against
+    // a single event's ACTIVE holds breaks on any live ledger with prior
+    // sales — drills must stay hermetic against production-like state.
+    const escrowQty = (
+      db.query("SELECT COALESCE(SUM(qty),0) AS q FROM holds WHERE state IN ('ACTIVE','CONSUMED')").get() as { q: number }
+    ).q;
+    const drillActiveQty = (
       db.query("SELECT COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'ACTIVE' AND event_id = ?").get(fx.eventId) as { q: number }
     ).q;
-    const balanced = !!avail && avail.cr - avail.dr === activeDrillQty;
+    const balanced = !!avail && avail.cr - avail.dr === escrowQty;
     return assert(
-      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && balanced && noNegativeTiers(),
-      `at-rest check failed: available ${avail?.cr - avail?.dr} vs active ${activeDrillQty}; invariants ${JSON.stringify(inv)}`,
-      `Inventory.Available ${avail?.cr - avail?.dr} == Σ active drill holds ${activeDrillQty} · all ledger invariants pass`,
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && balanced && noNegativeTiers() && drillActiveQty === 14,
+      `at-rest check failed: available ${avail?.cr - avail?.dr} vs escrow ${escrowQty} (drill active ${drillActiveQty}); invariants ${JSON.stringify(inv)}`,
+      `Inventory.Available ${avail?.cr - avail?.dr} == Σ hold escrow ${escrowQty} · drill holds active ${drillActiveQty}/14 · all ledger invariants pass`,
     );
   });
 

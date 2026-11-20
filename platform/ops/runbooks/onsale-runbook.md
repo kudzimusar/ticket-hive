@@ -12,6 +12,17 @@ Owner: SRE pod + Core pod · Drill: before every on-sale
 - [ ] Hold TTL sweep healthy: expiry job fires exactly once per hold_id
 - [ ] Rollback rehearsed: kill-switch to maintenance queue page
 
+## Drill invariant scope (D1 at-rest check)
+
+The at-rest invariant compares the **global** `Inventory.Available` escrow
+balance against Σ qty of holds `ACTIVE` or `CONSUMED` (sold-through) across
+**all** events — never against a single event's holds. Sold seats stay in the
+escrow account (Available → Held → Issued chain, view 10), so a single-event
+comparison fails on any live ledger with prior sales. Drills must stay
+hermetic against production-like state; found by standalone D1 re-run
+2026-11-20, fixed and re-verified same day (defect → fix → proof filed in the
+evidence vault).
+
 ## During the window
 
 - Monitor queue depth vs admitted rate (bounded admission to origin)

@@ -1,0 +1,603 @@
+     1→/**
+     2→ * TicketHive engine-core — the Phase 0 reference service (Track A).
+     3→ *
+     4→ * Executable implementation of the Rust domain rules (platform/ crates):
+     5→ * order state machine (view 12), atomic holds + TTL reclaim + waiting room
+     6→ * (views 9/14), all-in pricing (views 12/21), four payment rails with signed
+     7→ * webhooks + dedup (view 11), REA ledger with journal replay + invariants
+     8→ * (view 10/16), TicketHive Pass rotation + offline gate ops (view 13), RBAC
+     9→ * matrix (view 14 S1) and three-way reconciliation (view 11).
+    10→ *
+    11→ * Port 3021. Reached through the gateway: /api/...?XTransformPort=3021.
+    12→ */
+    13→import { randomBytes, randomUUID } from "node:crypto";
+    14→import { db, now, PORT } from "./db";
+    15→import { seed } from "./seed";
+    16→import { authenticate, checkRole } from "./auth";
+    17→import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
+    18→import { appendEvent, checkInvariants, reconcile, replay } from "./ledger";
+    19→import { createIntent, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
+    20→import {
+    21→  displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
+    22→} from "./pass";
+    23→import { DRILL_CATALOG, runDrill } from "./drills";
+    24→
+    25→const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
+    26→const PAYMENT_TTL_SECS = 1800; // 30 minutes (view 12)
+    27→const WAITING_ROOM_THRESHOLD = 12; // bounded admission to origin (view 14 S3)
+    28→const PER_TOKEN_LIMIT = 4; // per payment token, per tier (view 14 S3)
+    29→
+    30→/* ---------------- helpers ---------------- */
+    31→
+    32→const json = (data: unknown, status = 200) =>
+    33→  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    34→
+    35→const err = (code: string, message: string, status: number, extra: Record<string, unknown> = {}) =>
+    36→  json({ error: code, message, ...extra }, status);
+    37→
+    38→interface Ctx {
+    39→  url: URL;
+    40→  req: Request;
+    41→  body: any;
+    42→  user: ReturnType<typeof authenticate>;
+    43→  routeKey: string;
+    44→  params: Record<string, string>;
+    45→}
+    46→
+    47→function publicEvent(row: any) {
+    48→  const tiers = db
+    49→    .query("SELECT * FROM tiers WHERE event_id = ? ORDER BY price_minor")
+    50→    .all(row.id) as { id: string; name: string; price_minor: number; remaining: number; zone_id: string; per_order_limit: number }[];
+    51→  const cheapest = tiers[0];
+    52→  const from = cheapest ? fromPriceMinor(row.market, cheapest.price_minor) : null;
+    53→  return {
+    54→    id: row.id, slug: row.slug, title: row.title, category: row.category, city: row.city,
+    55→    country: row.country, market: row.market, venue: row.venue, starts_at: row.starts_at,
+    56→    organizer: row.organizer, cover: row.cover, description: row.description, currency: row.currency,
+    57→    transfer_enabled: !!row.transfer_enabled, status: row.status,
+    58→    tiers: tiers.map((t) => ({
+    59→      id: t.id, name: t.name, zone_id: t.zone_id, price_minor: t.price_minor,
+    60→      remaining: t.remaining, per_order_limit: t.per_order_limit,
+    61→    })),
+    62→    from_price: from ? { total_minor: from.total, rail: from.rail, ccy: row.currency } : null,
+    63→  };
+    64→}
+    65→
+    66→function orderView(orderId: string) {
+    67→  const order = db.query("SELECT * FROM orders WHERE id = ?").get(orderId) as any;
+    68→  if (!order) return null;
+    69→  const hold = db.query("SELECT * FROM holds WHERE order_id = ?").get(orderId) as any;
+    70→  const intent = db.query("SELECT id, rail, provider_txn_id, state, amount_minor, ccy, created_at FROM intents WHERE order_id = ? ORDER BY created_at DESC LIMIT 1").get(orderId) as any;
+    71→  const rights = (db.query("SELECT id, status, holder_label FROM admission_rights WHERE order_id = ?").all(orderId) as any[]);
+    72→  const event = db.query("SELECT slug, title, market, currency, venue, city, starts_at, cover FROM events WHERE id = ?").get(order.event_id) as any;
+    73→  return {
+    74→    order_id: order.id,
+    75→    correlation_id: order.correlation_id,
+    76→    state: order.state,
+    77→    qty: order.qty,
+    78→    total_minor: order.total_minor,
+    79→    quote: order.quote_json ? JSON.parse(order.quote_json) : null,
+    80→    hold: hold ? { id: hold.id, expires_at: hold.expires_at, state: hold.state } : null,
+    81→    intent: intent ?? null,
+    82→    payment_expires_at: order.state === "PAYMENT_PENDING" && intent
+    83→      ? new Date(new Date(intent.created_at).getTime() + PAYMENT_TTL_SECS * 1000).toISOString()
+    84→      : null,
+    85→    passes: rights.map((r) => ({ right_id: r.id, status: r.status, holder_label: r.holder_label })),
+    86→    event,
+    87→    created_at: order.created_at,
+    88→    updated_at: order.updated_at,
+    89→  };
+    90→}
+    91→
+    92→/* ---------------- background jobs ---------------- */
+    93→
+    94→/** TTL reclaim sweep — fires exactly once per hold (view 10). */
+    95→function sweepExpired() {
+    96→  const expired = db
+    97→    .query("SELECT h.*, o.state AS order_state FROM holds h JOIN orders o ON o.id = h.order_id WHERE h.state = 'ACTIVE' AND h.expires_at <= ?")
+    98→    .all(now()) as any[];
+    99→  for (const hold of expired) {
+   100→    const tx = db.transaction(() => {
+   101→      db.run("UPDATE holds SET state = 'EXPIRED' WHERE id = ?", [hold.id]);
+   102→      db.run("UPDATE tiers SET remaining = remaining + ? WHERE id = ?", [hold.qty, hold.tier_id]);
+   103→      appendEvent({ kind: "hold_expired", hold_id: hold.id, reason_code: "TTL", qty: hold.qty });
+   104→      if (hold.order_state === "HELD" || hold.order_state === "PAYMENT_PENDING") {
+   105→        db.run("UPDATE orders SET state = 'EXPIRED', updated_at = ? WHERE id = ?", [now(), hold.order_id]);
+   106→      }
+   107→    });
+   108→    try {
+   109→      tx();
+   110→    } catch (e) {
+   111→      console.error("[sweep] error", e);
+   112→    }
+   113→  }
+   114→}
+   115→
+   116→/** Waiting-room admission: admit WAITING orders up to capacity. */
+   117→function admitQueue() {
+   118→  const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
+   119→  let slots = Math.max(0, WAITING_ROOM_THRESHOLD - activeHolds);
+   120→  if (slots === 0) return;
+   121→  const waiting = db
+   122→    .query("SELECT * FROM queue_tickets WHERE state = 'WAITING' ORDER BY position LIMIT ?")
+   123→    .all(slots) as any[];
+   124→  for (const ticket of waiting) {
+   125→    const tx = db.transaction(() => {
+   126→      db.run("UPDATE queue_tickets SET state = 'ADMITTED', admitted_at = ? WHERE id = ?", [now(), ticket.id]);
+   127→      db.run("UPDATE orders SET state = 'NEW', updated_at = ? WHERE id = ? AND state = 'NEW'", [now(), ticket.order_id]);
+   128→    });
+   129→    tx();
+   130→    slots--;
+   131→  }
+   132→}
+   133→
+   134→setInterval(() => {
+   135→  try {
+   136→    sweepExpired();
+   137→    admitQueue();
+   138→  } catch (e) {
+   139→    console.error("[jobs]", e);
+   140→  }
+   141→}, 1000);
+   142→
+   143→/* ---------------- routes ---------------- */
+   144→
+   145→type Handler = (ctx: Ctx) => Promise<Response> | Response;
+   146→
+   147→const routes: { method: string; path: string; pattern: RegExp; handler: Handler }[] = [];
+   148→function route(method: string, path: string, handler: Handler) {
+   149→  const pattern = new RegExp("^" + path.replace(/:[a-z_]+/g, "([^/]+)") + "$");
+   150→  routes.push({ method, path, pattern, handler });
+   151→}
+   152→
+   153→/** Extract named params from a concrete path against a route template. */
+   154→function extractParams(pathTemplate: string, pathname: string): Record<string, string> {
+   155→  const templateParts = pathTemplate.split("/");
+   156→  const pathParts = pathname.split("/");
+   157→  const params: Record<string, string> = {};
+   158→  for (let i = 0; i < templateParts.length; i++) {
+   159→    if (templateParts[i].startsWith(":")) {
+   160→      params[templateParts[i].slice(1)] = decodeURIComponent(pathParts[i] ?? "");
+   161→    }
+   162→  }
+   163→  return params;
+   164→}
+   165→
+   166→/* -- public discovery -- */
+   167→
+   168→route("GET", "/api/events", ({ url }) => {
+   169→  const city = url.searchParams.get("city");
+   170→  const category = url.searchParams.get("category");
+   171→  const q = url.searchParams.get("q")?.toLowerCase();
+   172→  let rows = db.query("SELECT * FROM events ORDER BY starts_at").all() as any[];
+   173→  rows = rows.filter((r) => r.status !== "DRILL"); // drill fixtures stay out of public discovery
+   174→  if (city) rows = rows.filter((r) => r.city === city);
+   175→  if (category) rows = rows.filter((r) => r.category === category);
+   176→  if (q) rows = rows.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(q));
+   177→  return json({ events: rows.map(publicEvent), count: rows.length });
+   178→});
+   179→
+   180→route("GET", "/api/events/:slug", ({ params }) => {
+   181→  const slug = params.slug;
+   182→  const row = db.query("SELECT * FROM events WHERE slug = ?").get(slug) as any;
+   183→  if (!row) return err("NOT_FOUND", "event not found", 404);
+   184→  const zones = db.query("SELECT * FROM zones WHERE event_id = ?").all(row.id) as any[];
+   185→  const evt = publicEvent(row);
+   186→  return json({
+   187→    ...evt,
+   188→    zones: zones.map((z) => ({ id: z.id, name: z.name })),
+   189→    rails: railsForMarket(row.market).map((r) => ({ id: r.id, label: r.label, method: r.method, capture: r.capture })),
+   190→  });
+   191→});
+   192→
+   193→/* -- captcha gate (view 12: hold is captcha-gated) -- */
+   194→
+   195→route("GET", "/api/captcha", () => {
+   196→  const a = 2 + Math.floor(Math.random() * 9);
+   197→  const b = 1 + Math.floor(Math.random() * 9);
+   198→  const id = randomUUID();
+   199→  db.run("INSERT INTO captcha (id, answer, used, created_at) VALUES (?,?,0,?)", [id, String(a + b), now()]);
+   200→  return json({ captcha_id: id, question: `${a} + ${b} = ?` });
+   201→});
+   202→
+   203→/* -- pricing -- */
+   204→
+   205→route("POST", "/api/pricing/preview", ({ body }) => {
+   206→  const event = db.query("SELECT * FROM events WHERE slug = ? OR id = ?").get(body?.slug ?? body?.event_id, body?.slug ?? body?.event_id) as any;
+   207→  if (!event) return err("NOT_FOUND", "event not found", 404);
+   208→  const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
+   209→  if (!tier) return err("NOT_FOUND", "tier not found", 404);
+   210→  const railId = (body.rail ?? railsForMarket(event.market)[0].id) as RailId;
+   211→  const q = quote(event.market, railId, tier.price_minor, Math.max(1, Math.min(4, Number(body.qty ?? 1))));
+   212→  return json({ quote: q, rail: railId, formatted: { total: formatMinor(q.total, q.ccy) } });
+   213→});
+   214→
+   215→/* -- orders & holds (fan journey state machine, view 12) -- */
+   216→
+   217→route("POST", "/api/orders", ({ body, user }) => {
+   218→  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+   219→  const event = db.query("SELECT * FROM events WHERE slug = ?").get(body?.slug) as any;
+   220→  if (!event) return err("INVALID_EVENT", "event not found", 400);
+   221→  const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
+   222→  if (!tier) return err("INVALID_EVENT", "tier not found", 400);
+   223→  const qty = Math.max(1, Math.min(tier.per_order_limit, Number(body?.qty ?? 1)));
+   224→  // waiting room: bounded admission to origin (view 14 S3)
+   225→  const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
+   226→  const orderId = `ord_${randomBytes(8).toString("hex")}`;
+   227→  const correlationId = `corr_${randomBytes(8).toString("hex")}`;
+   228→  if (activeHolds >= WAITING_ROOM_THRESHOLD) {
+   229→    const position = ((db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c) + 1;
+   230→    db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+   231→      [orderId, correlationId, event.id, tier.id, qty, "NEW", body?.device_token ?? "anon", user.id, now(), now()]);
+   232→    const ticketId = `qt_${randomBytes(6).toString("hex")}`;
+   233→    db.run("INSERT INTO queue_tickets (id, order_id, state, position, enqueued_at) VALUES (?,?,?,?,?)", [ticketId, orderId, "WAITING", position, now()]);
+   234→    return json({ queued: true, queue_ticket_id: ticketId, position, order_id: orderId }, 202);
+   235→  }
+   236→  db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+   237→    [orderId, correlationId, event.id, tier.id, qty, "NEW", body?.device_token ?? "anon", user.id, now(), now()]);
+   238→  return json({ queued: false, order: orderView(orderId) }, 201);
+   239→});
+   240→
+   241→route("GET", "/api/queue/:id", ({ params }) => {
+   242→  const id = params.id;
+   243→  const ticket = db.query("SELECT * FROM queue_tickets WHERE id = ?").get(id) as any;
+   244→  if (!ticket) return err("NOT_FOUND", "queue ticket not found", 404);
+   245→  return json({ state: ticket.state, position: ticket.position, order_id: ticket.order_id, admitted_at: ticket.admitted_at });
+   246→});
+   247→
+   248→route("POST", "/api/holds", ({ body, user }) => {
+   249→  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+   250→  const order = db.query("SELECT * FROM orders WHERE id = ?").get(body?.order_id) as any;
+   251→  if (!order) return err("NOT_FOUND", "order not found", 404);
+   252→  if (order.state !== "NEW" && order.state !== "HELD") return err("INVALID_STATE", `cannot hold from ${order.state}`, 409);
+   253→  // captcha gate
+   254→  const captcha = db.query("SELECT * FROM captcha WHERE id = ?").get(body?.captcha_id) as any;
+   255→  if (!captcha || captcha.used || captcha.answer !== String(body?.captcha_answer ?? "").trim()) {
+   256→    return err("CAPTCHA_FAILED", "captcha gate failed (view 12)", 400);
+   257→  }
+   258→  // per-payment-token purchase limit (view 14 S3)
+   259→  const already = (db
+   260→    .query("SELECT COALESCE(SUM(h.qty),0) AS c FROM holds h JOIN orders o ON o.id = h.order_id WHERE o.device_token = ? AND h.tier_id = ? AND h.state IN ('ACTIVE','CONSUMED')")
+   261→    .get(order.device_token, order.tier_id) as { c: number }).c;
+   262→  if (already + order.qty > PER_TOKEN_LIMIT) {
+   263→    return err("LIMIT_EXCEEDED", `per-payment-token limit is ${PER_TOKEN_LIMIT} per tier`, 429);
+   264→  }
+   265→  // atomic reserve — oversell impossible by construction (zero oversell, view 16)
+   266→  const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [order.qty, order.tier_id, order.qty]);
+   267→  if (res.changes === 0) return err("SOLD_OUT", "insufficient inventory — hold rejected, zero oversell invariant", 409);
+   268→
+   269→  const holdId = `hold_${randomBytes(8).toString("hex")}`;
+   270→  const expiresAt = new Date(Date.now() + HOLD_TTL_SECS * 1000).toISOString();
+   271→  const fencingToken = Date.now();
+   272→  const railId = (body?.rail ?? null) as RailId | null;
+   273→  const q = railId
+   274→    ? quote(order.market ?? (db.query("SELECT market FROM events WHERE id = ?").get(order.event_id) as any).market, railId, (db.query("SELECT price_minor FROM tiers WHERE id = ?").get(order.tier_id) as any).price_minor, order.qty)
+   275→    : null;
+   276→  const tx = db.transaction(() => {
+   277→    db.run("UPDATE captcha SET used = 1 WHERE id = ?", [captcha.id]);
+   278→    db.run("INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+   279→      [holdId, order.id, order.event_id, order.tier_id, order.qty, "ACTIVE", fencingToken, expiresAt, now()]);
+   280→    db.run("UPDATE orders SET state = 'HELD', updated_at = ? WHERE id = ?", [now(), order.id]);
+   281→    appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: order.id, seats: Array.from({ length: order.qty }, (_, i) => `${order.tier_id}#${i + 1}`), expires_at: expiresAt });
+   282→  });
+   283→  tx();
+   284→  return json({ order: orderView(order.id) }, 201);
+   285→});
+   286→
+   287→route("GET", "/api/orders/:id", ({ params }) => {
+   288→  const id = params.id;
+   289→  const view = orderView(id);
+   290→  if (!view) return err("NOT_FOUND", "order not found", 404);
+   291→  return json({ order: view });
+   292→});
+   293→
+   294→/** Fan's order history (My passes + receipts). */
+   295→route("GET", "/api/orders", ({ user }) => {
+   296→  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+   297→  const rows = db
+   298→    .query("SELECT id FROM orders WHERE fan_user_id = ? ORDER BY created_at DESC")
+   299→    .all(user.id) as { id: string }[];
+   300→  return json({ orders: rows.map((r) => orderView(r.id)) });
+   301→});
+   302→
+   303→/* -- payments (view 11) -- */
+   304→
+   305→route("POST", "/api/payments/intents", ({ body, user }) => {
+   306→  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+   307→  const order = db.query("SELECT * FROM orders WHERE id = ?").get(body?.order_id) as any;
+   308→  if (!order) return err("NOT_FOUND", "order not found", 404);
+   309→  if (order.state !== "HELD") return err("INVALID_STATE", `payment intent requires HELD, got ${order.state}`, 409);
+   310→  const event = db.query("SELECT * FROM events WHERE id = ?").get(order.event_id) as any;
+   311→  const tier = db.query("SELECT * FROM tiers WHERE id = ?").get(order.tier_id) as any;
+   312→  const rail = body?.rail as RailId;
+   313→  if (!railsForMarket(event.market).some((r) => r.id === rail)) {
+   314→    return err("INVALID_RAIL", `rail ${rail} not available for market ${event.market}`, 400);
+   315→  }
+   316→  const q = quote(event.market, rail, tier.price_minor, order.qty);
+   317→  const intent = createIntent(order.id, rail, q.total, q.ccy);
+   318→  const tx = db.transaction(() => {
+   319→    db.run("UPDATE orders SET state = 'PAYMENT_PENDING', total_minor = ?, quote_json = ?, updated_at = ? WHERE id = ?",
+   320→      [q.total, JSON.stringify(q), now(), order.id]);
+   321→    appendEvent({ kind: "payment_intent_created", intent_id: intent.intent_id, rail, provider_txn_id: intent.provider_txn_id, order_id: order.id, amount: q.total, ccy: q.ccy, idem_key: intent.idem_key });
+   322→  });
+   323→  tx();
+   324→  return json({
+   325→    intent: {
+   326→      intent_id: intent.intent_id,
+   327→      provider_txn_id: intent.provider_txn_id,
+   328→      rail,
+   329→      amount_minor: q.total,
+   330→      ccy: q.ccy,
+   331→      capture_model: rail === "paynow" ? "redirect_poll" : "hosted_checkout",
+   332→      sandbox_url: `/sandbox/${intent.intent_id}`,
+   333→    },
+   334→    quote: q,
+   335→    order: orderView(order.id),
+   336→  }, 201);
+   337→});
+   338→
+   339→/** Sandbox PSP console: fan-side "Pay now" simulation. */
+   340→route("POST", "/api/sandbox/pay", ({ body, user }) => {
+   341→  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+   342→  const intent = db.query("SELECT * FROM intents WHERE id = ? OR provider_txn_id = ?").get(body?.intent_id, body?.intent_id) as any;
+   343→  if (!intent) return err("NOT_FOUND", "intent not found", 404);
+   344→  if (intent.state !== "LIVE") return err("INVALID_STATE", `intent is ${intent.state}`, 409);
+   345→  const outcome = (body?.outcome ?? "approve") as "approve" | "decline" | "delayed" | "duplicate";
+   346→  const result = sandboxPay(intent.rail as RailId, intent, outcome);
+   347→  return json({ outcome, ...result, order: orderView(intent.order_id) });
+   348→});
+   349→
+   350→/** Provider webhook endpoint — externally callable with signed payloads. */
+   351→route("POST", "/api/webhooks/:rail", async ({ params, req, user }) => {
+   352→  void user;
+   353→  const rail = params.rail as RailId;
+   354→  if (!["paynow", "paystack", "stripe", "paypal", "ozow"].includes(rail)) {
+   355→    return err("UNKNOWN_RAIL", "unknown rail", 404);
+   356→  }
+   357→  const headers = Object.fromEntries(req.headers.entries());
+   358→  const rawBody = await req.text();
+   359→  const result = handleWebhookInternal(rail, headers, rawBody);
+   360→  if (!result.received) return err("SIGNATURE_INVALID", result.error ?? "verification failed", 400);
+   361→  return json({ received: true, deduped: result.deduped });
+   362→});
+   363→
+   364→/* -- passes (view 13) -- */
+   365→
+   366→route("GET", "/api/orders/:id/passes", ({ params }) => {
+   367→  const id = params.id;
+   368→  const order = orderView(id);
+   369→  if (!order) return err("NOT_FOUND", "order not found", 404);
+   370→  if (order.state !== "PAID_ISSUED") return err("NOT_ISSUED", `passes exist only at PAID_ISSUED (got ${order.state})`, 409);
+   371→  return json({ order_id: id, passes: order.passes.map((p: any) => ({ ...p, display: displayFor(p.right_id) })) });
+   372→});
+   373→
+   374→route("GET", "/api/passes/:id/display", ({ params }) => {
+   375→  const id = params.id;
+   376→  const display = displayFor(id);
+   377→  if (!display) return err("NOT_FOUND", "pass not found", 404);
+   378→  return json(display);
+   379→});
+   380→
+   381→route("POST", "/api/passes/:id/revoke", ({ params, body, user }) => {
+   382→  if (!user || user.role !== "admin") return err("FORBIDDEN", "admin required", 403);
+   383→  const id = params.id;
+   384→  const ok = revokeRight(id, body?.reason ?? "ops");
+   385→  return ok ? json({ revoked: id }) : err("NOT_FOUND", "active pass not found", 404);
+   386→});
+   387→
+   388→/* -- gate ops (staff, view 13) -- */
+   389→
+   390→route("POST", "/api/gate/scan", ({ body }) => {
+   391→  const code = String(body?.code ?? "").trim();
+   392→  const lane = String(body?.lane ?? "lane-a");
+   393→  const steward = String(body?.steward_id ?? "steward-1");
+   394→  if (!code) return err("BAD_REQUEST", "code required", 400);
+   395→  const outcome = gateScan(code, lane, steward);
+   396→  return json(outcome);
+   397→});
+   398→
+   399→route("GET", "/api/gate/scans", () => {
+   400→  const scans = db.query("SELECT * FROM scans ORDER BY id DESC LIMIT 50").all() as any[];
+   401→  return json({ scans });
+   402→});
+   403→
+   404→route("GET", "/api/gate/revocations", () => json({ snapshot: revocationSnapshot() }));
+   405→
+   406→/* -- promoter (RBAC demo) -- */
+   407→
+   408→route("GET", "/api/promoter/events", ({ user }) => {
+   409→  void user;
+   410→  const rows = db.query("SELECT id, slug, title, city, starts_at, status, organizer FROM events ORDER BY starts_at").all() as any[];
+   411→  return json({ events: rows });
+   412→});
+   413→
+   414→route("POST", "/api/promoter/events", ({ body }) => {
+   415→  const slug = String(body?.title ?? "New Event").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+   416→  const id = `evt_${randomBytes(4).toString("hex")}`;
+   417→  db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+   418→    [id, slug, body?.title ?? "New Event", body?.category ?? "music", body?.city ?? "Harare", body?.country ?? "ZW", body?.country ?? "ZW", body?.venue ?? "TBA", body?.starts_at ?? "2027-04-01T18:00:00+02:00", body?.organizer ?? "Promoter", "/events/jacaranda-music-festival.svg", body?.description ?? "Promoter-created event", body?.currency ?? "USD"]);
+   419→  const zoneId = `zone_${randomBytes(3).toString("hex")}`;
+   420→  db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, "Main"]);
+   421→  db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,4)",
+   422→    [`tier_${randomBytes(3).toString("hex")}`, id, zoneId, "GA", Number(body?.price_minor ?? 1000), Number(body?.remaining ?? 200)]);
+   423→  return json({ created: { id, slug } }, 201);
+   424→});
+   425→
+   426→/* -- ops & ledger (admin) -- */
+   427→
+   428→route("GET", "/api/ops/stats", () => {
+   429→  const orderStates: Record<string, number> = {};
+   430→  for (const row of db.query("SELECT state, COUNT(*) AS c FROM orders GROUP BY state").all() as any[]) orderStates[row.state] = row.c;
+   431→  const holds = db.query("SELECT state, COUNT(*) AS c FROM holds GROUP BY state").all() as any[];
+   432→  const rails = db.query("SELECT * FROM rails_state").all() as any[];
+   433→  const rights = db.query("SELECT status, COUNT(*) AS c FROM admission_rights GROUP BY status").all() as any[];
+   434→  const scans = db.query("SELECT result, COUNT(*) AS c FROM scans GROUP BY result").all() as any[];
+   435→  const invariants = checkInvariants();
+   436→  const tierIntegrity = db
+   437→    .query("SELECT id, remaining FROM tiers WHERE remaining < 0")
+   438→    .all() as any[];
+   439→  return json({
+   440→    now: now(),
+   441→    orders: orderStates,
+   442→    holds: Object.fromEntries(holds.map((h) => [h.state, h.c])),
+   443→    rails: rails.map((r) => ({ rail: r.rail, intents: r.intents, captures: r.captures, deduped_webhooks: r.deduped_webhooks })),
+   444→    passes: Object.fromEntries(rights.map((r) => [r.status, r.c])),
+   445→    gate: Object.fromEntries(scans.map((s) => [s.result, s.c])),
+   446→    ledger: { journal_len: invariants.details.journal_len, invariants },
+   447→    engine: {
+   448→      hold_ttl_secs: HOLD_TTL_SECS,
+   449→      payment_ttl_secs: PAYMENT_TTL_SECS,
+   450→      waiting_room_threshold: WAITING_ROOM_THRESHOLD,
+   451→      per_token_limit: PER_TOKEN_LIMIT,
+   452→      negative_inventory_rows: tierIntegrity.length,
+   453→      holds_le_inventory: tierIntegrity.length === 0,
+   454→    },
+   455→  });
+   456→});
+   457→
+   458→route("GET", "/api/ops/reconciliation", () => json(reconcile()));
+   459→
+   460→/* -- G7 operations drills (admin; runbook-determined, view 24 gate 7) -- */
+   461→
+   462→route("GET", "/api/ops/drills", () => {
+   463→  const runs = db.query("SELECT * FROM drill_runs ORDER BY started_at DESC LIMIT 24").all() as any[];
+   464→  const history = runs.slice(0, 12).map((r) => ({
+   465→    run_id: r.run_id,
+   466→    drill_id: r.drill_id,
+   467→    verdict: r.verdict,
+   468→    summary: r.summary,
+   469→    duration_ms: r.duration_ms,
+   470→    started_at: r.started_at,
+   471→    steps: JSON.parse(r.steps_json) as { name: string; status: string; detail: string; ms: number }[],
+   472→  }));
+   473→  const drills = DRILL_CATALOG.map((c) => {
+   474→    const last = runs.find((r) => r.drill_id === c.id);
+   475→    return {
+   476→      ...c,
+   477→      last_run: last ? { run_id: last.run_id, verdict: last.verdict, started_at: last.started_at, duration_ms: last.duration_ms } : null,
+   478→    };
+   479→  });
+   480→  return json({ drills, history });
+   481→});
+   482→
+   483→route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
+   484→  const id = params.id.toUpperCase();
+   485→  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4)`, 404);
+   486→  const report = await runDrill(id);
+   487→  return json({ report }, report.verdict === "PASS" ? 201 : 200);
+   488→});
+   489→
+   490→route("GET", "/api/ledger/journal", () => {
+   491→  const events = db.query("SELECT * FROM ledger_events ORDER BY seq").all() as any[];
+   492→  const out = events.map((e) => ({
+   493→    seq: e.seq,
+   494→    event_key: e.event_key,
+   495→    kind: e.kind,
+   496→    payload: JSON.parse(e.payload_json),
+   497→    postings: db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(e.seq),
+   498→    created_at: e.created_at,
+   499→  }));
+   500→  return json({ journal: out });
+   501→});
+   502→
+   503→route("GET", "/api/ledger/replay", () => json({ balances: replay(), invariants: checkInvariants() }));
+   504→
+   505→route("POST", "/api/admin/reseed", () => {
+   506→  seed();
+   507→  return json({ reseeded: true });
+   508→});
+   509→
+   510→route("POST", "/api/admin/refund", ({ body }) => {
+   511→  const paymentId = String(body?.payment_id ?? "");
+   512→  const capture = db.query("SELECT payload_json FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.payment_id') = ?").get(paymentId) as any;
+   513→  if (!capture) return err("NOT_FOUND", "captured payment not found", 404);
+   514→  const payload = JSON.parse(capture.payload_json);
+   515→  const alreadyRefunded = db
+   516→    .query("SELECT COALESCE(SUM(json_extract(payload_json, '$.amount')),0) AS total FROM ledger_events WHERE kind = 'refund_issued' AND json_extract(payload_json, '$.payment_id') = ?")
+   517→    .get(paymentId) as { total: number };
+   518→  if (alreadyRefunded.total >= payload.amount) return err("REFUND_EXCEEDED", "Σ refunds ≤ captured (view 16)", 409);
+   519→  // original split postings — the refund appends a COMPENSATING event first
+   520→  // (view 10: reversals append compensating events, history is never edited).
+   521→  // The reversal mirrors the ACTUAL posted credit lines (incl. rounding dust).
+   522→  const splitRow = db.query("SELECT seq FROM ledger_events WHERE kind = 'fees_and_splits_accrued' AND json_extract(payload_json, '$.payment_id') = ?").get(paymentId) as any;
+   523→  const reversalLines = splitRow
+   524→    ? (db.query("SELECT account, cr FROM ledger_postings WHERE event_seq = ? AND cr > 0").all(splitRow.seq) as { account: string; cr: number }[])
+   525→        .map((p) => ({ account: p.account, amount: p.cr }))
+   526→    : [];
+   527→  const order = db.query("SELECT o.id AS id, o.state AS state FROM orders o JOIN intents i ON i.order_id = o.id WHERE i.provider_txn_id = ?").get(payload.provider_txn_id) as any;
+   528→  const refundId = `ref_${randomBytes(6).toString("hex")}`;
+   529→  const tx = db.transaction(() => {
+   530→    if (reversalLines.length > 0) {
+   531→      appendEvent({ kind: "fees_and_splits_reversed", payment_id: paymentId, reason_code: "REFUND", lines: reversalLines });
+   532→    }
+   533→    appendEvent({ kind: "refund_issued", refund_id: refundId, payment_id: paymentId, rail: payload.rail, ccy: payload.ccy, amount: payload.amount, reason: body?.reason ?? "ops refund" });
+   534→    if (order) {
+   535→      db.run("UPDATE orders SET state = 'REVERSED', updated_at = ? WHERE id = ?", [now(), order.id]);
+   536→      for (const right of db.query("SELECT id FROM admission_rights WHERE order_id = ?").all(order.id) as any[]) {
+   537→        revokeRight(right.id, "order refunded");
+   538→      }
+   539→    }
+   540→  });
+   541→  tx();
+   542→  return json({ refund_id: refundId, amount: payload.amount, compensating_event: reversalLines.length > 0, order_state: "REVERSED" });
+   543→});
+   544→
+   545→/* -- health -- */
+   546→
+   547→route("GET", "/api/health", () => json({ ok: true, service: "tickethive-engine-core", port: PORT, time: now() }));
+   548→
+   549→/* ---------------- server ---------------- */
+   550→
+   551→const server = Bun.serve({
+   552→  port: PORT,
+   553→  async fetch(req) {
+   554→    const url = new URL(req.url);
+   555→    if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
+   556→    for (const r of routes) {
+   557→      if (r.method !== req.method) continue;
+   558→      const match = url.pathname.match(r.pattern);
+   559→      if (!match) continue;
+   560→      const user = authenticate(req);
+   561→      // RBAC guard (view 14 S1 matrix)
+   562→      const guardKey = `${req.method} ${normalizePath(url.pathname)}`;
+   563→      const guard = checkRole(user ?? { id: "", email: "", name: "", role: "fan" }, guardKey);
+   564→      if (!guard.ok) {
+   565→        return err("FORBIDDEN", `role '${guard.required}' required (RBAC matrix, view 14 S1)`, 403, { required_role: guard.required, your_role: user?.role ?? "anonymous" });
+   566→      }
+   567→      let body: any = null;
+   568→      // webhook routes verify the RAW body bytes (signatures) — the request
+   569→      // body may only be consumed once, so skip the JSON pre-parse for them.
+   570→      if (req.method === "POST" && !url.pathname.startsWith("/api/webhooks/")) {
+   571→        try {
+   572→          body = await req.json();
+   573→        } catch {
+   574→          body = {};
+   575→        }
+   576→      }
+   577→      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname) };
+   578→      return await r.handler(ctx);
+   579→    }
+   580→    return err("NOT_FOUND", `no route for ${req.method} ${url.pathname}`, 404);
+   581→  },
+   582→});
+   583→
+   584→/** Map a concrete path to its guarded route key (e.g. /api/orders/x → none). */
+   585→function normalizePath(path: string): string {
+   586→  if (path.startsWith("/api/promoter")) return "/api/promoter/events";
+   587→  if (path.startsWith("/api/gate/scan")) return "/api/gate/scan";
+   588→  if (path.startsWith("/api/gate/scans")) return "/api/gate/scans";
+   589→  if (path.startsWith("/api/gate/revocations")) return "/api/gate/revocations";
+   590→  if (path.startsWith("/api/ops/stats")) return "/api/ops/stats";
+   591→  if (path.startsWith("/api/ops/reconciliation")) return "/api/ops/reconciliation";
+   592→  if (path.startsWith("/api/ops/drills/")) return "/api/ops/drills/run";
+   593→  if (path === "/api/ops/drills") return "/api/ops/drills";
+   594→  if (path.startsWith("/api/ledger/journal")) return "/api/ledger/journal";
+   595→  if (path.startsWith("/api/ledger/replay")) return "/api/ledger/replay";
+   596→  if (path.startsWith("/api/admin/reseed")) return "/api/admin/reseed";
+   597→  if (path.startsWith("/api/admin/refund")) return "/api/admin/refund";
+   598→  return path;
+   599→}
+   600→
+   601→seed();
+   602→console.log(`[engine-core] listening on :${PORT} — TicketHive Phase 0 Track A reference service`);
+   603→

@@ -38,7 +38,8 @@ native apps. No launch dependency on app stores.
    and the web lint; per-crate unit tests are committed here as S1 evidence.
    **Executed on the Phase 0 sandbox toolchain (Rust 1.100.0): fmt clean,
    clippy clean, 66/66 tests green** (engine 21 · ledger 10 · adapters 17 ·
-   pass 12 · edge 6) — plus three domain fixes surfaced by that run: TTL
+   pass 12 · edge 6) — re-executed live and re-verified 2026-11-20 — plus
+   three domain fixes surfaced by that run: TTL
    reclaim now restores inventory, the fan fee is clamped at the exact 8%
    cap, and the revocation-snapshot signature compare was un-inverted.
 2. **TrailBase schema v1** — users, events, inventory, orders (see the

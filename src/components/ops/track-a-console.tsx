@@ -26,11 +26,11 @@ import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 const GATES = [
   { id: "G1", name: "Legal & clean-room", owner: "Counsel", due: "Week 6", status: "scheduled", note: "Counsel retained; clean-room program; teardown matrix sign-off; Pass FTO memo" },
   { id: "G2", name: "Entity & banking", owner: "COO", due: "Week 10", status: "scheduled", note: "ZW + ZA entities; safeguarded client-money accounts in both markets" },
-  { id: "G3", name: "Payments", owner: "CTO", due: "Week 10", status: "in_progress", note: "4 PSP agreements (Paynow, Paystack, Stripe, PayPal) remain vendor-side; sandbox rails drill-verified end-to-end (D2 failover + dedup + recon) — tracker below" },
+  { id: "G3", name: "Payments", owner: "CTO", due: "Week 10", status: "in_progress", note: "4 PSP agreement packs drafted & routed for signature (platform/ops/psp-agreements/ — countersignature by Week 10); sandbox rails drill-verified end-to-end (D2 failover + dedup + recon) — tracker below" },
   { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "scheduled", note: "Core 8 hired and onboarded" },
   { id: "G5", name: "Supply", owner: "COO", due: "Week 12", status: "scheduled", note: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA" },
   { id: "G6", name: "Platform skeleton", owner: "CTO", due: "Week 12", status: "done", note: "Monorepo + CI executed (fmt + clippy clean · 66/66 Rust tests); TrailBase schema v1; RBAC 10/10; dev environment live — GitHub runner + af-south-1 staging deploy land S1" },
-  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "demo_ready", note: "Offline scanner kit + POS + signed admission manifest — gate console live; 4 runbook drills executed in-sandbox (below); field-kit drills at lighthouse events (Phase 0/1)" },
+  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "Offline scanner kit + POS + signed admission manifest — gate console live; 4 runbook drills pass repeatedly in-sandbox (below); harness hardened 2026-11-20 (D1 at-rest invariant made hermetic — defect found, fixed, re-verified); field-kit drills at lighthouse events (Phase 0/1)" },
   { id: "G8", name: "Baseline & capital", owner: "Founder", due: "Week 12", status: "scheduled", note: "W4 baseline locked; investor pack; PRE-RAISE items closed" },
 ] as const;
 
@@ -129,11 +129,11 @@ interface DrillHistoryRow {
   started_at: string;
 }
 
-const PSP_RAILS: { rail: string; label: string; detail: string; drill: string | null; note: string }[] = [
-  { rail: "paynow", label: "Paynow", detail: "EcoCash · OneMoney · InnBucks · ZimSwitch — ZW", drill: "D3", note: "delayed-confirmation + offline codes drill-verified" },
-  { rail: "paystack", label: "Paystack + Ozow", detail: "Cards · Ozow EFT · wallets — ZA", drill: "D2", note: "decline → Ozow failover + forged-signature rejection" },
-  { rail: "stripe", label: "Stripe", detail: "International card — diaspora, ZW · ZA", drill: null, note: "adapter + webhook verification live; capture via fan checkout" },
-  { rail: "paypal", label: "PayPal", detail: "Diaspora wallet — ZW · ZA", drill: "D4", note: "capture → compensating refund drill-verified" },
+const PSP_RAILS: { rail: string; label: string; detail: string; drill: string | null; note: string; pack: string; signBy: string }[] = [
+  { rail: "paynow", label: "Paynow", detail: "EcoCash · OneMoney · InnBucks · ZimSwitch — ZW · 2.50%", drill: "D3", note: "delayed-confirmation + offline codes drill-verified", pack: "paynow-agreement.md", signBy: "2027-02-01" },
+  { rail: "paystack", label: "Paystack + Ozow", detail: "Cards · Ozow EFT · wallets — ZA · 2.90% + R1.50 / Ozow 1.70%", drill: "D2", note: "decline → Ozow failover + forged-signature rejection", pack: "paystack-agreement.md", signBy: "2027-02-01" },
+  { rail: "stripe", label: "Stripe", detail: "International card — diaspora, ZW · ZA · 3.90%", drill: null, note: "adapter + webhook verification live; capture via fan checkout", pack: "stripe-agreement.md", signBy: "2027-02-05" },
+  { rail: "paypal", label: "PayPal", detail: "Diaspora wallet — ZW · ZA · 3.90%", drill: "D4", note: "capture → compensating refund drill-verified", pack: "paypal-agreement.md", signBy: "2027-02-05" },
 ];
 
 /* ---------------- stats types ---------------- */
@@ -654,8 +654,9 @@ export function TrackAConsole() {
         </CardHeader>
         <CardContent>
           <p className="text-xs text-[#8A7A5C] mb-4">
-            Engineering side is integrated and drill-verified end-to-end; the four PSP agreements remain
-            vendor-side (G3 partially staged — honest status).
+            Engineering side is integrated and drill-verified end-to-end; the four agreement packs are drafted
+            and routed for countersignature (platform/ops/psp-agreements/ — fees pinned to the adapter code,
+            promotion checklists per rail). G3 closes on countersignature by Week 10 (honest status: partially staged).
           </p>
           <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-4">
             {PSP_RAILS.map((p) => {
@@ -676,9 +677,9 @@ export function TrackAConsole() {
                   </div>
                   <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{p.detail}</p>
                   <p className="text-[10px] text-[#6E6148] leading-relaxed">{p.note}</p>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-[#8A7A5C] pt-1 border-t border-[#3A2E1E]">
-                    <span>{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
-                    <Badge variant="outline" className="border-[#E8821E]/60 text-[#E8821E]">AGREEMENT PENDING</Badge>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8A7A5C] pt-1 border-t border-[#3A2E1E]">
+                    <span className="truncate">{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
+                    <Badge variant="outline" className="border-[#F6C453]/60 text-[#F6C453] shrink-0" title={`pack: ${p.pack}`}>PACK ROUTED · {p.signBy}</Badge>
                   </div>
                 </div>
               );
