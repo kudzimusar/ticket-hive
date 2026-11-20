@@ -74,6 +74,16 @@ import { HiveMark, TicketHiveLogo } from "@/components/brand/logo"
 /* ------------------------------------------------------------------ */
 
 const PLAN_HREF = "/tickethive-brand-plan.xlsx"
+const BLUEPRINT_HREF = "/blueprint/tickethive-venture-blueprint.html"
+
+const BLUEPRINT_RULES = [
+  { code: "R1", text: "First markets: Zimbabwe + South Africa — Wave 1 co-anchors, 2027" },
+  { code: "R2", text: "First gateways: Paynow (ZW) · Stripe · PayPal · Paystack (ZA)" },
+  { code: "R3", text: "Stack: Rust services on TrailBase; PostgreSQL financial ledger" },
+  { code: "R4", text: "Channel order: web/PWA first — apps, WhatsApp, USSD follow" },
+  { code: "R5", text: "Bar: Ticketmaster carbon copy at minimum, then exceed for Africa" },
+  { code: "R6", text: "Brand: TicketHive — one word, no extra \"s\"" },
+]
 
 const GOLD = "#F6C453"
 const EMBER = "#E8821E"
@@ -1824,8 +1834,55 @@ export default function Home() {
             index="11"
             eyebrow="Downloads"
             title="Take the whole hive with you"
-            description="The complete business plan as a 39-worksheet Excel workbook, plus every brand asset in this book."
+            description="The governing 51-view venture blueprint with the founder rules set, the business plan workbook, plus every brand asset in this book."
           />
+          <Reveal className="mb-6">
+            <Card className="border-[#E8821E]/40 bg-gradient-to-br from-[#221A12] via-[#2A1F13] to-[#1A140D] shadow-md">
+              <CardContent className="flex flex-col gap-5 px-8 py-8">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#F6C453] to-[#E8821E] text-[#221A12]">
+                      <ScrollText className="size-6" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="font-display text-xl font-bold text-[#FAF5EC]">Venture Blueprint — Master Document</h3>
+                      <p className="text-xs text-[#F1E6D0]/60">51 interactive views · HTML · Rules locked Nov 20, 2026</p>
+                    </div>
+                  </div>
+                  <span className="rounded-full border border-[#F6C453]/40 bg-[#F6C453]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-[#F6C453]">
+                    Governing document
+                  </span>
+                </div>
+                <p className="max-w-3xl text-sm leading-relaxed text-[#F1E6D0]/75">
+                  The company charter, technology and payments blueprint, financial model and execution playbook —
+                  with the founder <strong className="text-[#FAF5EC]">Rules Set as view 2</strong>. This one document
+                  governs every phase, budget and build decision for the venture.
+                </p>
+                <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {BLUEPRINT_RULES.map((r) => (
+                    <li
+                      key={r.code}
+                      className="flex items-start gap-2.5 rounded-lg border border-[#E9DCC3]/15 bg-[#FAF5EC]/5 px-3.5 py-3"
+                    >
+                      <span className="mt-0.5 rounded bg-[#E8821E]/20 px-1.5 py-0.5 font-display text-[10px] font-extrabold tracking-wide text-[#F6C453]">
+                        {r.code}
+                      </span>
+                      <span className="text-xs leading-relaxed text-[#F1E6D0]/85">{r.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  asChild
+                  className={cn("mt-auto h-11 w-full bg-[#E8821E] text-white hover:bg-[#B4471F] sm:w-auto sm:self-start", FOCUS_VISIBLE)}
+                >
+                  <a href={BLUEPRINT_HREF} target="_blank" rel="noopener">
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                    Open the 51-view blueprint
+                  </a>
+                </Button>
+              </CardContent>
+            </Card>
+          </Reveal>
           <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
             <Reveal>
               <Card className="h-full border-[#E8821E]/40 bg-[#221A12] shadow-md">
