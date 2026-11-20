@@ -32,7 +32,9 @@ ahead of need.
 - [x] Rust CI executed live; G7 harness hardened; G3 packs routed (2026-11-20)
 - [x] This plan filed (2026-11-20)
 - [x] **Clean-room repo hygiene pass (R5)** — audit executed 2026-11-20, report at `ops/clean-room/audit-2026-11-20.md`; ready for counsel kickoff
-- [ ] Monthly gate-review cadence armed — first automated run **Dec 1, 2026**
+- [x] **Monthly gate-review cadence armed** (2026-11-20) — runner + self-heal + gate registry in `ops/gate-review/`; schedule 1st of month 09:00 JST, first fire Dec 1; arming verification GREEN (`ops/reports/gate-review-2026-11-21.md`)
+
+**Horizon 0 complete — every engineering box is closed ahead of the Dec 1 opening.**
 
 ### Phase 0 — Dec 1 → Feb 28 (W1–W13)
 
@@ -60,9 +62,9 @@ ahead of need.
 
 **Build side (this sandbox, ready now, in order):**
 1. ~~Clean-room repo hygiene pass (R5)~~ — done 2026-11-20, report filed
-2. Arm the Dec 1 monthly gate review (automated drill rerun + gate report)
+2. ~~Arm the Dec 1 monthly gate review~~ — done 2026-11-20 (runner + self-heal + registry; arming run GREEN)
 3. Package chaos-day drill #1 (Jan 26) — scenario cards from the runbooks
-4. Keep the gate console honest as signatures/dates land
+4. Keep the gate console honest as signatures/dates land (monthly review auto-files reports to `ops/reports/`)
 
 **Owner/vendor side (external dependencies — you):**
 - Open G1 counsel engagement (hygiene audit + clean-room program ready to hand over); PSP pack legal review target Dec 18

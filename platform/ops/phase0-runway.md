@@ -26,7 +26,7 @@
 - [x] G3 agreement packs drafted + routed (2026-11-20)
 - [x] This runway plan filed (2026-11-20)
 - [x] Clean-room repo hygiene pass (R5) — **PASS 2026-11-20**: no third-party proprietary code/assets in-tree; 4 findings, all remediated same-day; report at `ops/clean-room/audit-2026-11-20.md` (counsel kickoff input). Dated plan filed: `ops/phase0-plan.md`
-- [ ] Monthly gate-review cadence armed (first run: Dec 1, 2026)
+- [x] Monthly gate-review cadence **armed** (2026-11-20): runner `ops/gate-review/run-gate-review.ts` (D1–D4 rerun + invariants + three-way recon + red-indicator escalation, view 25) · self-heal `ensure-engine.sh` · gate registry `gates.json` · schedule: 1st of month, 09:00 JST, first fire **Dec 1, 2026** · arming verification run **GREEN** — D1–D4 PASS, invariants + recon clean (`ops/reports/gate-review-2026-11-21.md`)
 
 ## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
 
@@ -68,4 +68,4 @@ Box office / offline POS → conversational channels (WhatsApp/USSD) → native 
 - **COO:** G2 entities + safeguarded banking; G5 promoter LOIs.
 - **CTO (+ vendors):** G3 countersignatures (Feb 1 / Feb 5).
 
-**Nothing is blocked on engineering today.** The next engineering action is the Dec 1 automated gate review; the next human action is counsel kickoff in W1–2.
+**Horizon 0 is fully clear — the engineering lane is complete for the staging freeze.** The Dec 1 gate review runs itself (armed, with self-heal); the next human action is counsel kickoff in W1–2. Build-side prep continues on the calendar: chaos-day drill #1 package (Jan 26) and artifact prep for every owner-side date.

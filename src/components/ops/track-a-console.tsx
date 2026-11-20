@@ -357,6 +357,9 @@ export function TrackAConsole() {
           <p className="text-xs text-[#8A7A5C] mb-4">
             Actions ride the live HTTP surface (RBAC + signed webhooks); assertions read the append-only
             ledger as the auditor. Every run files an immutable report — the Phase 0 evidence vault.
+            <span className="text-[#C9B896]"> Monthly gate review armed (view 25): D1–D4 rerun + invariants +
+            three-way recon + gate report, 1st of each month 09:00 JST — first fire Dec 1, 2026; arming
+            verification GREEN (platform/ops/reports/).</span>
           </p>
           <div className="grid gap-2.5 md:grid-cols-2">
             {(drills ?? []).map((d) => (

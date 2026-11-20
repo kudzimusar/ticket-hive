@@ -1,0 +1,72 @@
+{
+  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-20.",
+  "updated": "2026-11-20",
+  "phase0_opens": "2026-12-01",
+  "sprint_s1_opens": "2027-03-01",
+  "gates": [
+    {
+      "id": "G1",
+      "name": "Legal & clean-room",
+      "owner": "Counsel",
+      "due": "Week 6",
+      "status": "scheduled",
+      "note": "Counsel retained; clean-room program (repo hygiene audit PASS 2026-11-20, ops/clean-room/); teardown matrix sign-off; Pass FTO memo"
+    },
+    {
+      "id": "G2",
+      "name": "Entity & banking",
+      "owner": "COO",
+      "due": "Week 10",
+      "status": "scheduled",
+      "note": "ZW + ZA entities; safeguarded client-money accounts in both markets"
+    },
+    {
+      "id": "G3",
+      "name": "Payments",
+      "owner": "CTO",
+      "due": "Week 10",
+      "status": "in_progress",
+      "note": "Engineering done + drill-verified (all four rails E2E); 4 agreement packs routed (ops/psp-agreements/); countersignatures vendor-side — Paynow + Paystack Feb 1, Stripe + PayPal Feb 5"
+    },
+    {
+      "id": "G4",
+      "name": "Team",
+      "owner": "Founder",
+      "due": "Week 12",
+      "status": "scheduled",
+      "note": "Core 8 hired and onboarded"
+    },
+    {
+      "id": "G5",
+      "name": "Supply",
+      "owner": "COO",
+      "due": "Week 12",
+      "status": "scheduled",
+      "note": "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA"
+    },
+    {
+      "id": "G6",
+      "name": "Platform skeleton",
+      "owner": "CTO",
+      "due": "Week 12",
+      "status": "done",
+      "note": "Monorepo + CI executed live (fmt/clippy clean, 66/66); TrailBase schema v1; RBAC 10/10; dev env live — af-south-1 + GitHub runner land S1 (approved deferral)"
+    },
+    {
+      "id": "G7",
+      "name": "Operations drill",
+      "owner": "COO",
+      "due": "Week 12",
+      "status": "drills_ok",
+      "note": "D1-D4 repeat-PASS in-sandbox; harness hardened 2026-11-20; remaining: field-kit dry runs at lighthouse events (W11-12)"
+    },
+    {
+      "id": "G8",
+      "name": "Baseline & capital",
+      "owner": "Founder",
+      "due": "Week 12",
+      "status": "scheduled",
+      "note": "W4 financial baseline locked (Dec 22-28); investor pack; PRE-RAISE dispositions closed"
+    }
+  ]
+}
