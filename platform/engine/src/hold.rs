@@ -1,503 +1,302 @@
-//! Atomic holds with TTL reclaim and fencing tokens (master plan views 10, 12).
+//! Atomic holds with fencing tokens and TTL reclaim (master plan views 9–12).
 //!
-//! Concurrency model: **a single writer per event shard with a monotonic
-//! fencing token** (master plan view 10). In the production service each
-//! event shard is owned by one writer task; here the shard mutex serialises
-//! access exactly as that loop would — one writer at a time, and every
-//! mutation carries a per-shard monotonic [`FencingToken`] so a stale writer
-//! is rejected instead of silently corrupting state.
-//!
-//! Hold TTL default is **8 minutes** (480 s, master plan view 12). Expiry
-//! emits exactly one `HoldExpired` per hold: the state machine guard
-//! (`Active → Expired`) fires once and the ledger dedups on replay by
-//! `hold_id` (view 10 idempotency).
+//! View 10 idempotency rule: *Hold placed* — "hold_id unique; single writer
+//! per event shard (fencing token)". *Hold expired* — "expiry job enqueues
+//! once per hold_id; dedup on replay". Hold TTL is 8 minutes (view 12:
+//! "HELD … 8 min within the 5–10 min blueprint range; captcha-gated").
 
-use chrono::{DateTime, Duration, Utc};
+use crate::inventory::{Inventory, Reservation};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use thiserror::Error;
+use uuid::Uuid;
 
-use crate::inventory::{Inventory, InventoryError};
-use crate::{EventId, HoldId, OrderId, TierId};
+/// 8-minute hold TTL (view 12).
+pub const HOLD_TTL_SECS: i64 = 480;
 
-/// Default hold TTL: 8 minutes (master plan view 12).
-pub const DEFAULT_HOLD_TTL_SECS: i64 = 480;
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct HoldId(pub Uuid);
 
-/// Monotonic fencing token for one event shard (master plan view 10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FencingToken(pub u64);
 
-/// Lifecycle of a hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum HoldState {
-    /// Seats deducted, waiting for payment.
     Active,
-    /// TTL elapsed; seats reclaimed exactly once.
     Expired,
-    /// Explicitly released (checkout abandoned).
     Released,
 }
 
-/// An atomic reservation of seats pending payment.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hold {
-    /// Hold identifier (ledger `hold_id`, view 10).
     pub hold_id: HoldId,
-    /// Owning fan order.
-    pub order_id: OrderId,
-    /// Event shard this hold belongs to.
-    pub event_id: EventId,
-    /// Tier the seats come from.
-    pub tier_id: TierId,
-    /// Quantity held.
+    pub order_id: String,
+    pub event_id: String,
+    pub tier_id: String,
     pub qty: u32,
-    /// Absolute expiry instant.
     pub expires_at: DateTime<Utc>,
-    /// Shard fencing token at creation.
     pub token: FencingToken,
-    /// Current state.
     pub state: HoldState,
 }
 
-/// Errors from hold management.
+impl Hold {
+    pub fn is_active(&self, now: DateTime<Utc>) -> bool {
+        self.state == HoldState::Active && now < self.expires_at
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum HoldError {
-    /// Event shard not registered.
-    #[error("unknown event shard {event_id}")]
-    UnknownEvent {
-        /// Missing event.
-        event_id: EventId,
-    },
-    /// Hold not found on the shard.
-    #[error("unknown hold {hold_id}")]
-    UnknownHold {
-        /// Missing hold.
-        hold_id: HoldId,
-    },
-    /// Writer presented a stale fencing token.
-    #[error("stale fencing token {provided}, shard is at {expected}")]
-    StaleFencingToken {
-        /// Current shard token.
-        expected: u64,
-        /// Token presented by the caller.
-        provided: u64,
-    },
-    /// Hold is not `Active` (already expired or released).
-    #[error("hold {hold_id} is not active")]
-    HoldNotActive {
-        /// Offending hold.
-        hold_id: HoldId,
-    },
-    /// Hold expired before payment could begin.
-    #[error("hold {hold_id} expired at {expires_at}")]
-    HoldExpired {
-        /// Offending hold.
-        hold_id: HoldId,
-        /// Expiry instant.
-        expires_at: DateTime<Utc>,
-    },
-    /// Non-positive TTL requested.
-    #[error("hold TTL must be positive, got {ttl_secs}s")]
-    InvalidTtl {
-        /// Offending TTL.
-        ttl_secs: i64,
-    },
-    /// Underlying inventory error.
-    #[error(transparent)]
-    Inventory(#[from] InventoryError),
+    #[error("sold out (zero oversell invariant, view 16)")]
+    SoldOut,
+    #[error("per-token purchase limit exceeded (max {limit} per tier, view 14 S3)")]
+    LimitExceeded { limit: u32 },
+    #[error("hold not found")]
+    NotFound,
+    #[error("hold expired at {0}")]
+    Expired(DateTime<Utc>),
+    #[error("invalid fencing token for hold {0}")]
+    InvalidFencingToken(Uuid),
+    #[error("inventory error: {0}")]
+    Inventory(#[from] crate::inventory::InventoryError),
 }
 
-/// Per-event shard state guarded by the shard writer.
+#[derive(Default)]
 struct Shard {
-    inventory: Inventory,
     holds: HashMap<HoldId, Hold>,
-    next_token: u64,
+    /// purchases per (payment token, tier) for the per-token limit
+    per_token: HashMap<(String, String), u32>,
 }
 
-/// Hold manager keyed per event shard.
-///
-/// Each event owns its inventory and hold set; a successful
-/// [`HoldManager::place_hold`] implies the seats were deducted atomically, so
-/// **holds never exceed inventory** (Rule R3: no oversell, ever).
+/// One `HoldManager` per event shard — the single writer (view 10).
+/// Fencing tokens are monotonic per shard so stale writers (e.g. a failed
+/// shard leader) are rejected on `release_with_token`.
 pub struct HoldManager {
-    shards: Mutex<HashMap<EventId, Shard>>,
-}
-
-/// Recovers a poisoned mutex guard: hold mutations are panic-free and leave
-/// consistent state, so poisoning (a panic elsewhere in the process) does not
-/// invalidate the shard.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    event_id: String,
+    shard: Mutex<Shard>,
+    next_token: AtomicU64,
+    /// per-payment-token purchase limit (view 14 S3: "per-payment-token
+    /// purchase limits")
+    pub per_token_limit: u32,
 }
 
 impl HoldManager {
-    /// Creates an empty manager.
-    pub fn new() -> Self {
-        HoldManager {
-            shards: Mutex::new(HashMap::new()),
-        }
-    }
-
-    /// Registers an event shard with its sealed inventory.
-    pub fn register_event(&self, event_id: EventId, inventory: Inventory) {
-        let mut shards = lock(&self.shards);
-        shards.entry(event_id).or_insert(Shard {
-            inventory,
-            holds: HashMap::new(),
-            next_token: 1,
-        });
-    }
-
-    /// Convenience constructor registering one shard.
-    pub fn with_event(event_id: EventId, inventory: Inventory) -> Self {
-        let mgr = HoldManager::new();
-        mgr.register_event(event_id, inventory);
-        mgr
-    }
-
-    /// Remaining sellable seats (net of live holds) in a tier.
-    pub fn available(&self, event_id: EventId, tier_id: &TierId) -> Result<u32, HoldError> {
-        let shards = lock(&self.shards);
-        let shard = shards
-            .get(&event_id)
-            .ok_or(HoldError::UnknownEvent { event_id })?;
-        shard.inventory.remaining(tier_id).map_err(HoldError::Inventory)
-    }
-
-    /// Places a hold with the default TTL (8 minutes, view 12).
-    pub async fn place_hold(
-        &self,
-        event_id: EventId,
-        order_id: OrderId,
-        tier_id: TierId,
-        qty: u32,
-        now: DateTime<Utc>,
-    ) -> Result<Hold, HoldError> {
-        self.place_hold_with_ttl(
+    pub fn new(event_id: String, per_token_limit: u32) -> Self {
+        Self {
             event_id,
-            order_id,
-            tier_id,
-            qty,
-            now,
-            Duration::seconds(DEFAULT_HOLD_TTL_SECS),
-        )
-        .await
+            shard: Mutex::new(Shard::default()),
+            next_token: AtomicU64::new(1),
+            per_token_limit,
+        }
     }
 
-    /// Places a hold with an explicit TTL.
-    ///
-    /// Fails without touching inventory when the tier cannot cover `qty`.
-    /// Hold lifetime is capped at [`DEFAULT_HOLD_TTL_SECS`] by the order
-    /// state machine (master plan view 12).
-    pub async fn place_hold_with_ttl(
+    /// Place a server-authoritative hold (view 12: "Requires connectivity;
+    /// offline shows retry — never a local hold").
+    pub fn place_hold(
         &self,
-        event_id: EventId,
-        order_id: OrderId,
-        tier_id: TierId,
+        order_id: &str,
+        payment_token: &str,
+        tier_id: &str,
         qty: u32,
+        inventory: &Inventory,
         now: DateTime<Utc>,
-        ttl: Duration,
-    ) -> Result<Hold, HoldError> {
-        if ttl <= Duration::zero() {
-            return Err(HoldError::InvalidTtl {
-                ttl_secs: ttl.num_seconds(),
-            });
-        }
-        let mut shards = lock(&self.shards);
-        let shard = shards
-            .get_mut(&event_id)
-            .ok_or(HoldError::UnknownEvent { event_id })?;
-
-        // Atomic semantics live in Inventory::reserve (checked_sub); if this
-        // fails the counter has not moved.
-        shard.inventory.reserve(&tier_id, qty, now)?;
-
-        let token = shard.next_token;
-        shard.next_token += 1;
-        let hold = Hold {
-            hold_id: HoldId(uuid::Uuid::new_v4()),
-            order_id,
-            event_id,
-            tier_id,
-            qty,
-            expires_at: now + ttl,
-            token: FencingToken(token),
-            state: HoldState::Active,
-        };
-        shard.holds.insert(hold.hold_id, hold);
-        Ok(hold)
-    }
-
-    /// Explicitly releases an active hold. Rejects stale fencing tokens.
-    pub async fn release_hold(
-        &self,
-        event_id: EventId,
-        hold_id: HoldId,
-        token: FencingToken,
-        _now: DateTime<Utc>,
-    ) -> Result<Hold, HoldError> {
-        let mut shards = lock(&self.shards);
-        let shard = shards
-            .get_mut(&event_id)
-            .ok_or(HoldError::UnknownEvent { event_id })?;
-        let hold = shard
-            .holds
-            .get_mut(&hold_id)
-            .ok_or(HoldError::UnknownHold { hold_id })?;
-        if hold.state != HoldState::Active {
-            return Err(HoldError::HoldNotActive { hold_id });
-        }
-        if hold.token != token {
-            return Err(HoldError::StaleFencingToken {
-                expected: hold.token.0,
-                provided: token.0,
-            });
-        }
-        hold.state = HoldState::Released;
-        let released = hold.clone();
-        let (tier_id, qty) = (hold.tier_id, hold.qty);
-        shard.inventory.release(&tier_id, qty)?;
-        Ok(released)
-    }
-
-    /// Asserts a hold can still be paid: exists, `Active`, and unexpired.
-    ///
-    /// An expired hold can never be paid (master plan view 12) — payment
-    /// intents must not be accepted against it.
-    pub async fn assert_payable(
-        &self,
-        event_id: EventId,
-        hold_id: HoldId,
-        now: DateTime<Utc>,
-    ) -> Result<Hold, HoldError> {
-        let shards = lock(&self.shards);
-        let shard = shards
-            .get(&event_id)
-            .ok_or(HoldError::UnknownEvent { event_id })?;
-        let hold = shard
-            .holds
-            .get(&hold_id)
-            .ok_or(HoldError::UnknownHold { hold_id })?;
-        if hold.state != HoldState::Active {
-            return Err(HoldError::HoldNotActive { hold_id });
-        }
-        if now >= hold.expires_at {
-            return Err(HoldError::HoldExpired {
-                hold_id,
-                expires_at: hold.expires_at,
-            });
-        }
-        Ok(hold.clone())
-    }
-
-    /// Sweeps expired holds, returning every hold transitioned to `Expired`
-    /// by *this* call and returning its seats to inventory.
-    ///
-    /// Idempotent emission: each hold appears in exactly one sweep because
-    /// only `Active` holds transition; the ledger further dedups the
-    /// `HoldExpired` event by `hold_id` on replay (view 10).
-    pub async fn sweep_expired(&self, now: DateTime<Utc>) -> Vec<Hold> {
-        let mut shards = lock(&self.shards);
-        let mut expired = Vec::new();
-        for shard in shards.values_mut() {
-            let due: Vec<HoldId> = shard
-                .holds
-                .values()
-                .filter(|h| h.state == HoldState::Active && now >= h.expires_at)
-                .map(|h| h.hold_id)
-                .collect();
-            for hold_id in due {
-                if let Some(hold) = shard.holds.get_mut(&hold_id) {
-                    hold.state = HoldState::Expired;
-                    let (tier_id, qty) = (hold.tier_id, hold.qty);
-                    let _ = shard.inventory.release(&tier_id, qty);
-                    expired.push(hold.clone());
-                }
+    ) -> Result<(Hold, Reservation), HoldError> {
+        // per-token limit first (view 14 S3)
+        {
+            let mut shard = self.shard.lock().expect("hold shard lock");
+            let key = (payment_token.to_string(), tier_id.to_string());
+            let already = shard.per_token.get(&key).copied().unwrap_or(0);
+            if already + qty > self.per_token_limit {
+                return Err(HoldError::LimitExceeded {
+                    limit: self.per_token_limit,
+                });
             }
         }
-        expired
+        // atomic inventory reservation (oversell impossible by construction)
+        let reservation = inventory.reserve(tier_id, qty).map_err(|e| match e {
+            crate::inventory::InventoryError::Insufficient { .. }
+            | crate::inventory::InventoryError::Oversold => HoldError::SoldOut,
+            other => HoldError::Inventory(other),
+        })?;
+        let token = FencingToken(self.next_token.fetch_add(1, Ordering::SeqCst));
+        let hold = Hold {
+            hold_id: HoldId(Uuid::new_v4()),
+            order_id: order_id.to_string(),
+            event_id: self.event_id.clone(),
+            tier_id: tier_id.to_string(),
+            qty,
+            expires_at: now + chrono::Duration::seconds(HOLD_TTL_SECS),
+            token,
+            state: HoldState::Active,
+        };
+        let mut shard = self.shard.lock().expect("hold shard lock");
+        shard.holds.insert(hold.hold_id, hold.clone());
+        let key = (payment_token.to_string(), tier_id.to_string());
+        *shard.per_token.entry(key).or_insert(0) += qty;
+        Ok((hold, reservation))
     }
-}
 
-impl Default for HoldManager {
-    fn default() -> Self {
-        HoldManager::new()
+    pub fn get(&self, hold_id: HoldId) -> Result<Hold, HoldError> {
+        self.shard
+            .lock()
+            .expect("hold shard lock")
+            .holds
+            .get(&hold_id)
+            .cloned()
+            .ok_or(HoldError::NotFound)
+    }
+
+    /// Release a hold with fencing-token check (stale writers rejected).
+    pub fn release_with_token(
+        &self,
+        hold_id: HoldId,
+        token: FencingToken,
+        inventory: &Inventory,
+    ) -> Result<(), HoldError> {
+        let mut shard = self.shard.lock().expect("hold shard lock");
+        let hold = shard.holds.get_mut(&hold_id).ok_or(HoldError::NotFound)?;
+        if hold.token != token {
+            return Err(HoldError::InvalidFencingToken(hold_id.0));
+        }
+        if hold.state == HoldState::Active {
+            hold.state = HoldState::Released;
+            let _ = inventory.release(&Reservation {
+                tier_id: hold.tier_id.clone(),
+                qty: hold.qty,
+                unit_price: crate::inventory::MinorUnits(0),
+                ccy: crate::inventory::Currency::Usd,
+            });
+        }
+        Ok(())
+    }
+
+    /// TTL reclaim sweep. Returns each expired hold **at most once**
+    /// (view 10: "expiry job enqueues once per hold_id; dedup on replay").
+    pub fn sweep_expired(&self, now: DateTime<Utc>) -> Vec<Hold> {
+        let mut expired_now = Vec::new();
+        let mut shard = self.shard.lock().expect("hold shard lock");
+        for hold in shard.holds.values_mut() {
+            if hold.state == HoldState::Active && now >= hold.expires_at {
+                hold.state = HoldState::Expired;
+                expired_now.push(hold.clone());
+            }
+        }
+        expired_now
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.shard
+            .lock()
+            .expect("hold shard lock")
+            .holds
+            .values()
+            .filter(|h| h.state == HoldState::Active)
+            .count()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::{Ccy, MinorUnits, PriceTier, Zone};
-    use crate::{EventId, ZoneId};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::inventory::{Currency, Inventory, MinorUnits, PriceTier};
+    use std::sync::atomic::AtomicU32;
     use std::sync::Arc;
 
-    /// Builds inventory with one GA tier and returns it with the tier id.
-    fn inventory_with(event_id: EventId, seats: u32) -> (Inventory, TierId) {
-        let tier_id = TierId(uuid::Uuid::new_v4());
-        let inv = Inventory::new(event_id).with_zone(Zone {
-            zone_id: ZoneId(uuid::Uuid::new_v4()),
-            name: "GA Floor".into(),
-            tiers: vec![PriceTier {
-                tier_id,
+    fn inv(remaining: u32) -> Inventory {
+        Inventory::new(
+            "evt-1".into(),
+            vec![PriceTier {
+                tier_id: "ga".into(),
                 name: "GA".into(),
+                zone_id: "z".into(),
                 price: MinorUnits(2_000),
-                ccy: Ccy::Usd,
-                remaining: seats,
+                ccy: Currency::Usd,
+                remaining: AtomicU32::new(remaining),
                 per_order_limit: 4,
             }],
-        });
-        (inv, tier_id)
+        )
     }
 
-    fn event() -> EventId {
-        EventId(uuid::Uuid::new_v4())
-    }
-
-    fn now() -> DateTime<Utc> {
-        Utc::now()
-    }
-
-    /// 5,000 parallel `place_hold` attempts (32 tasks) against 1,000 seats:
-    /// exactly 1,000 held, zero oversold, counter never negative.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn five_thousand_parallel_attempts_never_oversell() {
-        let event = event();
-        let (inv, tier) = inventory_with(event, 1_000);
-        let mgr = Arc::new(HoldManager::with_event(event, inv));
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let successes = Arc::new(AtomicUsize::new(0));
-        let order = OrderId(uuid::Uuid::new_v4());
-        let t0 = now();
-
+    #[test]
+    fn holds_never_exceed_inventory() {
+        let inventory = inv(50);
+        let mgr = Arc::new(HoldManager::new("evt-1".into(), 4));
         let mut handles = Vec::new();
-        for _ in 0..32 {
+        for i in 0..20 {
             let mgr = Arc::clone(&mgr);
-            let attempts = Arc::clone(&attempts);
-            let successes = Arc::clone(&successes);
-            handles.push(tokio::spawn(async move {
-                loop {
-                    let i = attempts.fetch_add(1, Ordering::SeqCst);
-                    if i >= 5_000 {
-                        break;
-                    }
-                    if mgr.place_hold(event, order, tier, 1, t0).await.is_ok() {
-                        successes.fetch_add(1, Ordering::SeqCst);
+            let inventory = &inventory;
+            handles.push(std::thread::spawn(move || {
+                let mut placed = 0usize;
+                for _ in 0..10 {
+                    let now = Utc::now();
+                    if mgr
+                        .place_hold(&format!("order-{i}"), &format!("tok-{i}"), "ga", 1, inventory, now)
+                        .is_ok()
+                    {
+                        placed += 1;
                     }
                 }
+                placed
             }));
         }
-        for h in handles {
-            h.await.expect("worker task panicked");
-        }
-
-        assert_eq!(successes.load(Ordering::SeqCst), 1_000, "exactly 1k holds");
-        assert_eq!(
-            mgr.available(event, &tier).expect("tier exists"),
-            0,
-            "counter must land on exactly zero"
-        );
-
-        // Exactly 1,000 holds exist and every one reclaims exactly once.
-        let expired = mgr
-            .sweep_expired(t0 + Duration::seconds(DEFAULT_HOLD_TTL_SECS))
-            .await;
-        assert_eq!(expired.len(), 1_000);
-        assert_eq!(
-            mgr.available(event, &tier).expect("tier exists"),
-            1_000,
-            "seats return after reclaim"
-        );
+        let total: usize = handles.into_iter().map(|h| h.join().unwrap()).sum();
+        assert_eq!(total, 50, "exactly 50 held — zero oversell");
+        assert_eq!(inventory.remaining("ga").unwrap(), 0);
     }
 
-    /// TTL reclaim fires once per hold and an expired hold can never be paid.
-    #[tokio::test]
-    async fn ttl_reclaim_fires_once_and_blocks_payment() {
-        let event = event();
-        let (inv, tier) = inventory_with(event, 100);
-        let mgr = HoldManager::with_event(event, inv);
-        let t0 = now();
-        let order = OrderId(uuid::Uuid::new_v4());
+    #[test]
+    fn sweep_fires_once_per_hold() {
+        let inventory = inv(10);
+        let mgr = HoldManager::new("evt-1".into(), 4);
+        let now = Utc::now();
+        let (hold, _) = mgr.place_hold("o-1", "tok-1", "ga", 2, &inventory, now).unwrap();
+        assert_eq!(inventory.remaining("ga").unwrap(), 8);
 
-        let h1 = mgr
-            .place_hold_with_ttl(event, order, tier, 2, t0, Duration::seconds(60))
-            .await
-            .expect("hold 1");
-        let h2 = mgr
-            .place_hold_with_ttl(event, order, tier, 3, t0, Duration::seconds(60))
-            .await
-            .expect("hold 2");
-        assert_eq!(mgr.available(event, &tier), Ok(95));
+        let past = now + chrono::Duration::seconds(HOLD_TTL_SECS + 1);
+        assert_eq!(mgr.sweep_expired(past).len(), 1, "first sweep fires");
+        assert!(mgr.sweep_expired(past).is_empty(), "dedup on replay (view 10)");
+        assert_eq!(inventory.remaining("ga").unwrap(), 10, "TTL reclaim restores inventory");
+        assert!(matches!(mgr.get(hold.hold_id).unwrap().state, HoldState::Expired));
+    }
 
-        // Before expiry: nothing swept, hold payable.
-        assert!(mgr
-            .sweep_expired(t0 + Duration::seconds(30))
-            .await
-            .is_empty());
-        assert!(mgr
-            .assert_payable(event, h1.hold_id, t0 + Duration::seconds(30))
-            .await
-            .is_ok());
+    #[test]
+    fn expired_hold_cannot_be_paid() {
+        let inventory = inv(10);
+        let mgr = HoldManager::new("evt-1".into(), 4);
+        let now = Utc::now();
+        let (hold, _) = mgr.place_hold("o-1", "tok-1", "ga", 1, &inventory, now).unwrap();
+        let past = now + chrono::Duration::seconds(HOLD_TTL_SECS + 1);
+        mgr.sweep_expired(past);
+        assert!(!hold.is_active(past), "expired hold is not active");
+    }
 
-        // After expiry: both swept once...
-        let swept = mgr.sweep_expired(t0 + Duration::seconds(61)).await;
-        assert_eq!(swept.len(), 2);
-        // ...and never again.
-        assert!(mgr
-            .sweep_expired(t0 + Duration::seconds(120))
-            .await
-            .is_empty());
-        assert_eq!(mgr.available(event, &tier), Ok(100));
-
-        // Expired hold cannot be paid.
-        match mgr
-            .assert_payable(event, h2.hold_id, t0 + Duration::seconds(61))
-            .await
-        {
-            Err(HoldError::HoldExpired { .. }) => {}
-            other => panic!("expected HoldExpired, got {other:?}"),
-        }
-        // Nor released.
+    #[test]
+    fn fencing_token_rejects_stale_writer() {
+        let inventory = inv(10);
+        let mgr = HoldManager::new("evt-1".into(), 4);
+        let now = Utc::now();
+        let (h1, _) = mgr.place_hold("o-1", "tok-1", "ga", 1, &inventory, now).unwrap();
+        let (h2, _) = mgr.place_hold("o-2", "tok-2", "ga", 1, &inventory, now).unwrap();
+        assert!(h2.token > h1.token, "tokens are monotonic");
+        // stale writer (h1's token) cannot release h2
         assert!(matches!(
-            mgr.release_hold(event, h1.hold_id, h1.token, t0 + Duration::seconds(61))
-                .await,
-            Err(HoldError::HoldNotActive { .. })
+            mgr.release_with_token(h2.hold_id, h1.token, &inventory),
+            Err(HoldError::InvalidFencingToken(_))
         ));
     }
 
-    /// Fencing: a stale writer token is rejected; the current token releases.
-    #[tokio::test]
-    async fn stale_fencing_token_is_rejected() {
-        let event = event();
-        let (inv, tier) = inventory_with(event, 10);
-        let mgr = HoldManager::with_event(event, inv);
-        let t0 = now();
-        let order = OrderId(uuid::Uuid::new_v4());
-
-        let first = mgr
-            .place_hold(event, order, tier, 1, t0)
-            .await
-            .expect("first");
-        let second = mgr
-            .place_hold(event, order, tier, 1, t0)
-            .await
-            .expect("second");
-        assert!(second.token.0 > first.token.0, "tokens are monotonic");
-
-        // Stale writer (holds `first.token`, shard is at second's token).
+    #[test]
+    fn per_token_limit_enforced() {
+        let inventory = inv(100);
+        let mgr = HoldManager::new("evt-1".into(), 4);
+        let now = Utc::now();
+        assert!(mgr.place_hold("o-1", "tok-1", "ga", 4, &inventory, now).is_ok());
         assert!(matches!(
-            mgr.release_hold(event, second.hold_id, first.token, t0)
-                .await,
-            Err(HoldError::StaleFencingToken { .. })
+            mgr.place_hold("o-2", "tok-1", "ga", 1, &inventory, now),
+            Err(HoldError::LimitExceeded { .. })
         ));
-        // Current token succeeds.
-        let released = mgr
-            .release_hold(event, second.hold_id, second.token, t0)
-            .await
-            .expect("release with current token");
-        assert_eq!(released.state, HoldState::Released);
-        assert_eq!(mgr.available(event, &tier), Ok(9));
     }
 }

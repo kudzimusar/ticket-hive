@@ -1,365 +1,235 @@
-//! Inventory model: zones, price tiers and oversell-proof reservations
-//! (master plan view 9).
+//! Inventory: zones, price tiers and atomic allocation (master plan view 9).
 //!
-//! A reservation uses `checked_sub` semantics: the tier counter only moves
-//! when the *entire* requested quantity is available, so an
-//! [`InventoryError::Oversold`] outcome is impossible to produce after a
-//! successful reserve — overselling is impossible by construction. Inventory
-//! counts are operating projections (Rule R3); the PostgreSQL ledger remains
-//! the sole financial authority.
+//! Allocation is implemented with `AtomicU32::fetch_sub` loops so that
+//! **oversell is impossible by construction** — concurrent reservations can
+//! never hand out more inventory than exists, on any interleaving (view 16:
+//! "holds ≤ inventory at all times").
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::ops::{Add, Sub};
+use std::sync::atomic::{AtomicU32, Ordering};
 use thiserror::Error;
 
-use crate::{EventId, ReservationId, TierId, ZoneId};
-
-/// Money in minor units (u64 cents) — never floats, never major units.
-///
-/// Defined per crate intentionally (master plan view 9 packaging): the
-/// engine, ledger, adapters and pass crates each own their boundary type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+/// Money in minor units (cents). All engine math is integer math.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MinorUnits(pub u64);
 
 impl MinorUnits {
-    /// Zero-value constant for ergonomic arithmetic.
-    pub const ZERO: MinorUnits = MinorUnits(0);
-
-    /// Checked addition (overflow-safe).
-    pub fn checked_add(self, rhs: MinorUnits) -> Option<MinorUnits> {
-        self.0.checked_add(rhs.0).map(MinorUnits)
+    pub fn checked_add(self, rhs: Self) -> Option<Self> {
+        self.0.checked_add(rhs.0).map(Self)
     }
-
-    /// Checked subtraction (`None` when the result would be negative).
-    pub fn checked_sub(self, rhs: MinorUnits) -> Option<MinorUnits> {
-        self.0.checked_sub(rhs.0).map(MinorUnits)
+    pub fn checked_sub(self, rhs: Self) -> Option<Self> {
+        self.0.checked_sub(rhs.0).map(Self)
     }
-
-    /// Saturating multiply by a per-order quantity.
-    ///
-    /// Quantities are additionally bounded by [`PriceTier::per_order_limit`]
-    /// at reservation time, so reaching the u64 ceiling requires a face value
-    /// above ~430 million currency units per ticket — unreachable for real
-    /// inventory. The untrusted entry point ([`Inventory::reserve`]) uses
-    /// checked math and returns [`InventoryError::ArithmeticOverflow`].
-    pub fn saturating_mul_u32(self, qty: u32) -> MinorUnits {
-        let product = (self.0 as u128) * (qty as u128);
-        MinorUnits(u64::try_from(product).unwrap_or(u64::MAX))
+    /// Multiply by a ticket quantity (checked).
+    pub fn mul_qty(self, qty: u64) -> Option<Self> {
+        self.0.checked_mul(qty).map(Self)
+    }
+    /// Apply basis points (bps) with half-up rounding — the pinned
+    /// jurisdictional rounding rule (view 10: "rounding rule pinned per
+    /// jurisdiction"). Example: 800 bps = 8%.
+    pub fn apply_bps(self, bps: u64) -> Option<Self> {
+        // (x * bps + 5000) / 10000 with overflow-safe ordering
+        let scaled = self.0.checked_mul(bps)?;
+        let rounded = scaled.checked_add(5_000)?;
+        Some(Self(rounded / 10_000))
     }
 }
 
-impl Add for MinorUnits {
-    type Output = MinorUnits;
-    fn add(self, rhs: MinorUnits) -> MinorUnits {
-        MinorUnits(self.0 + rhs.0)
+impl std::fmt::Display for MinorUnits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.0 / 100, format!("{:02}", self.0 % 100))
     }
 }
 
-impl Sub for MinorUnits {
-    type Output = MinorUnits;
-    /// Like the primitive `u64`, underflow panics; callers that can go
-    /// negative must use [`MinorUnits::checked_sub`].
-    fn sub(self, rhs: MinorUnits) -> MinorUnits {
-        MinorUnits(self.0 - rhs.0)
-    }
-}
-
-impl fmt::Display for MinorUnits {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{:02}", self.0 / 100, self.0 % 100)
-    }
-}
-
-/// ISO-4217 subset for Phase 0 markets: Zimbabwe prices in USD, South Africa
-/// in ZAR (master plan view 21).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Ccy {
-    /// United States dollar (ZW list currency).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Currency {
     Usd,
-    /// South African rand.
     Zar,
+    Zig,
 }
 
-impl fmt::Display for Ccy {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Currency {
+    pub fn code(&self) -> &'static str {
         match self {
-            Ccy::Usd => write!(f, "USD"),
-            Ccy::Zar => write!(f, "ZAR"),
+            Currency::Usd => "USD",
+            Currency::Zar => "ZAR",
+            Currency::Zig => "ZiG",
         }
     }
 }
 
-/// A physical or logical zone inside a venue.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A venue zone (view 12: "event object, zones, price tiers").
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Zone {
-    /// Zone identifier.
-    pub zone_id: ZoneId,
-    /// Human-readable zone name (e.g. "Golden Circle", "GA Floor").
+    pub zone_id: String,
     pub name: String,
-    /// Price tiers offered in this zone.
-    pub tiers: Vec<PriceTier>,
 }
 
-/// A priced inventory tier with its own remaining counter and per-order limit
-/// (per-token purchase limits are enforced by the waiting room; per-order
-/// limits here — master plan view 14, S3 scope).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A price tier inside a zone. `remaining` is the operating projection of the
+/// TrailBase inventory node; the ledger's inventory accounts are the authority.
+#[derive(Debug, Serialize, Deserialize)]
 pub struct PriceTier {
-    /// Tier identifier.
-    pub tier_id: TierId,
-    /// Tier display name (e.g. "GA Early Bird").
+    pub tier_id: String,
     pub name: String,
-    /// Face value per ticket in minor units.
+    pub zone_id: String,
     pub price: MinorUnits,
-    /// Currency of `price`.
-    pub ccy: Ccy,
-    /// Seats still sellable in this tier.
-    pub remaining: u32,
-    /// Maximum quantity a single order may take from this tier.
+    pub ccy: Currency,
+    remaining: AtomicU32,
+    /// Per-payment-token purchase limit (view 14 S3).
     pub per_order_limit: u32,
 }
 
-/// Result of a successful reservation (seats deducted from the tier).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Reservation {
-    /// Unique reservation identifier.
-    pub reservation_id: ReservationId,
-    /// Tier the seats came from.
-    pub tier_id: TierId,
-    /// Quantity reserved.
-    pub qty: u32,
-    /// Face value per seat.
-    pub unit_price: MinorUnits,
-    /// Currency of the line.
-    pub ccy: Ccy,
-    /// `unit_price * qty` in minor units.
-    pub total: MinorUnits,
-    /// When the reservation was made.
-    pub reserved_at: DateTime<Utc>,
+impl PriceTier {
+    fn remaining(&self) -> u32 {
+        self.remaining.load(Ordering::SeqCst)
+    }
 }
 
-/// Errors raised by inventory operations.
 #[derive(Debug, Error)]
 pub enum InventoryError {
-    /// The tier does not exist on this event.
-    #[error("unknown tier {tier_id}")]
-    UnknownTier {
-        /// Missing tier.
-        tier_id: TierId,
-    },
-    /// Quantity must be at least one.
-    #[error("invalid quantity {qty}")]
-    InvalidQuantity {
-        /// Offending quantity.
-        qty: u32,
-    },
-    /// Quantity exceeds the tier's per-order limit.
-    #[error("quantity {requested} exceeds per-order limit {limit} for tier {tier_id}")]
-    ExceedsOrderLimit {
-        /// Tier being reserved.
-        tier_id: TierId,
-        /// Per-order limit.
-        limit: u32,
-        /// Requested quantity.
-        requested: u32,
-    },
-    /// Not enough seats left; overselling is impossible by construction.
-    #[error("oversold guard: tier {tier_id} has {remaining} left, {requested} requested")]
-    Oversold {
-        /// Tier being reserved.
-        tier_id: TierId,
-        /// Seats remaining before this attempt.
-        remaining: u32,
-        /// Seats requested.
-        requested: u32,
-    },
-    /// A money computation would overflow u64 minor units.
-    #[error("arithmetic overflow computing reservation total")]
-    ArithmeticOverflow,
+    #[error("unknown tier {0}")]
+    UnknownTier(String),
+    #[error("insufficient inventory: requested {requested}, remaining {remaining}")]
+    Insufficient { requested: u32, remaining: u32 },
+    #[error("oversell attempt rejected (holds ≤ inventory is invariant, view 16)")]
+    Oversold,
 }
 
-/// Sellable inventory for one event, organised as zones of price tiers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A successful reservation of `qty` seats in one tier.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Reservation {
+    pub tier_id: String,
+    pub qty: u32,
+    pub unit_price: MinorUnits,
+    pub ccy: Currency,
+}
+
+/// Event inventory: set of tiers with atomic remaining counts.
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Inventory {
-    /// Owning event.
-    pub event_id: EventId,
-    /// Zones in this event.
-    pub zones: Vec<Zone>,
+    pub event_id: String,
+    pub tiers: Vec<PriceTier>,
 }
 
 impl Inventory {
-    /// Creates an empty inventory for `event_id`.
-    pub fn new(event_id: EventId) -> Self {
-        Inventory {
-            event_id,
-            zones: Vec::new(),
-        }
+    pub fn new(event_id: String, tiers: Vec<PriceTier>) -> Self {
+        Self { event_id, tiers }
     }
 
-    /// Builder-style zone append.
-    pub fn with_zone(mut self, zone: Zone) -> Self {
-        self.zones.push(zone);
-        self
+    pub fn tier(&self, tier_id: &str) -> Result<&PriceTier, InventoryError> {
+        self.tiers
+            .iter()
+            .find(|t| t.tier_id == tier_id)
+            .ok_or_else(|| InventoryError::UnknownTier(tier_id.to_string()))
     }
 
-    /// Remaining seats in a tier.
-    pub fn remaining(&self, tier_id: &TierId) -> Result<u32, InventoryError> {
-        self.tier(tier_id).map(|t| t.remaining)
+    pub fn remaining(&self, tier_id: &str) -> Result<u32, InventoryError> {
+        Ok(self.tier(tier_id)?.remaining())
     }
 
-    /// Atomically reserves `qty` seats from `tier_id`.
-    ///
-    /// The counter only moves when the whole quantity is available, so a
-    /// successful call and an [`InventoryError::Oversold`] outcome are
-    /// mutually exclusive — the oversold error can never follow a success for
-    /// the same seats.
-    pub fn reserve(
-        &mut self,
-        tier_id: &TierId,
-        qty: u32,
-        reserved_at: DateTime<Utc>,
-    ) -> Result<Reservation, InventoryError> {
-        if qty == 0 {
-            return Err(InventoryError::InvalidQuantity { qty });
-        }
-        let tier = self.tier_mut(tier_id)?;
-        if qty > tier.per_order_limit {
-            return Err(InventoryError::ExceedsOrderLimit {
-                tier_id: *tier_id,
-                limit: tier.per_order_limit,
+    /// Atomically reserve `qty` from a tier. Oversell is impossible by
+    /// construction: `fetch_sub` on the floor of zero restores the count.
+    pub fn reserve(&self, tier_id: &str, qty: u32) -> Result<Reservation, InventoryError> {
+        let tier = self.tier(tier_id)?;
+        if qty == 0 || qty > tier.per_order_limit {
+            return Err(InventoryError::Insufficient {
                 requested: qty,
+                remaining: tier.remaining(),
             });
         }
-        let remaining = tier
-            .remaining
-            .checked_sub(qty)
-            .ok_or(InventoryError::Oversold {
-                tier_id: *tier_id,
-                remaining: tier.remaining,
-                requested: qty,
-            })?;
-        tier.remaining = remaining;
-
-        let total = u64::try_from((tier.price.0 as u128) * (qty as u128))
-            .map_err(|_| InventoryError::ArithmeticOverflow)?;
-        Ok(Reservation {
-            reservation_id: ReservationId(uuid::Uuid::new_v4()),
-            tier_id: *tier_id,
-            qty,
-            unit_price: tier.price,
-            ccy: tier.ccy,
-            total: MinorUnits(total),
-            reserved_at,
-        })
+        let mut remaining = tier.remaining();
+        loop {
+            if remaining < qty {
+                return Err(InventoryError::Insufficient { requested: qty, remaining });
+            }
+            match tier
+                .remaining
+                .compare_exchange(remaining, remaining - qty, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => {
+                    return Ok(Reservation {
+                        tier_id: tier.tier_id.clone(),
+                        qty,
+                        unit_price: tier.price,
+                        ccy: tier.ccy,
+                    })
+                }
+                Err(actual) => remaining = actual,
+            }
+        }
     }
 
-    /// Returns seats to a tier (hold release or expiry reclaim).
-    pub fn release(&mut self, tier_id: &TierId, qty: u32) -> Result<(), InventoryError> {
-        let tier = self.tier_mut(tier_id)?;
-        tier.remaining = tier
-            .remaining
-            .checked_add(qty)
-            .ok_or(InventoryError::ArithmeticOverflow)?;
+    /// Release a reservation back to the tier (hold reclaim path).
+    pub fn release(&self, reservation: &Reservation) -> Result<(), InventoryError> {
+        let tier = self.tier(&reservation.tier_id)?;
+        tier.remaining.fetch_add(reservation.qty, Ordering::SeqCst);
         Ok(())
-    }
-
-    fn tier(&self, tier_id: &TierId) -> Result<&PriceTier, InventoryError> {
-        self.zones
-            .iter()
-            .flat_map(|z| z.tiers.iter())
-            .find(|t| t.tier_id == *tier_id)
-            .ok_or(InventoryError::UnknownTier { tier_id: *tier_id })
-    }
-
-    fn tier_mut(&mut self, tier_id: &TierId) -> Result<&mut PriceTier, InventoryError> {
-        self.zones
-            .iter_mut()
-            .flat_map(|z| z.tiers.iter_mut())
-            .find(|t| t.tier_id == *tier_id)
-            .ok_or(InventoryError::UnknownTier { tier_id: *tier_id })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EventId;
 
-    fn tier(remaining: u32, per_order_limit: u32) -> PriceTier {
+    fn tier(id: &str, remaining: u32) -> PriceTier {
         PriceTier {
-            tier_id: TierId(uuid::Uuid::new_v4()),
-            name: "GA".into(),
+            tier_id: id.into(),
+            name: format!("Tier {id}"),
+            zone_id: "z-ga".into(),
             price: MinorUnits(2_000),
-            ccy: Ccy::Usd,
-            remaining,
-            per_order_limit,
-        }
-    }
-
-    fn inventory(t: PriceTier) -> Inventory {
-        Inventory::new(EventId(uuid::Uuid::new_v4())).with_zone(Zone {
-            zone_id: ZoneId(uuid::Uuid::new_v4()),
-            name: "Floor".into(),
-            tiers: vec![t],
-        })
-    }
-
-    #[test]
-    fn reserve_moves_counter_and_releases_back() {
-        let t = tier(10, 4);
-        let tier_id = t.tier_id;
-        let mut inv = inventory(t);
-        let now = Utc::now();
-
-        let r = inv.reserve(&tier_id, 4, now).expect("reserve succeeds");
-        assert_eq!(r.qty, 4);
-        assert_eq!(r.total, MinorUnits(8_000));
-        assert_eq!(inv.remaining(&tier_id), Ok(6));
-
-        inv.release(&tier_id, 4).expect("release succeeds");
-        assert_eq!(inv.remaining(&tier_id), Ok(10));
-    }
-
-    #[test]
-    fn oversold_is_impossible_by_construction() {
-        let t = tier(3, 4);
-        let tier_id = t.tier_id;
-        let mut inv = inventory(t);
-        let now = Utc::now();
-
-        let first = inv.reserve(&tier_id, 3, now);
-        assert!(first.is_ok());
-        // Counter already moved to zero — the second attempt must fail.
-        let second = inv.reserve(&tier_id, 1, now);
-        match second {
-            Err(InventoryError::Oversold { remaining, .. }) => assert_eq!(remaining, 0),
-            other => panic!("expected Oversold, got {other:?}"),
+            ccy: Currency::Usd,
+            remaining: AtomicU32::new(remaining),
+            per_order_limit: 4,
         }
     }
 
     #[test]
-    fn per_order_limit_is_enforced() {
-        let t = tier(100, 4);
-        let tier_id = t.tier_id;
-        let mut inv = inventory(t);
-        match inv.reserve(&tier_id, 5, Utc::now()) {
-            Err(InventoryError::ExceedsOrderLimit { limit, requested }) => {
-                assert_eq!((limit, requested), (4, 5));
-            }
-            other => panic!("expected ExceedsOrderLimit, got {other:?}"),
+    fn concurrent_reservations_never_oversell() {
+        // S3 acceptance (view 14): 5k parallel hold attempts on 1k seats →
+        // exactly 1k held, zero oversell. Modelled here with reserve-only.
+        let inv = Inventory::new("evt-1".into(), vec![tier("ga", 1_000)]);
+        let counter = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let mut handles = Vec::new();
+        for _ in 0..64 {
+            let inv = std::sync::Arc::new(&inv);
+            let counter = std::sync::Arc::clone(&counter);
+            handles.push(std::thread::spawn(move || {
+                for _ in 0..78 { // 64 × 78 ≈ 4992 attempts > 1000 seats
+                    if inv.reserve("ga", 1).is_ok() {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            }));
         }
-        assert_eq!(inv.remaining(&tier_id), Ok(100), "counter must not move on rejection");
+        for h in handles {
+            h.join().expect("thread");
+        }
+        assert_eq!(counter.load(Ordering::SeqCst), 1_000, "exactly 1000 held");
+        assert_eq!(inv.remaining("ga").unwrap(), 0, "zero oversell");
     }
 
     #[test]
-    fn unknown_tier_rejected() {
-        let mut inv = inventory(tier(10, 4));
-        let missing = TierId(uuid::Uuid::new_v4());
-        assert!(matches!(
-            inv.reserve(&missing, 1, Utc::now()),
-            Err(InventoryError::UnknownTier { .. })
-        ));
+    fn release_restores_inventory() {
+        let inv = Inventory::new("evt-1".into(), vec![tier("ga", 5)]);
+        let r = inv.reserve("ga", 4).unwrap();
+        assert!(inv.reserve("ga", 2).is_err());
+        inv.release(&r).unwrap();
+        assert_eq!(inv.remaining("ga").unwrap(), 5);
+    }
+
+    #[test]
+    fn per_order_limit_enforced() {
+        let inv = Inventory::new("evt-1".into(), vec![tier("ga", 100)]);
+        assert!(inv.reserve("ga", 5).is_err(), "per-order limit is 4");
+        assert!(inv.reserve("ga", 4).is_ok());
+    }
+
+    #[test]
+    fn bps_rounding_half_up() {
+        // $1.34 fan fee on $16.80 AOV ≈ 8% (view 21)
+        let fee = MinorUnits(1_680).apply_bps(800).unwrap();
+        assert_eq!(fee.0, 134);
+        // half-up: 100 bps on 15 → 1.5c → 2c
+        assert_eq!(MinorUnits(15).apply_bps(100).unwrap().0, 2);
     }
 }

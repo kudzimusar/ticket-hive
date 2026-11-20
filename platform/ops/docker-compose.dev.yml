@@ -1,0 +1,81 @@
+# Local dev stack — TicketHive platform (Rule R3 topology in miniature)
+# postgres = financial authority · redpanda = outbox relay
+# clickhouse + metabase = consented analytics · trailbase = venue projection node
+name: tickethive-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tickethive_ledger
+      POSTGRES_USER: tickethive
+      POSTGRES_PASSWORD: dev-only
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../ledger/migrate/001_ledger.sql:/docker-entrypoint-initdb.d/001_ledger.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tickethive -d tickethive_ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redpanda:
+    image: redpandadata/redpanda:latest
+    command:
+      - redpanda start
+      - --overprovisioned
+      - --smp 1
+      - --memory 512M
+      - --kafka-addr PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr PLAINTEXT://redpanda:9092
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster info"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24
+    environment:
+      CLICKHOUSE_DB: tickethive_analytics
+    ports:
+      - "8123:8123"
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  metabase:
+    image: metabase/metabase:latest
+    ports:
+      - "3001:3000"
+    environment:
+      MB_DB_TYPE: h2
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Venue TrailBase edge node — operating projection, not authority.
+  # Uncomment once the TrailBase image pin is decided (S1).
+  # trailbase:
+  #   image: trailbase/trailbase:latest
+  #   ports:
+  #     - "4000:4000"
+  #   volumes:
+  #     - ./trailbase-data:/app/data
+  #   restart: unless-stopped
+
+volumes:
+  pgdata:
+  chdata:

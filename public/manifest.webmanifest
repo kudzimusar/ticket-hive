@@ -1,0 +1,25 @@
+{
+  "name": "TicketHive — Where Africa Gathers",
+  "short_name": "TicketHive",
+  "description": "Africa's live-events operating system: discovery, all-in pricing, holds, payments and rotating passes for Zimbabwe + South Africa.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#221A12",
+  "theme_color": "#221A12",
+  "orientation": "portrait-primary",
+  "categories": ["events", "entertainment", "shopping"],
+  "icons": [
+    {
+      "src": "/brand/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/logo-mark-gold.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

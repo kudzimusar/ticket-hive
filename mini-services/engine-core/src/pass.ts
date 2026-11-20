@@ -1,0 +1,184 @@
+/**
+ * TicketHive Pass — mirrors platform/pass crate (master plan view 13).
+ * Rotating display codes from a per-holder seed; offline validity window;
+ * revocation; gate scans with duplicate classification.
+ */
+import { createHmac, randomBytes } from "node:crypto";
+import { db, now } from "./db";
+
+export const ROTATION_WINDOW_SECS = 30;
+export const OFFLINE_VALIDITY_SECS = 600;
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+const ISSUER_KEY = randomBytes(32); // KMS/HSM in production (view 13)
+
+export function windowIndex(at: Date = new Date()): number {
+  return Math.floor(at.getTime() / 1000 / ROTATION_WINDOW_SECS);
+}
+
+export function displayCode(seedHex: string, at: Date = new Date()): string {
+  const mac = createHmac("sha256", Buffer.from(seedHex, "hex"))
+    .update(Buffer.from(Int32Array.from([windowIndex(at)]).buffer))
+    .digest();
+  let code = "";
+  let acc = 0n;
+  let bits = 0;
+  for (const byte of mac.subarray(0, 8)) {
+    acc = (acc << 8n) | BigInt(byte);
+    bits += 8;
+    while (bits >= 5 && code.length < 10) {
+      bits -= 5;
+      code += CROCKFORD[Number((acc >> BigInt(bits)) & 0x1fn)];
+    }
+  }
+  return code;
+}
+
+export function verifyCode(seedHex: string, code: string, at: Date = new Date(), toleranceWindows = 1): boolean {
+  const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  for (let delta = -toleranceWindows; delta <= toleranceWindows; delta++) {
+    const shifted = new Date(at.getTime() + delta * ROTATION_WINDOW_SECS * 1000);
+    if (displayCode(seedHex, shifted) === normalized) return true;
+  }
+  return false;
+}
+
+export function offlineExpiresAt(lastRefresh: Date = new Date()): string {
+  return new Date(lastRefresh.getTime() + OFFLINE_VALIDITY_SECS * 1000).toISOString();
+}
+
+export function nextRotationIn(at: Date = new Date()): number {
+  return ROTATION_WINDOW_SECS - (Math.floor(at.getTime() / 1000) % ROTATION_WINDOW_SECS);
+}
+
+/** Issue one admission right per ticket at PAID/ISSUED (view 13). */
+export function issueRights(orderId: string, eventId: string, tierId: string, qty: number, holderLabel: string): string[] {
+  const rights: string[] = [];
+  for (let i = 0; i < qty; i++) {
+    const id = `aright_${randomBytes(9).toString("hex")}`;
+    db.run(
+      "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      [id, orderId, eventId, tierId, randomBytes(32).toString("hex"), "ACTIVE", holderLabel, 0, now()],
+    );
+    rights.push(id);
+  }
+  return rights;
+}
+
+export interface DisplayPass {
+  right_id: string;
+  event_id: string;
+  tier_id: string;
+  holder_label: string;
+  code: string;
+  window_remaining: number;
+  offline_expires_at: string;
+  status: string;
+  chain_count: number;
+}
+
+export function displayFor(rightId: string): DisplayPass | null {
+  const right = db
+    .query("SELECT * FROM admission_rights WHERE id = ?")
+    .get(rightId) as { id: string; event_id: string; tier_id: string; holder_seed: string; status: string; holder_label: string; chain_count: number } | undefined;
+  if (!right) return null;
+  return {
+    right_id: right.id,
+    event_id: right.event_id,
+    tier_id: right.tier_id,
+    holder_label: right.holder_label,
+    code: displayCode(right.holder_seed),
+    window_remaining: nextRotationIn(),
+    offline_expires_at: offlineExpiresAt(),
+    status: right.status,
+    chain_count: right.chain_count,
+  };
+}
+
+export function revokeRight(rightId: string, reason: string): boolean {
+  const right = db.query("SELECT id, status FROM admission_rights WHERE id = ?").get(rightId) as { id: string; status: string } | undefined;
+  if (!right || right.status !== "ACTIVE") return false;
+  db.run("UPDATE admission_rights SET status = 'REVOKED' WHERE id = ?", [rightId]);
+  db.run("INSERT OR REPLACE INTO revocations (right_id, reason, revoked_at) VALUES (?,?,?)", [rightId, reason, now()]);
+  return true;
+}
+
+export interface RevocationSnapshot {
+  entries: { right_id: string; reason: string; revoked_at: string }[];
+  valid_until: string;
+  snapshot_hash: string;
+}
+
+/** Signed, time-bounded revocation snapshot for hardened scanners. */
+export function revocationSnapshot(): RevocationSnapshot {
+  const entries = db
+    .query("SELECT right_id, reason, revoked_at FROM revocations ORDER BY right_id")
+    .all() as { right_id: string; reason: string; revoked_at: string }[];
+  const canonical = entries.map((e) => `${e.right_id}:${e.revoked_at}`).join("|");
+  const snapshotHash = createHmac("sha256", ISSUER_KEY).update(canonical).digest("hex");
+  return {
+    entries,
+    valid_until: new Date(Date.now() + 5 * 60_000).toISOString(),
+    snapshot_hash: snapshotHash,
+  };
+}
+
+export type ScanResult =
+  | "ADMITTED"
+  | "DUPLICATE_SAME_LANE"
+  | "DUPLICATE_OTHER_LANE"
+  | "REJECTED_EXPIRED_WINDOW"
+  | "REJECTED_REVOKED"
+  | "REJECTED_UNKNOWN_CODE"
+  | "REJECTED_NOT_ACTIVE";
+
+export interface ScanOutcome {
+  result: ScanResult;
+  right_id?: string;
+  classification: "first_scan" | "duplicate" | "conflict" | "rejected";
+  lane: string;
+  steward_id: string;
+  offline_verified: true;
+  scanned_at: string;
+}
+
+/** Offline-style gate scan: verify the rotating code against cached seeds,
+ * apply revocation + first-admission rules, classify duplicates (view 13:
+ * partitioned-zone duplicate adjudication). */
+export function gateScan(code: string, lane: string, stewardId: string): ScanOutcome {
+  const active = db
+    .query("SELECT id, holder_seed, status FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED')")
+    .all() as { id: string; holder_seed: string; status: string }[];
+  let matched: { id: string; holder_seed: string } | undefined;
+  for (const right of active) {
+    if (verifyCode(right.holder_seed, code)) {
+      matched = right;
+      break;
+    }
+  }
+  const base = { lane, steward_id: stewardId, offline_verified: true as const, scanned_at: now() };
+  if (!matched) {
+    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
+      ["", lane, stewardId, "REJECTED_UNKNOWN_CODE", "rejected", now()]);
+    return { result: "REJECTED_UNKNOWN_CODE", classification: "rejected", ...base };
+  }
+  const status = db.query("SELECT status FROM admission_rights WHERE id = ?").get(matched.id) as { status: string };
+  if (status.status === "CONSUMED") {
+    const key = db.query("SELECT first_lane FROM scan_keys WHERE right_id = ?").get(matched.id) as { first_lane: string } | undefined;
+    const result: ScanResult = key && key.first_lane === lane ? "DUPLICATE_SAME_LANE" : "DUPLICATE_OTHER_LANE";
+    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
+      [matched.id, lane, stewardId, result, "duplicate", now()]);
+    return { result, right_id: matched.id, classification: result === "DUPLICATE_OTHER_LANE" ? "conflict" : "duplicate", ...base };
+  }
+  if (status.status !== "ACTIVE") {
+    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
+      [matched.id, lane, stewardId, "REJECTED_REVOKED", "rejected", now()]);
+    return { result: "REJECTED_REVOKED", right_id: matched.id, classification: "rejected", ...base };
+  }
+  // first admission — consume the right and record the dedup key
+  db.run("UPDATE admission_rights SET status = 'CONSUMED' WHERE id = ?", [matched.id]);
+  db.run("INSERT INTO scan_keys (right_id, first_lane, first_scanned_at) VALUES (?,?,?)", [matched.id, lane, now()]);
+  db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
+    [matched.id, lane, stewardId, "ADMITTED", "first_scan", now()]);
+  return { result: "ADMITTED", right_id: matched.id, classification: "first_scan", ...base };
+}

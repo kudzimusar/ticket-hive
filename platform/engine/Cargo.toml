@@ -3,14 +3,11 @@ name = "tickethive-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "TicketHive on-sale engine: atomic holds, waiting-room admission, all-in pricing (master plan view 9)"
 
 [dependencies]
+tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
-
-[dev-dependencies]
-tokio = { workspace = true }

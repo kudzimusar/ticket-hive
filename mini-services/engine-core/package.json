@@ -1,0 +1,9 @@
+{
+  "name": "tickethive-engine-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TicketHive Phase 0 Track A reference service — executable implementation of the Rust domain rules (order state machine, atomic holds, all-in pricing, 4 payment rails with signed webhooks, REA ledger, TicketHive Pass, gate ops, RBAC matrix).",
+  "scripts": {
+    "dev": "bun --hot src/index.ts"
+  }
+}

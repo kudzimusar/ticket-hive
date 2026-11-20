@@ -1,0 +1,161 @@
+/**
+ * Engine-core API client — all requests ride the gateway with
+ * XTransformPort=3021 (relative paths only). Demo RBAC tokens mirror the
+ * seeded users (master plan view 14 S1: fan / promoter / staff / admin).
+ */
+
+export const ENGINE_PORT = 3021;
+
+export type Role = "fan" | "promoter" | "staff" | "admin";
+
+export const ROLE_TOKENS: Record<Role, string> = {
+  fan: "demo-fan",
+  promoter: "demo-promoter",
+  staff: "demo-staff",
+  admin: "demo-admin",
+};
+
+export class EngineError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export async function engineFetch<T = any>(
+  path: string,
+  options: { method?: string; body?: unknown; role?: Role } = {}
+): Promise<T> {
+  const role = options.role ?? "fan";
+  const url = new URL(path, window.location.origin);
+  url.searchParams.set("XTransformPort", String(ENGINE_PORT));
+  const res = await fetch(url.toString(), {
+    method: options.method ?? "GET",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${ROLE_TOKENS[role]}`,
+    },
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
+  if (!res.ok) {
+    throw new EngineError(data?.error ?? "UNKNOWN", data?.message ?? `HTTP ${res.status}`, res.status);
+  }
+  return data as T;
+}
+
+/* ---------------- types (mirrors engine-core responses) ---------------- */
+
+export interface Tier {
+  id: string;
+  name: string;
+  zone_id: string;
+  price_minor: number;
+  remaining: number;
+  per_order_limit: number;
+}
+
+export interface EventSummary {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  city: string;
+  country: "ZW" | "ZA";
+  market: "ZW" | "ZA";
+  venue: string;
+  starts_at: string;
+  organizer: string;
+  cover: string;
+  description: string;
+  currency: string;
+  transfer_enabled: boolean;
+  status: string;
+  tiers: Tier[];
+  from_price: { total_minor: number; rail: string; ccy: string } | null;
+}
+
+export interface EventDetail extends EventSummary {
+  zones: { id: string; name: string }[];
+  rails: { id: string; label: string; method: string; capture: string }[];
+}
+
+export interface QuoteLine {
+  label: string;
+  amount: number;
+}
+
+export interface PriceQuote {
+  market: string;
+  ccy: string;
+  qty: number;
+  lines: QuoteLine[];
+  total: number;
+  face: number;
+  fan_fee: number;
+  payment_line: number;
+  vat: number;
+}
+
+export interface OrderView {
+  order_id: string;
+  correlation_id: string;
+  state: "NEW" | "HELD" | "PAYMENT_PENDING" | "PAID_ISSUED" | "EXPIRED" | "REVERSED";
+  qty: number;
+  total_minor: number | null;
+  quote: PriceQuote | null;
+  hold: { id: string; expires_at: string; state: string } | null;
+  intent: { id: string; rail: string; provider_txn_id: string; state: string; amount_minor: number; ccy: string } | null;
+  payment_expires_at: string | null;
+  passes: { right_id: string; status: string; holder_label: string }[];
+  event: { slug: string; title: string; market: string; currency: string; venue: string; city: string; starts_at: string; cover: string };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DisplayPass {
+  right_id: string;
+  event_id: string;
+  tier_id: string;
+  holder_label: string;
+  code: string;
+  window_remaining: number;
+  offline_expires_at: string;
+  status: string;
+  chain_count: number;
+}
+
+export function fmtMinor(minor: number | null | undefined, ccy?: string): string {
+  if (minor === null || minor === undefined) return "—";
+  const currency = ccy ?? "USD";
+  const symbol = currency === "ZAR" ? "R" : "$";
+  return `${symbol}${(minor / 100).toFixed(2)}`;
+}
+
+export function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function fmtTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+export const LINE_LABELS: Record<string, string> = {
+  face: "Ticket price",
+  fan_fee: "Service fee (8% cap)",
+  payment_line: "Payment cost (rail + margin)",
+  vat: "VAT on fee (15%)",
+};

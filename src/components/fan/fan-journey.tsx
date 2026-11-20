@@ -1,0 +1,792 @@
+"use client";
+
+/**
+ * TicketHive fan journey — web/PWA first (Rule R4, master plan view 12):
+ * Discover → Event → All-in price → Hold → Pay → Confirmation, driven by the
+ * server-authoritative order state machine (one machine, every channel).
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { motion } from "framer-motion";
+import {
+  ArrowLeft, ArrowRight, Banknote, CalendarDays, CheckCircle2, ChevronLeft, Clock,
+  Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
+  Timer, User, Wallet, XCircle, Zap,
+} from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import {
+  EngineError, engineFetch, fmtDate, fmtMinor, fmtTime, LINE_LABELS,
+  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type Tier,
+} from "@/lib/engine";
+
+const CITIES = ["All", "Harare", "Bulawayo", "Johannesburg", "Cape Town"];
+const CATEGORIES = [
+  { id: "All", label: "All" },
+  { id: "music", label: "Music" },
+  { id: "gospel", label: "Gospel" },
+  { id: "comedy", label: "Comedy" },
+  { id: "festival", label: "Festival" },
+];
+
+/** Low-data preference — external store (localStorage), read via
+ * useSyncExternalStore so no mount-time effect setState is needed. */
+let lowDataListeners: (() => void)[] = [];
+function subscribeLowData(cb: () => void) {
+  lowDataListeners.push(cb);
+  return () => {
+    lowDataListeners = lowDataListeners.filter((l) => l !== cb);
+  };
+}
+function useLowData(): [boolean, () => void] {
+  const lowData = useSyncExternalStore(
+    subscribeLowData,
+    () => typeof window !== "undefined" && localStorage.getItem("th_low_data") === "1",
+    () => false
+  );
+  const toggle = useCallback(() => {
+    const next = !(localStorage.getItem("th_low_data") === "1");
+    localStorage.setItem("th_low_data", next ? "1" : "0");
+    lowDataListeners.forEach((l) => l());
+  }, []);
+  return [lowData, toggle];
+}
+
+function deviceToken(): string {
+  if (typeof window === "undefined") return "anon";
+  let token = localStorage.getItem("th_device_token");
+  if (!token) {
+    token = `dev_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    localStorage.setItem("th_device_token", token);
+  }
+  return token;
+}
+
+/* ================= Discover ================= */
+
+function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void }) {
+  return (
+    <motion.button
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      onClick={onOpen}
+      className="group text-left rounded-2xl overflow-hidden border border-[#3A2E1E] bg-[#2A2117] hover:border-[#F6C453]/60 transition-colors focus-visible:ring-2 focus-visible:ring-[#F6C453] focus-visible:outline-none"
+    >
+      <div className="relative aspect-[16/9] overflow-hidden bg-[#1A140D]">
+        <img
+          src={event.cover}
+          alt={`${event.title} — ${event.category} event in ${event.city}`}
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+        <div className="absolute top-3 left-3 flex gap-2">
+          <Badge className="bg-[#221A12]/85 text-[#F6C453] border-[#F6C453]/40 hover:bg-[#221A12]/85 capitalize">
+            {event.category}
+          </Badge>
+          <Badge className="bg-[#221A12]/85 text-[#FAF5EC] border-[#FAF5EC]/25 hover:bg-[#221A12]/85">
+            {event.country}
+          </Badge>
+        </div>
+      </div>
+      <div className="p-4">
+        <p className="text-[11px] tracking-wider uppercase text-[#C9A96A] font-mono">
+          {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}
+        </p>
+        <h3 className="mt-1 font-outfit text-lg font-semibold text-[#FAF5EC] leading-snug">{event.title}</h3>
+        <p className="mt-1 text-sm text-[#A89878] flex items-center gap-1">
+          <MapPin className="h-3.5 w-3.5" aria-hidden /> {event.venue}, {event.city}
+        </p>
+        <div className="mt-3 flex items-end justify-between">
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">All-in from</p>
+            <p className="font-outfit text-xl font-bold text-[#F6C453]">
+              {fmtMinor(event.from_price?.total_minor ?? null, event.currency)}
+            </p>
+          </div>
+          <span className="text-xs text-[#A89878]">{event.tiers.length} price tier{event.tiers.length > 1 ? "s" : ""}</span>
+        </div>
+      </div>
+    </motion.button>
+  );
+}
+
+export function Discover({ onOpenEvent }: { onOpenEvent: (slug: string) => void }) {
+  const [events, setEvents] = useState<EventSummary[] | null>(null);
+  const [city, setCity] = useState("All");
+  const [category, setCategory] = useState("All");
+  const [error, setError] = useState<string | null>(null);
+  const [lowData, toggleLowData] = useLowData();
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (city !== "All") params.set("city", city);
+      if (category !== "All") params.set("category", category);
+      const data = await engineFetch<{ events: EventSummary[] }>(`/api/events?${params}`);
+      setEvents(data.events);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load events");
+      setEvents([]);
+    }
+  }, [city, category]);
+
+  useEffect(() => {
+    // fetch-on-mount of server state; setState lands in the promise callback
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  return (
+    <div>
+      {/* filters */}
+      <div className="flex flex-wrap items-center gap-2 mb-5">
+        {CITIES.map((c) => (
+          <button
+            key={c}
+            onClick={() => setCity(c)}
+            aria-pressed={city === c}
+            className={`rounded-full px-3.5 py-1.5 text-sm border transition-colors ${
+              city === c
+                ? "bg-[#F6C453] text-[#221A12] border-[#F6C453] font-semibold"
+                : "border-[#3A2E1E] text-[#C9B896] hover:border-[#F6C453]/50"
+            }`}
+          >
+            {c}
+          </button>
+        ))}
+        <span className="mx-1 h-5 w-px bg-[#3A2E1E]" aria-hidden />
+        {CATEGORIES.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setCategory(c.id)}
+            aria-pressed={category === c.id}
+            className={`rounded-full px-3.5 py-1.5 text-sm border transition-colors ${
+              category === c.id
+                ? "bg-[#E8821E] text-[#221A12] border-[#E8821E] font-semibold"
+                : "border-[#3A2E1E] text-[#C9B896] hover:border-[#E8821E]/50"
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      {events === null && (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="rounded-2xl overflow-hidden border border-[#3A2E1E] bg-[#2A2117] animate-pulse">
+              <div className="aspect-[16/9] bg-[#241B12]" />
+              <div className="p-4 space-y-2">
+                <div className="h-3 w-1/3 rounded bg-[#241B12]" />
+                <div className="h-5 w-3/4 rounded bg-[#241B12]" />
+                <div className="h-3 w-1/2 rounded bg-[#241B12]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <Card className="border-[#E8505A]/40 bg-[#2A2117]">
+          <CardContent className="p-4 text-sm text-[#F0A8AC]">
+            {error} — <button className="underline" onClick={() => void load()}>retry</button>
+          </CardContent>
+        </Card>
+      )}
+
+      {events !== null && !error && (
+        <>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm text-[#8A7A5C]">
+              {events.length} live event{events.length === 1 ? "" : "s"} on sale · Zimbabwe + South Africa
+            </p>
+            <button
+              onClick={toggleLowData}
+              className={`text-xs rounded-full border px-3 py-1 transition-colors ${
+                lowData ? "border-[#2E9C83] text-[#2E9C83]" : "border-[#3A2E1E] text-[#8A7A5C]"
+              }`}
+              title="Low-data mode: strip imagery on first load (view 12)"
+            >
+              Low-data mode {lowData ? "on" : "off"}
+            </button>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {events.map((e) => (
+              <EventCard
+                key={e.id}
+                event={e}
+                onOpen={() => onOpenEvent(e.slug)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ================= Event detail ================= */
+
+export function EventScreen({
+  slug,
+  onBack,
+  onStartCheckout,
+}: {
+  slug: string;
+  onBack: () => void;
+  onStartCheckout: (event: EventDetail, tier: Tier, qty: number) => void;
+}) {
+  const [event, setEvent] = useState<EventDetail | null>(null);
+  const [tierId, setTierId] = useState<string | null>(null);
+  const [qty, setQty] = useState(2);
+  const [preview, setPreview] = useState<PriceQuote | null>(null);
+  const [railId, setRailId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await engineFetch<EventDetail>(`/api/events/${slug}`);
+        if (cancelled) return;
+        setEvent(data);
+        setTierId(data.tiers[0]?.id ?? null);
+        setRailId(data.rails[0]?.id ?? null);
+      } catch {
+        if (!cancelled) setEvent(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [slug]);
+
+  useEffect(() => {
+    if (!event || !tierId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await engineFetch<{ quote: PriceQuote }>("/api/pricing/preview", {
+          method: "POST",
+          body: { slug: event.slug, tier_id: tierId, qty, rail: railId },
+        });
+        if (!cancelled) setPreview(data.quote);
+      } catch {
+        if (!cancelled) setPreview(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [event, tierId, qty, railId]);
+
+  if (!event) {
+    return (
+      <div className="rounded-2xl border border-[#3A2E1E] bg-[#2A2117] p-10 flex items-center justify-center text-[#8A7A5C]">
+        <Loader2 className="h-5 w-5 animate-spin mr-2" aria-hidden /> Loading event…
+      </div>
+    );
+  }
+
+  const tier = event.tiers.find((t) => t.id === tierId) ?? event.tiers[0];
+  const soldOut = tier.remaining <= 0;
+
+  return (
+    <div>
+      <button
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-sm text-[#C9B896] hover:text-[#F6C453] mb-4"
+      >
+        <ChevronLeft className="h-4 w-4" aria-hidden /> All events
+      </button>
+
+      <div className="rounded-2xl overflow-hidden border border-[#3A2E1E]">
+        <div className="relative aspect-[21/9] max-h-72 bg-[#1A140D]">
+            <img src={event.cover} alt={`${event.title} cover art`} className="h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#221A12] via-transparent to-transparent" />
+          <div className="absolute bottom-4 left-5 right-5">
+            <div className="flex flex-wrap gap-2 mb-2">
+              <Badge className="bg-[#F6C453] text-[#221A12] border-0 hover:bg-[#F6C453] capitalize">{event.category}</Badge>
+              <Badge variant="outline" className="border-[#FAF5EC]/30 text-[#FAF5EC] bg-[#221A12]/60">{event.market === "ZW" ? "Zimbabwe" : "South Africa"}</Badge>
+              <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] bg-[#221A12]/60">ON SALE</Badge>
+            </div>
+            <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-[#FAF5EC]">{event.title}</h1>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_380px]">
+        <div>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#C9B896] mb-4">
+            <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-[#F6C453]" aria-hidden /> {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}</span>
+            <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4 text-[#F6C453]" aria-hidden /> {event.venue}, {event.city}</span>
+            <span className="inline-flex items-center gap-1.5"><User className="h-4 w-4 text-[#F6C453]" aria-hidden /> {event.organizer}</span>
+          </div>
+          <p className="text-[#A89878] leading-relaxed max-w-2xl">{event.description}</p>
+
+          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-[#FAF5EC]">Price tiers</h2>
+          <div className="space-y-2.5">
+            {event.tiers.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTierId(t.id)}
+                aria-pressed={tierId === t.id}
+                disabled={t.remaining <= 0}
+                className={`w-full text-left rounded-xl border p-4 transition-colors disabled:opacity-40 ${
+                  tierId === t.id
+                    ? "border-[#F6C453] bg-[#F6C453]/10"
+                    : "border-[#3A2E1E] bg-[#2A2117] hover:border-[#F6C453]/50"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-medium text-[#FAF5EC]">{t.name}</p>
+                    <p className="text-xs text-[#8A7A5C] mt-0.5">
+                      {t.remaining > 0 ? `${t.remaining} available · max ${t.per_order_limit} per order` : "Sold out"}
+                    </p>
+                  </div>
+                  <p className="font-outfit text-lg font-bold text-[#F6C453]">{fmtMinor(t.price_minor, event.currency)}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* sticky purchase panel */}
+        <div className="lg:sticky lg:top-24 h-fit">
+          <Card className="border-[#3A2E1E] bg-[#2A2117]">
+            <CardContent className="p-5">
+              <h3 className="font-outfit text-base font-semibold text-[#FAF5EC] mb-3">All-in price preview</h3>
+              <p className="text-[11px] text-[#8A7A5C] mb-3">
+                Itemized before checkout — drip pricing is rejected (view 12). Payment cost varies by rail:
+              </p>
+              <div className="flex flex-wrap gap-1.5 mb-4">
+                {event.rails.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => setRailId(r.id)}
+                    aria-pressed={railId === r.id}
+                    className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                      railId === r.id ? "border-[#F6C453] text-[#F6C453] bg-[#F6C453]/10" : "border-[#3A2E1E] text-[#8A7A5C]"
+                    }`}
+                  >
+                    {r.id}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-sm text-[#C9B896]">Tickets</span>
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="outline" size="icon" className="h-8 w-8 border-[#3A2E1E] text-[#FAF5EC] hover:bg-[#F6C453]/10"
+                    onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity"
+                  >–</Button>
+                  <span className="font-outfit text-lg font-bold w-6 text-center text-[#FAF5EC]">{qty}</span>
+                  <Button
+                    variant="outline" size="icon" className="h-8 w-8 border-[#3A2E1E] text-[#FAF5EC] hover:bg-[#F6C453]/10"
+                    onClick={() => setQty(Math.min(tier?.per_order_limit ?? 4, qty + 1))} aria-label="Increase quantity"
+                  >+</Button>
+                </div>
+              </div>
+
+              {preview && (
+                <div className="rounded-xl bg-[#221A12] border border-[#3A2E1E] p-4 space-y-1.5">
+                  {preview.lines.map((l) => (
+                    <div key={l.label} className="flex justify-between text-sm">
+                      <span className="text-[#A89878]">{LINE_LABELS[l.label] ?? l.label}{l.label === "face" ? ` × ${preview.qty}` : ""}</span>
+                      <span className="text-[#FAF5EC] font-mono">{fmtMinor(l.amount, preview.ccy)}</span>
+                    </div>
+                  ))}
+                  <Separator className="bg-[#3A2E1E] my-2" />
+                  <div className="flex justify-between items-baseline">
+                    <span className="text-sm font-semibold text-[#FAF5EC]">Total, all-in</span>
+                    <span className="font-outfit text-2xl font-bold text-[#F6C453]">{fmtMinor(preview.total, preview.ccy)}</span>
+                  </div>
+                </div>
+              )}
+
+              <Button
+                className="w-full mt-4 bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11"
+                disabled={soldOut || !tier}
+                onClick={() => event && tier && onStartCheckout(event, tier, qty)}
+              >
+                {soldOut ? "Sold out" : <><Ticket className="h-4 w-4 mr-2" aria-hidden /> Hold {qty} ticket{qty > 1 ? "s" : ""} — 8 min</>}
+              </Button>
+              <p className="mt-3 text-[11px] leading-relaxed text-[#8A7A5C] flex items-start gap-1.5">
+                <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />
+                Server-authoritative hold with a captcha gate and a live 8-minute countdown. Nothing is reserved until the server confirms.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================= Checkout (hold → pay → confirm) ================= */
+
+function useCountdown(target: string | null | undefined): number {
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!target) return;
+    const tick = () => setRemaining(Math.max(0, Math.floor((new Date(target).getTime() - Date.now()) / 1000)));
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [target]);
+  return remaining;
+}
+
+export function Checkout({
+  event,
+  tier,
+  initialQty,
+  onDone,
+  onCancel,
+  onOrderUpdated,
+}: {
+  event: EventDetail;
+  tier: Tier;
+  initialQty: number;
+  onDone: (order: OrderView) => void;
+  onCancel: () => void;
+  onOrderUpdated?: (order: OrderView) => void;
+}) {
+  const [order, setOrder] = useState<OrderView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const [captcha, setCaptcha] = useState<{ captcha_id: string; question: string } | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [rail, setRail] = useState<string>(event.rails[0]?.id ?? "paynow");
+  const [sandboxMsg, setSandboxMsg] = useState<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const startOrder = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await engineFetch<{ queued: boolean; order?: OrderView }>("/api/orders", {
+        method: "POST",
+        body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken() },
+      });
+      if (data.queued) {
+        setError({ code: "QUEUED", message: "High demand — you are in the virtual waiting room (bounded admission, view 14 S3). Position saved; try again shortly." });
+      } else if (data.order) {
+        setOrder(data.order);
+        const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
+        setCaptcha(cap);
+      }
+    } catch (e) {
+      if (e instanceof EngineError) setError({ code: e.code, message: e.message });
+    } finally {
+      setBusy(false);
+    }
+  }, [event.slug, tier.id, initialQty]);
+
+  useEffect(() => {
+    if (!order) void startOrder();
+  }, [order, startOrder]);
+
+  const refreshOrder = useCallback(async (orderId: string) => {
+    const data = await engineFetch<{ order: OrderView }>(`/api/orders/${orderId}`);
+    setOrder(data.order);
+    onOrderUpdated?.(data.order);
+    return data.order;
+  }, [onOrderUpdated]);
+
+  // poll while PAYMENT_PENDING (delayed mobile-money confirmation lands async)
+  useEffect(() => {
+    if (order?.state === "PAYMENT_PENDING") {
+      pollRef.current = setInterval(() => {
+        void refreshOrder(order.order_id).then(
+          (o) => {
+            if (o.state !== "PAYMENT_PENDING" && pollRef.current) {
+              clearInterval(pollRef.current);
+              pollRef.current = null;
+            }
+          },
+          () => {
+            // order vanished (e.g. ops reseed) — stop polling, surface retry
+            if (pollRef.current) {
+              clearInterval(pollRef.current);
+              pollRef.current = null;
+            }
+            setError({ code: "ORDER_GONE", message: "Order no longer exists on the server — it may have been reset. Start a new order." });
+          }
+        );
+      }, 2000);
+    }
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [order?.state, order?.order_id, refreshOrder]);
+
+  const holdRemaining = useCountdown(order?.hold?.state === "ACTIVE" ? order.hold.expires_at : null);
+
+  const placeHold = async () => {
+    if (!order || !captcha) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await engineFetch<{ order: OrderView }>("/api/holds", {
+        method: "POST",
+        body: { order_id: order.order_id, captcha_id: captcha.captcha_id, captcha_answer: answer },
+      });
+      setOrder(data.order);
+      onOrderUpdated?.(data.order);
+    } catch (e) {
+      if (e instanceof EngineError) {
+        setError({ code: e.code, message: e.message });
+        if (e.code === "CAPTCHA_FAILED") {
+          const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
+          setCaptcha(cap);
+          setAnswer("");
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createIntent = async () => {
+    if (!order) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await engineFetch<{ order: OrderView }>("/api/payments/intents", {
+        method: "POST",
+        body: { order_id: order.order_id, rail },
+      });
+      setOrder(data.order);
+      onOrderUpdated?.(data.order);
+    } catch (e) {
+      if (e instanceof EngineError) setError({ code: e.code, message: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sandboxPay = async (outcome: "approve" | "decline" | "delayed" | "duplicate") => {
+    if (!order?.intent) return;
+    setBusy(true);
+    setSandboxMsg(null);
+    try {
+      const data = await engineFetch<{ message: string; order: OrderView }>("/api/sandbox/pay", {
+        method: "POST",
+        body: { intent_id: order.intent.id, outcome },
+      });
+      setSandboxMsg(data.message);
+      await refreshOrder(order.order_id);
+    } catch (e) {
+      if (e instanceof EngineError) setError({ code: e.code, message: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!order) {
+    return (
+      <div className="max-w-lg mx-auto rounded-2xl border border-[#3A2E1E] bg-[#2A2117] p-10 text-center text-[#8A7A5C]">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" aria-hidden /> Creating order intent…
+        {error && <p className="mt-3 text-sm text-[#F0A8AC]">{error.message}</p>}
+      </div>
+    );
+  }
+
+  const quote = order.quote;
+
+  return (
+    <div className="max-w-xl mx-auto">
+      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-[#C9B896] hover:text-[#F6C453] mb-4">
+        <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
+      </button>
+
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardContent className="p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3 mb-1">
+            <div>
+              <h2 className="font-outfit text-xl font-bold text-[#FAF5EC]">{event.title}</h2>
+              <p className="text-sm text-[#8A7A5C]">{tier.name} × {order.qty} · {event.city}</p>
+            </div>
+            <Badge variant="outline" className="border-[#F6C453]/50 text-[#F6C453] font-mono">
+              {order.state}
+            </Badge>
+          </div>
+          <p className="text-[11px] font-mono text-[#6E6148] mb-4">corr: {order.correlation_id}</p>
+
+          {error && (
+            <div className={`rounded-lg border p-3 mb-4 text-sm ${
+              error.code === "QUEUED"
+                ? "border-[#E8821E]/50 bg-[#E8821E]/10 text-[#F2C48D]"
+                : "border-[#E8505A]/50 bg-[#E8505A]/10 text-[#F0A8AC]"
+            }`} role="alert">
+              {error.message}
+            </div>
+          )}
+
+          {order.state === "NEW" && captcha && (
+            <div>
+              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 mb-4">
+                <p className="text-sm text-[#C9B896] mb-3 flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-[#2E9C83]" aria-hidden /> Captcha gate — prove you are human
+                </p>
+                <div className="flex gap-2">
+                  <span className="font-mono text-lg text-[#FAF5EC] bg-[#2A2117] border border-[#3A2E1E] rounded-lg px-4 py-2">{captcha.question}</span>
+                  <Input
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    placeholder="Answer"
+                    className="bg-[#2A2117] border-[#3A2E1E] text-[#FAF5EC] w-28 font-mono"
+                    aria-label="Captcha answer"
+                    inputMode="numeric"
+                  />
+                </div>
+              </div>
+              <Button className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Timer className="h-4 w-4 mr-2" aria-hidden />}
+                Place server-authoritative hold
+              </Button>
+            </div>
+          )}
+
+          {order.state === "HELD" && (
+            <div>
+              <div className="rounded-xl border border-[#E8821E]/40 bg-[#E8821E]/10 p-4 mb-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-semibold text-[#F2C48D] flex items-center gap-2">
+                    <Clock className="h-4 w-4" aria-hidden /> Seats held — complete payment in
+                  </span>
+                  <span className={`font-mono text-2xl font-bold ${holdRemaining < 60 ? "text-[#E8505A]" : "text-[#F6C453]"}`}>
+                    {Math.floor(holdRemaining / 60)}:{String(holdRemaining % 60).padStart(2, "0")}
+                  </span>
+                </div>
+                <Progress value={(holdRemaining / 480) * 100} className="h-1.5 bg-[#221A12]" />
+                <p className="text-[11px] text-[#C9A96A] mt-2">TTL expiry reclaims inventory automatically — zero oversell (view 12).</p>
+              </div>
+
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[#8A7A5C] mb-2">Payment rails for {event.market === "ZW" ? "Zimbabwe (USD)" : "South Africa (ZAR)"} — Rule R2</p>
+                <div className="space-y-2 mb-4">
+                  {event.rails.map((r) => (
+                    <button
+                      key={r.id}
+                      onClick={() => setRail(r.id)}
+                      aria-pressed={rail === r.id}
+                      className={`w-full text-left rounded-xl border p-3 transition-colors ${
+                        rail === r.id ? "border-[#F6C453] bg-[#F6C453]/10" : "border-[#3A2E1E] hover:border-[#F6C453]/50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium text-[#FAF5EC] flex items-center gap-2">
+                          <Banknote className="h-4 w-4 text-[#F6C453]" aria-hidden /> {r.label}
+                        </span>
+                        <span className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{r.method}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <Button className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" disabled={busy} onClick={() => void createIntent()}>
+                <Wallet className="h-4 w-4 mr-2" aria-hidden /> Pay {quote ? fmtMinor(quote.total, quote.ccy) : ""} via {rail}
+              </Button>
+            </div>
+          )}
+
+          {order.state === "PAYMENT_PENDING" && (
+            <div>
+              <div className="rounded-xl border border-[#F6C453]/40 bg-[#F6C453]/10 p-4 mb-4">
+                <p className="text-sm font-semibold text-[#F6C453] flex items-center gap-2 mb-1">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Awaiting PSP confirmation via {order.intent?.rail}
+                </p>
+                <p className="text-[11px] text-[#C9A96A]">
+                  provider txn <span className="font-mono">{order.intent?.provider_txn_id}</span> · admission is valid only after a signed webhook + atomic ledger commit (view 28).
+                </p>
+              </div>
+              <p className="text-xs text-[#8A7A5C] mb-2">Sandbox PSP console — simulate provider outcomes:</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] hover:bg-[#2E9C83]/10" disabled={busy} onClick={() => void sandboxPay("approve")}>
+                  <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden /> Approve
+                </Button>
+                <Button variant="outline" className="border-[#E8505A]/60 text-[#E8505A] hover:bg-[#E8505A]/10" disabled={busy} onClick={() => void sandboxPay("decline")}>
+                  <XCircle className="h-4 w-4 mr-1.5" aria-hidden /> Decline
+                </Button>
+                <Button variant="outline" className="border-[#E8821E]/60 text-[#E8821E] hover:bg-[#E8821E]/10" disabled={busy} onClick={() => void sandboxPay("delayed")}>
+                  <Zap className="h-4 w-4 mr-1.5" aria-hidden /> Delayed (EcoCash)
+                </Button>
+                <Button variant="outline" className="border-[#C9A96A]/60 text-[#C9B896] hover:bg-[#C9A96A]/10" disabled={busy} onClick={() => void sandboxPay("duplicate")}>
+                  <RefreshCcw className="h-4 w-4 mr-1.5" aria-hidden /> Duplicate replay
+                </Button>
+              </div>
+              {sandboxMsg && <p className="mt-3 text-xs text-[#C9A96A] bg-[#221A12] border border-[#3A2E1E] rounded-lg p-3">{sandboxMsg}</p>}
+            </div>
+          )}
+
+          {order.state === "PAID_ISSUED" && (
+            <div>
+              <div className="rounded-xl border border-[#2E9C83]/50 bg-[#2E9C83]/10 p-4 mb-4 text-center">
+                <CheckCircle2 className="h-10 w-10 text-[#2E9C83] mx-auto mb-2" aria-hidden />
+                <p className="font-outfit text-lg font-bold text-[#2E9C83]">PAID / ISSUED</p>
+                <p className="text-xs text-[#C9B896] mt-1">
+                  Signed webhook verified → ledger committed atomically → {order.passes.length} pass{order.passes.length > 1 ? "es" : ""} issued.
+                </p>
+              </div>
+              <Button className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" onClick={() => onDone(order)}>
+                <QrCode className="h-4 w-4 mr-2" aria-hidden /> View my pass{order.passes.length > 1 ? "es" : ""}
+              </Button>
+            </div>
+          )}
+
+          {(order.state === "EXPIRED" || order.state === "REVERSED") && (
+            <div className="rounded-xl border border-[#E8505A]/50 bg-[#E8505A]/10 p-4 mb-4 text-center">
+              <XCircle className="h-10 w-10 text-[#E8505A] mx-auto mb-2" aria-hidden />
+              <p className="font-outfit text-lg font-bold text-[#E8505A]">{order.state}</p>
+              <p className="text-xs text-[#C9B896] mt-1">Release policy is explicit — no duplicate consumption. Start a new order if you still want tickets.</p>
+              <Button variant="outline" className="mt-3 border-[#3A2E1E] text-[#C9B896]" onClick={onCancel}>Back to event</Button>
+            </div>
+          )}
+
+          {quote && order.state !== "NEW" && (
+            <div className="mt-5 rounded-xl bg-[#221A12] border border-[#3A2E1E] p-4 space-y-1.5">
+              <p className="text-[11px] uppercase tracking-wider text-[#8A7A5C] mb-2">Receipt — itemized (view 12)</p>
+              {quote.lines.map((l) => (
+                <div key={l.label} className="flex justify-between text-sm">
+                  <span className="text-[#A89878]">{LINE_LABELS[l.label] ?? l.label}</span>
+                  <span className="text-[#FAF5EC] font-mono">{fmtMinor(l.amount, quote.ccy)}</span>
+                </div>
+              ))}
+              <Separator className="bg-[#3A2E1E] my-2" />
+              <div className="flex justify-between items-baseline">
+                <span className="text-sm font-semibold text-[#FAF5EC]">Total, all-in</span>
+                <span className="font-outfit text-xl font-bold text-[#F6C453]">{fmtMinor(quote.total, quote.ccy)}</span>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/* ================= Confirmation ================= */
+
+export function Confirmation({ order, onViewPasses }: { order: OrderView; onViewPasses: () => void }) {
+  return (
+    <div className="max-w-xl mx-auto text-center">
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-[#2E9C83]/50 bg-[#2A2117] p-8">
+        <CheckCircle2 className="h-14 w-14 text-[#2E9C83] mx-auto mb-3" aria-hidden />
+        <h2 className="font-outfit text-2xl font-bold text-[#FAF5EC]">You&apos;re going!</h2>
+        <p className="text-sm text-[#A89878] mt-1">{order.event.title} · {order.event.city}</p>
+        <div className="mt-4 inline-block rounded-lg bg-[#221A12] border border-[#3A2E1E] px-4 py-2 text-xs font-mono text-[#C9A96A]">
+          order {order.order_id} · corr {order.correlation_id}
+        </div>
+        <Button className="w-full mt-6 bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" onClick={onViewPasses}>
+          <QrCode className="h-4 w-4 mr-2" aria-hidden /> Open my passes <ArrowRight className="h-4 w-4 ml-2" aria-hidden />
+        </Button>
+      </motion.div>
+    </div>
+  );
+}
