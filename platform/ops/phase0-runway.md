@@ -9,7 +9,7 @@
 
 | Gate | Name | Status | Evidence |
 |------|------|--------|----------|
-| G1 | Legal & clean-room | scheduled (Week 6) | owner-side: counsel |
+| G1 | Legal & clean-room | scheduled (Week 6) | owner-side: counsel — repo hygiene audit PASS in hand (`ops/clean-room/`) |
 | G2 | Entity & banking | scheduled (Week 10) | owner-side: COO |
 | G3 | Payments | **partially staged** | engineering done + drill-verified; 4 agreement packs drafted & routed (`psp-agreements/`); countersignature vendor-side |
 | G4 | Team | scheduled (Week 12) | owner-side: founder |
@@ -25,8 +25,8 @@
 - [x] G7 drill harness hardened; D1–D4 green (2026-11-20)
 - [x] G3 agreement packs drafted + routed (2026-11-20)
 - [x] This runway plan filed (2026-11-20)
+- [x] Clean-room repo hygiene pass (R5) — **PASS 2026-11-20**: no third-party proprietary code/assets in-tree; 4 findings, all remediated same-day; report at `ops/clean-room/audit-2026-11-20.md` (counsel kickoff input). Dated plan filed: `ops/phase0-plan.md`
 - [ ] Monthly gate-review cadence armed (first run: Dec 1, 2026)
-- [ ] Clean-room repo hygiene pass (R5: no third-party code/assets in-tree) — before counsel kickoff
 
 ## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
 

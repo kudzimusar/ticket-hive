@@ -24,7 +24,7 @@ import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 /* ---------------- gates (view 24) ---------------- */
 
 const GATES = [
-  { id: "G1", name: "Legal & clean-room", owner: "Counsel", due: "Week 6", status: "scheduled", note: "Counsel retained; clean-room program; teardown matrix sign-off; Pass FTO memo" },
+  { id: "G1", name: "Legal & clean-room", owner: "Counsel", due: "Week 6", status: "scheduled", note: "Counsel retained; clean-room program; teardown matrix sign-off; Pass FTO memo — repo hygiene audit (R5) PASS 2026-11-20, zero third-party proprietary code/assets in-tree, report at platform/ops/clean-room/ — ready for kickoff" },
   { id: "G2", name: "Entity & banking", owner: "COO", due: "Week 10", status: "scheduled", note: "ZW + ZA entities; safeguarded client-money accounts in both markets" },
   { id: "G3", name: "Payments", owner: "CTO", due: "Week 10", status: "in_progress", note: "4 PSP agreement packs drafted & routed for signature (platform/ops/psp-agreements/ — countersignature by Week 10); sandbox rails drill-verified end-to-end (D2 failover + dedup + recon) — tracker below" },
   { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "scheduled", note: "Core 8 hired and onboarded" },

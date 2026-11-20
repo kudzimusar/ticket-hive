@@ -117,8 +117,8 @@ export default function Home() {
               </h1>
               <p className="mt-2 text-[#A89878] max-w-2xl text-sm sm:text-base">
                 Discovery to rotating pass in one honest flow: itemized all-in pricing, server-authoritative
-                holds, mobile money to cards, and offline-tolerant gates. The Ticketmaster floor, re-expressed
-                for African realities.
+                holds, mobile money to cards, and offline-tolerant gates. The global standard for ticketing,
+                re-expressed for African realities.
               </p>
             </section>
             <Discover onOpenEvent={openEvent} />
