@@ -216,6 +216,9 @@ export function seed() {
       "scan_keys", "scans", "revocations", "admission_rights", "ledger_postings", "ledger_events",
       "webhook_receipts", "intents", "holds", "orders", "queue_tickets", "captcha",
       "tiers", "zones", "events", "users", "psp_report", "bank_statement", "rails_state",
+      // field-kit demo state (references events — belongs to the reset);
+      // drill_runs is deliberately NOT here: it is the immutable evidence vault
+      "pos_sales", "cash_floats", "field_exceptions", "field_batches", "field_devices",
     ]) {
       db.run(`DELETE FROM ${table}`);
     }
@@ -259,4 +262,17 @@ export function seed() {
   });
   tx();
   console.log(`[seed] ${EVENTS.length} events · 4 RBAC users · schema v1 ready at ${now()}`);
+}
+
+/** Boot path: destructive seed ONLY when the database is empty. `bun --hot`
+ * re-runs module load on every code edit — an unconditional seed() there
+ * wiped live sessions mid-flight (found 2026-11-21 during field-kit browser
+ * verification). Explicit resets go through POST /api/admin/reseed. */
+export function seedIfEmpty() {
+  const row = db.query("SELECT COUNT(*) AS c FROM events").get() as { c: number };
+  if (row.c > 0) {
+    console.log(`[seed] ${row.c} events already present — boot seed skipped (hot reload preserves state)`);
+    return;
+  }
+  seed();
 }

@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { db, now, PORT } from "./db";
 import { appendEvent, checkInvariants, reconcile, replay } from "./ledger";
 import { OFFLINE_VALIDITY_SECS } from "./pass";
+import { FieldDevice, verifyAdmissionManifest, type BootstrapResponse } from "./field";
 
 export const DRILL_CATALOG = [
   {
@@ -66,9 +67,18 @@ export const DRILL_CATALOG = [
     gate: "G3/G7",
     cadence: "quarterly",
   },
+  {
+    id: "FD1",
+    name: "Field-kit rehearsal — lighthouse dry run",
+    runbook: "platform/ops/field-kit/fd1-field-rehearsal.md",
+    description:
+      "Device bootstrap (signed manifest + key-set snapshot) → airplane mode: local HMAC verify, fail-closed revocation, partitioned lanes double-admit → cash-gate POS on the serialized float + paper fallback (WCAG) → stale-window refusal → reconnect: causal upload, duplicates benign, conflict adjudicated in writing → signed-manifest closeout",
+    gate: "G7",
+    cadence: "field",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1";
 
 export interface DrillStep {
   name: string;
@@ -858,6 +868,200 @@ async function drillChaosDay(rec: Recorder, runId: string): Promise<string> {
   return "surge 10 seats ∥ paystack→ozow failover ∥ paynow slow-money on a sold-out tier ∥ webhook storm deduped ∥ gate partition adjudicated ∥ kill-switch restored — invariants + recon green at rest";
 }
 
+/* ---------------- FD1 — field-kit rehearsal (lighthouse dry run, view 13 field procedure) ---------------- */
+
+async function drillField(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  const fx = createDrillEvent("field", "ZW", [{ id: "t_drill_field", name: "GA", price: 1000, cap: 8 }]);
+  const laneA = `lane-a-${stamp}`;
+  const laneB = `lane-b-${stamp}`;
+  let orderId = "";
+  let rights: string[] = [];
+  let codes: string[] = [];
+  let devA!: FieldDevice;
+  let devB!: FieldDevice;
+
+  await rec.step("Issue — 4 rights paid via delayed EcoCash (real HTTP surface)", async () => {
+    orderId = await orderAndHold(fx.slug, fx.tiers[0], 4, `fd1-${runId}-fan`);
+    const i = await call("POST", "/api/payments/intents", { body: { order_id: orderId, rail: "paynow" } });
+    assert(i.status === 201, `intent failed: ${i.status}`);
+    const p = await call("POST", "/api/sandbox/pay", { body: { intent_id: i.data.intent.intent_id, outcome: "delayed" } });
+    assert(p.status === 200 && p.data?.outcome === "delayed", "delayed pay failed");
+    const t0 = Date.now();
+    let state = "";
+    while (Date.now() - t0 < 12000) {
+      await sleep(300);
+      const o = await call("GET", `/api/orders/${orderId}`);
+      state = o.data?.order?.state;
+      if (state === "PAID_ISSUED") break;
+    }
+    const o = await call("GET", `/api/orders/${orderId}`);
+    rights = (o.data?.order?.passes ?? []).map((p: any) => p.right_id);
+    return assert(
+      state === "PAID_ISSUED" && rights.length === 4,
+      `order at ${state}, rights ${rights.length}`,
+      "4 admission rights issued only via the verified webhook — the lighthouse inventory",
+    );
+  });
+  if (rec.failCount) return "aborted at issuance";
+
+  await rec.step("Revoke one right BEFORE bootstrap — the device snapshot must carry it", async () => {
+    const rv = await call("POST", `/api/passes/${rights[3]}/revoke`, { body: { reason: "FD1: fail-closed revocation probe" }, actor: "admin" });
+    return assert(rv.status === 200, `revoke failed: ${rv.status}`, `right …${rights[3].slice(-8)} revoked pre-bootstrap — offline verification must fail CLOSED on it`);
+  });
+  if (rec.failCount) return "aborted at revocation";
+
+  await rec.step("Fan display codes — 4 rotating codes in hand (fan side, online)", async () => {
+    const displays = await Promise.all(rights.map((r) => call("GET", `/api/passes/${r}/display`)));
+    codes = displays.map((d) => d.data?.code ?? "");
+    return assert(
+      codes.every((c) => /^[0-9A-Z]{10}$/.test(c)),
+      "display codes malformed",
+      `4 rotating codes fetched (30s window, ±1 tolerance) — fans walk to the gates`,
+    );
+  });
+  if (rec.failCount) return "aborted at display codes";
+
+  await rec.step("Bootstrap two devices — signed manifest + key-set snapshot + serialized float", async () => {
+    const a = await call("POST", "/api/field/bootstrap", { body: { event_id: fx.eventId, lane: laneA, steward_id: `fd1-${stamp}-a` }, actor: "staff" });
+    const b = await call("POST", "/api/field/bootstrap", { body: { event_id: fx.eventId, lane: laneB, steward_id: `fd1-${stamp}-b` }, actor: "staff" });
+    assert(a.status === 200 && b.status === 200, `bootstrap failed: ${a.status}/${b.status}`);
+    const bootA = a.data.bootstrap as BootstrapResponse;
+    const bootB = b.data.bootstrap as BootstrapResponse;
+    const manifestOk = verifyAdmissionManifest(bootA.manifest).ok && verifyAdmissionManifest(bootB.manifest).ok;
+    const keySetsCarryRevoked =
+      bootA.key_set.entries.some((e) => e.right_id === rights[3] && e.status === "REVOKED") &&
+      bootA.revocations.entries.some((e) => e.right_id === rights[3]);
+    const floatsDistinct = bootA.manifest.serial_start !== bootB.manifest.serial_start;
+    assert(manifestOk && keySetsCarryRevoked && floatsDistinct, `manifest=${manifestOk} revokedInSnapshot=${keySetsCarryRevoked} floats=${floatsDistinct}`);
+    devA = new FieldDevice(bootA);
+    devB = new FieldDevice(bootB);
+    return "lane-a + lane-b provisioned: issuer-signed admission manifests verify · cached key sets carry the revocation · serialized floats assigned per gate";
+  });
+  if (rec.failCount) return "aborted at bootstrap";
+
+  await rec.step("AIRPLANE MODE (lane-a) — local HMAC verification, zero network", async () => {
+    const s1 = devA.scan(codes[0]);
+    const s2 = devA.scan(codes[0]);
+    const s3 = devA.scan(codes[3]);
+    const s4 = devA.scan("ZZZZZZZZZZ");
+    return assert(
+      s1.result === "ADMITTED" && s2.result === "DUPLICATE_SAME_LANE" && s3.result === "REJECTED_REVOKED" && s4.result === "REJECTED_UNKNOWN_CODE",
+      `airplane scans: ${s1.result}/${s2.result}/${s3.result}/${s4.result}`,
+      "admit · same-lane replay → 'already inside' · revoked fails CLOSED on the cached list · unknown rejected — all verified locally against cached issuer key sets",
+    );
+  });
+  if (rec.failCount) return "aborted at airplane scans";
+
+  await rec.step("Partitioned zones — disconnected nodes double-admit the same right (view 13 VERIFY)", async () => {
+    const s5 = devB.scan(codes[1]);
+    const s6 = devA.scan(codes[1]);
+    return assert(
+      s5.result === "ADMITTED" && s6.result === "ADMITTED",
+      `partitioned scans: lane-b ${s5.result}, lane-a ${s6.result}`,
+      "both lanes admitted …" + rights[1].slice(-8) + " offline — two simultaneous scans on disconnected nodes cannot be globally prevented; the blast radius is zone/device partitioning",
+    );
+  });
+  if (rec.failCount) return "aborted at partition";
+
+  await rec.step("Cash gate OFFLINE — POS on the serialized float + paper fallback (WCAG 2.1 AA)", async () => {
+    const sale1 = devA.posSale(fx.tiers[0], 2);
+    const sale2 = devA.posSale(fx.tiers[0], 1);
+    devA.paperEntry("elderly fan with a printed confirmation — assisted entry, no smartphone required (WCAG 2.1 AA)");
+    const serialsSequential = sale2.float_serial === sale1.float_serial + 1 && sale1.float_serial === devA.manifest.serial_start;
+    return assert(
+      serialsSequential && sale1.amount_minor === 2000 && sale2.amount_minor === 1000,
+      `float serials ${sale1.float_serial},${sale2.float_serial} (start ${devA.manifest.serial_start})`,
+      `cash sales ${sale1.float_serial} + ${sale2.float_serial} on the serialized float ($30.00) · assisted paper entry recorded as a first-class record`,
+    );
+  });
+  if (rec.failCount) return "aborted at cash gate";
+
+  await rec.step("Stale snapshot — device refuses past its validity window (bounded fail-open)", async () => {
+    const staleAt = new Date(new Date(devA.keySet.valid_until).getTime() + 1000);
+    const s7 = devA.scan(codes[2], staleAt);
+    return assert(
+      s7.result === "REJECTED_DEVICE_WINDOW_EXPIRED" && s7.classification === "paper_fallback",
+      `stale-window scan: ${s7.result}`,
+      `key-set validity is the fail-open bound (${OFFLINE_VALIDITY_SECS / 60} min): the device refuses to verify and routes the fan to assisted entry — the release-gate metric`,
+    );
+  });
+  if (rec.failCount) return "aborted at stale window";
+
+  await rec.step("Reconnect — causal upload from both devices (signed, hash-chained batches)", async () => {
+    const batchB1 = devB.buildBatch();
+    const batchA1 = devA.buildBatch();
+    const upB = await call("POST", "/api/field/sync", { body: { batch: batchB1 }, actor: "staff" });
+    const upA = await call("POST", "/api/field/sync", { body: { batch: batchA1 }, actor: "staff" });
+    assert(upB.status === 200 && upA.status === 200, `sync failed: ${upB.status}/${upA.status}`);
+    const rb = upB.data;
+    const ra = upA.data;
+    assert(
+      rb.outcome === "accepted" && rb.scans.accepted >= 1 &&
+      ra.outcome === "accepted" && ra.scans.conflicts === 1 && ra.pos_sales === 2 && ra.paper >= 1,
+      `sync classes: B ${JSON.stringify(rb.scans)} / A ${JSON.stringify(ra.scans)} pos=${ra.pos_sales} paper=${ra.paper}`,
+      "lane-b uploaded first (its admission wins) · lane-a's double-admit classified CONFLICT → exception manager · 2 POS sales on the float · paper entry uploaded",
+    );
+    return "causal upload complete: signatures + chain links verified server-side, records classified";
+  });
+  if (rec.failCount) return "aborted at reconnect";
+
+  await rec.step("Network retry — replayed batch is benign (idempotent upload)", async () => {
+    const stored = await lastBatch(devA.deviceId);
+    const replay = await call("POST", "/api/field/sync", {
+      body: { batch: { device_id: devA.deviceId, seq: 1, prev_hash: stored.prev_hash, state_digest: stored.state_digest, signature: stored.signature, records: [] } },
+      actor: "staff",
+    });
+    return assert(
+      replay.status === 200 && replay.data?.outcome === "duplicate_batch_benign",
+      `retry outcome: ${replay.status} ${replay.data?.outcome}`,
+      "a replayed upload (same digest, same seq) is classified benign — causal upload never double-counts",
+    );
+  });
+  if (rec.failCount) return "aborted at retry";
+
+  await rec.step("Written adjudication — every conflict gets a decision (view 13 policy)", async () => {
+    const ex = await call("GET", `/api/field/exceptions?event_id=${fx.eventId}`, { actor: "staff" });
+    const open = (ex.data?.exceptions ?? []).find((e: any) => e.status === "OPEN");
+    assert(open, "no OPEN exception found after the partitioned double-admit");
+    const adj = await call("POST", `/api/field/exceptions/${open.id}/adjudicate`, {
+      body: { decision: `Fan admitted at ${laneB} (first upload wins per sync order); the ${laneA} scan is the logged duplicate. Right-to-admission fallback held: admitted once, duplicate logged — never double-rejected (view 13).` },
+      actor: "staff",
+    });
+    return assert(adj.status === 200, `adjudication failed: ${adj.status}`, `exception #${open.id} adjudicated in writing — right …${String(open.right_id).slice(-8)} admitted once, duplicate logged`);
+  });
+  if (rec.failCount) return "aborted at adjudication";
+
+  await rec.step("Closeout — signed-manifest reconciliation per gate (the evidence bundle)", async () => {
+    const co = await call("GET", `/api/field/closeout?event_id=${fx.eventId}`, { actor: "staff" });
+    const c = co.data;
+    assert(co.status === 200 && c?.ok === true, `closeout not ok: ${JSON.stringify(c?.totals ?? c)}`);
+    const chainsOk = c.chains.every((ch: any) => ch.chain_ok && ch.batches >= 1);
+    const laneAOut = c.lanes.find((l: any) => l.lane === laneA);
+    const serialsOk = !laneAOut.serials.gaps && !laneAOut.serials.duplicates && laneAOut.serials.assigned === 2;
+    const cashOk = laneAOut.cash.sales === 2 && laneAOut.cash.total_minor === 3000;
+    // fixture: 1 tier cap 8, order qty 4 → remaining 4 + issued 4 = expected 8
+    // (a join-inflated expected would read 20 — the drill must catch that)
+    const expectedOk = c.totals.expected === 8;
+    const digitalOk = c.totals.admitted === 2 && c.totals.assisted_paper === 2 && c.totals.within_manifest;
+    const exceptionsOk = c.exceptions.open === 0 && c.exceptions.adjudicated >= 1;
+    assert(chainsOk && serialsOk && cashOk && expectedOk && digitalOk && exceptionsOk,
+      `chains=${chainsOk} serials=${JSON.stringify(laneAOut.serials)} cash=${JSON.stringify(laneAOut.cash)} expected=${c.totals.expected} (want 8) totals=${JSON.stringify(c.totals)} exc=${JSON.stringify(c.exceptions)}`);
+    return `closeout GREEN: batch chains verified (every signature + link) · float serials continuous ${laneAOut.manifest.serial_start}→${laneAOut.manifest.serial_start + 1} · cash $30.00 = 2 sales · digital admissions ${c.totals.admitted} + ${c.totals.assisted_paper} assisted ≤ manifest expected · conflicts all adjudicated`;
+  });
+  if (rec.failCount) return "aborted at closeout";
+
+  return "airplane-mode admit + fail-closed revocation ∥ partitioned double-admit adjudicated in writing ∥ cash gate on the serialized float $30 + paper fallback ∥ stale-window refusal bounded ∥ causal upload idempotent ∥ signed-manifest closeout GREEN";
+}
+
+/** Read a device's stored batch row (for the retry-replay probe). */
+async function lastBatch(deviceId: string): Promise<{ prev_hash: string; state_digest: string; signature: string }> {
+  const row = db.query("SELECT prev_hash, state_digest, signature FROM field_batches WHERE device_id = ? ORDER BY seq DESC LIMIT 1").get(deviceId) as
+    { prev_hash: string; state_digest: string; signature: string } | undefined;
+  if (!row) throw new Error("no batch stored for device");
+  return row;
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -874,6 +1078,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "D2") summary = await drillPspFailover(rec, runId);
     else if (drillId === "D3") summary = await drillGate(rec, runId);
     else if (drillId === "CD1") summary = await drillChaosDay(rec, runId);
+    else if (drillId === "FD1") summary = await drillField(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

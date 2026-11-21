@@ -10,9 +10,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, Boxes, CheckCircle2, CircleDashed, CreditCard, FileSpreadsheet, FileText,
+  Activity, Boxes, CheckCircle2, CircleDashed, ClipboardList, CreditCard, FileSpreadsheet, FileText,
   Flame, FlaskConical, Hourglass, Landmark, Loader2, Play, RadioTower, RefreshCcw, Scale,
-  ShieldCheck, Siren, Timer, XCircle,
+  ScanLine, ShieldCheck, Siren, Timer, Wallet, Wifi, WifiOff, XCircle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
+import { FieldDeviceClient, type FieldBootstrap, type FieldScanOutcome, type SignedBatch } from "@/lib/field-device";
 
 /* ---------------- gates (view 24) ---------------- */
 
@@ -31,7 +32,7 @@ const GATES = [
   { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "scheduled", note: "Core 8 hired and onboarded" },
   { id: "G5", name: "Supply", owner: "COO", due: "Week 12", status: "scheduled", note: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA" },
   { id: "G6", name: "Platform skeleton", owner: "CTO", due: "Week 12", status: "done", note: "Monorepo + CI executed (fmt + clippy clean · 66/66 Rust tests); TrailBase schema v1; RBAC 10/10; dev environment live — GitHub runner + af-south-1 staging deploy land S1" },
-  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "Offline scanner kit + POS + signed admission manifest — gate console live; 4 runbook drills pass repeatedly in-sandbox (below); harness hardened 2026-11-20; chaos-day drill #1 packaged & armed 2026-11-21 (7 scenario cards from the three runbooks + CD1 compounded capstone, quarterly view 16 — first run Jan 26, 2027); field-kit drills at lighthouse events (Phase 0/1)" },
+  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "Offline scanner kit + POS + signed admission manifest — field kit BUILT + FD1 rehearsal PASS 12/12 (2026-11-21, report in ops/reports/); 4 runbook drills pass repeatedly in-sandbox; chaos-day drill #1 armed (Jan 26, 2027); remaining for closure: live lighthouse dry runs (W11–12) per ops/field-kit/lighthouse-field-kit-runbook.md" },
   { id: "G8", name: "Baseline & capital", owner: "Founder", due: "Week 12", status: "scheduled", note: "W4 baseline locked; investor pack; PRE-RAISE items closed" },
 ] as const;
 
@@ -75,6 +76,7 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G6", title: "Platform skeleton", stamp: "CLEARED · NOV 20", status: "cleared", detail: "Rust monorepo + CI executed (66/66), TrailBase schema v1, RBAC 10/10, dev environment live.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Gate review · GREEN" },
   { id: "G3e", title: "PSP rails E2E", stamp: "CLEARED · NOV 20", status: "cleared", detail: "All four rails (Paynow · Paystack · Stripe · PayPal) drill-verified: failover, webhook dedup, three-way recon.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "D2/D3 drill evidence" },
   { id: "G7", title: "Ops drills D1–D4", stamp: "CLEARED · NOV 20", status: "cleared", detail: "Four runbook drills repeat-PASS in-sandbox; harness hardened; gate console live.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Gate review · GREEN" },
+  { id: "G7F", title: "Field kit + FD1 rehearsal", stamp: "CLEARED · NOV 21", status: "cleared", detail: "Offline scanner + cash POS + signed-manifest chain built (mirrors pass/ + edge/); FD1 lighthouse rehearsal PASS 12/12 — airplane mode, partitioned double-admit adjudicated, closeout GREEN. Live runs land W11–12.", proof: "platform/ops/reports/field-kit-fd1-2026-11-21.md", proofLabel: "FD1 report · PASS" },
   { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
@@ -336,8 +338,194 @@ export function TrackAConsole() {
     setRunning(null);
   };
 
-  const monthlyDrills = (drills ?? []).filter((d) => d.cadence !== "quarterly");
+  const monthlyDrills = (drills ?? []).filter((d) => d.cadence === "monthly");
   const chaosDrill = (drills ?? []).find((d) => d.id === "CD1") ?? null;
+  const fieldDrill = (drills ?? []).find((d) => d.id === "FD1") ?? null;
+
+  /* ---------------- field kit — the steward's device (view 13 field side) ---------------- */
+
+  const [fieldDevice, setFieldDevice] = useState<FieldDeviceClient | null>(null);
+  const [fieldLane, setFieldLane] = useState("");
+  const [fieldSteward, setFieldSteward] = useState("");
+  const [fieldBootBusy, setFieldBootBusy] = useState(false);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [airplane, setAirplane] = useState(false);
+  const [scanCode, setScanCode] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
+  const [lastScan, setLastScan] = useState<FieldScanOutcome | null>(null);
+  const [fanCode, setFanCode] = useState<{ code: string; holder: string } | null>(null);
+  const [fanBusy, setFanBusy] = useState(false);
+  const [posTier, setPosTier] = useState("");
+  const [posQty, setPosQty] = useState(1);
+  const [lastSale, setLastSale] = useState<{ float_serial: number; amount_minor: number; ccy: string } | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncResult, setSyncResult] = useState<Record<string, unknown> | null>(null);
+  const [unsyncedBatch, setUnsyncedBatch] = useState<SignedBatch | null>(null);
+  const [closeout, setCloseout] = useState<any>(null);
+  const [exceptions, setExceptions] = useState<any[]>([]);
+  const [closeoutBusy, setCloseoutBusy] = useState(false);
+  const [fieldTick, setFieldTick] = useState(0);
+
+  /* restore a persisted device (mid-event refresh loses nothing) + freshness ticker */
+  useEffect(() => {
+    void FieldDeviceClient.restore().then((d) => {
+      if (d) {
+        setFieldDevice(d);
+        setPosTier(d.tiers[0]?.id ?? "");
+      }
+    });
+    const id = setInterval(() => setFieldTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const bootstrapDevice = async () => {
+    if (!fieldLane.trim() || !fieldSteward.trim()) {
+      setFieldError("lane and steward id are required to provision a device");
+      return;
+    }
+    setFieldBootBusy(true);
+    setFieldError(null);
+    try {
+      const r = await engineFetch<{ bootstrap: FieldBootstrap }>("/api/field/bootstrap", {
+        method: "POST",
+        role: "staff",
+        body: { lane: fieldLane.trim(), steward_id: fieldSteward.trim() },
+      });
+      const device = new FieldDeviceClient(r.bootstrap);
+      setFieldDevice(device);
+      setPosTier(r.bootstrap.tiers[0]?.id ?? "");
+      setLastScan(null);
+      setFanCode(null);
+      setSyncResult(null);
+      setCloseout(null);
+      setExceptions([]);
+      setUnsyncedBatch(null);
+      setAirplane(true); // provision, then go to the gates — offline by default
+      setFieldTick((t) => t + 1);
+    } catch (e) {
+      setFieldError(e instanceof Error ? e.message : "bootstrap failed");
+    } finally {
+      setFieldBootBusy(false);
+    }
+  };
+
+  const wipeDevice = () => {
+    FieldDeviceClient.wipe();
+    setFieldDevice(null);
+    setLastScan(null);
+    setFanCode(null);
+    setSyncResult(null);
+    setCloseout(null);
+    setExceptions([]);
+    setUnsyncedBatch(null);
+    setFieldError(null);
+  };
+
+  /** Scan is ALWAYS local — airplane mode is the normal operating posture. */
+  const doScan = async () => {
+    if (!fieldDevice || !scanCode.trim()) return;
+    setScanBusy(true);
+    try {
+      const outcome = await fieldDevice.scan(scanCode.trim().toUpperCase());
+      setLastScan(outcome);
+      setScanCode("");
+      setFieldTick((t) => t + 1);
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
+  /** Fan-side helper: fetch a live rotating code from the cached key set. */
+  const grabFanCode = async () => {
+    if (!fieldDevice) return;
+    const entry = fieldDevice.keySet.entries.find((e) => e.status === "ACTIVE") ?? fieldDevice.keySet.entries[0];
+    if (!entry) {
+      setFieldError("no rights in the cached key set — buy a ticket first, then bootstrap");
+      return;
+    }
+    setFanBusy(true);
+    try {
+      const r = await engineFetch<{ code: string }>(`/api/passes/${entry.right_id}/display`);
+      setFanCode({ code: r.code, holder: entry.holder_label });
+      setFieldError(null);
+    } catch (e) {
+      setFieldError(e instanceof Error ? e.message : "fan code fetch failed");
+    } finally {
+      setFanBusy(false);
+    }
+  };
+
+  const doPosSale = async () => {
+    if (!fieldDevice || !posTier) return;
+    try {
+      const sale = await fieldDevice.posSale(posTier, posQty);
+      setLastSale(sale);
+      setFieldTick((t) => t + 1);
+    } catch (e) {
+      setFieldError(e instanceof Error ? e.message : "cash sale failed");
+    }
+  };
+
+  const doPaperEntry = async () => {
+    if (!fieldDevice) return;
+    await fieldDevice.paperEntry("assisted entry — printed confirmation / no smartphone (WCAG 2.1 AA)");
+    setFieldTick((t) => t + 1);
+  };
+
+  /** Causal upload on reconnect — keeps the batch on failure for retry. */
+  const doFieldSync = async () => {
+    if (!fieldDevice) return;
+    let batch: SignedBatch | null = null;
+    if (fieldDevice.pending.length > 0) {
+      batch = await fieldDevice.buildBatch();
+    } else if (unsyncedBatch) {
+      batch = unsyncedBatch; // retry the previously failed upload
+    } else {
+      setSyncResult({ note: "nothing pending — the device log is already uploaded" });
+      return;
+    }
+    setSyncBusy(true);
+    try {
+      const r = await engineFetch<Record<string, unknown>>("/api/field/sync", { method: "POST", role: "staff", body: { batch } });
+      setSyncResult(r);
+      setUnsyncedBatch(null);
+      setFieldTick((t) => t + 1);
+    } catch (e) {
+      setUnsyncedBatch(batch); // network retry semantics — the signed batch is kept
+      setSyncResult({ error: e instanceof Error ? e.message : "sync failed — batch kept for retry" });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const loadCloseout = useCallback(async () => {
+    if (!fieldDevice) return;
+    setCloseoutBusy(true);
+    try {
+      const co = await engineFetch<any>(`/api/field/closeout?event_id=${encodeURIComponent(fieldDevice.eventId)}`, { role: "staff" });
+      setCloseout(co);
+      const ex = await engineFetch<{ exceptions: any[] }>(`/api/field/exceptions?event_id=${encodeURIComponent(fieldDevice.eventId)}`, { role: "staff" });
+      setExceptions(ex.exceptions ?? []);
+    } catch (e) {
+      setFieldError(e instanceof Error ? e.message : "closeout failed");
+    } finally {
+      setCloseoutBusy(false);
+    }
+  }, [fieldDevice]);
+
+  const adjudicate = async (id: number) => {
+    try {
+      await engineFetch(`/api/field/exceptions/${id}/adjudicate`, {
+        method: "POST",
+        role: "staff",
+        body: { decision: `Adjudicated from the field console: fan admitted once at the first-uploading lane; this lane's scan is the logged duplicate — right-to-admission fallback held (view 13).` },
+      });
+      await loadCloseout();
+    } catch (e) {
+      setFieldError(e instanceof Error ? e.message : "adjudication failed");
+    }
+  };
+
   const drillById = (id: string) => (drills ?? []).find((d) => d.id === id) ?? null;
 
   const allDrillsPass = monthlyDrills.length > 0 && monthlyDrills.every((d) => d.last_run?.verdict === "PASS");
@@ -368,7 +556,7 @@ export function TrackAConsole() {
               tracker below.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer">
               <Button variant="outline" size="sm" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Master plan (25 views)
@@ -655,6 +843,363 @@ export function TrackAConsole() {
             refuses dirty state (learned at arming, 2026-11-21). All seven cards green → GREEN; any red → founder
             escalation within 48h + postmortem within 48h (view 24 DECISION).
           </p>
+        </CardContent>
+      </Card>
+
+      {/* FIELD KIT — the steward's offline device (view 13 field side) */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+              <ScanLine className="h-4 w-4 text-[#F6C453]" aria-hidden /> Field kit — offline scanner + cash POS (view 13 field side · W11–12 lighthouse)
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono text-[#6E6148]">mirrors platform/pass + platform/edge</span>
+              {fieldDrill?.last_run && (
+                <Badge variant="outline" className={fieldDrill.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-[#2E9C83] shrink-0" : "border-[#E8505A]/60 text-[#E8505A] shrink-0"}>
+                  FD1 {fieldDrill.last_run.verdict} · {fmtAgo(fieldDrill.last_run.started_at)}
+                </Badge>
+              )}
+              <Button
+                size="sm"
+                className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold"
+                disabled={!!running || !fieldDrill}
+                onClick={() => void runDrill("FD1")}
+              >
+                {running === "FD1" ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
+                Run FD1 rehearsal
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p className="text-xs text-[#8A7A5C] mb-4 leading-relaxed">
+            The device-side half of gate ops: provision a lane device (signed manifest + cached key set), go airplane,
+            verify rotating codes locally with Web Crypto, sell on the serialized cash float, record assisted entries
+            (WCAG 2.1 AA), then reconnect and upload causally — duplicates benign, conflicts adjudicated in writing.
+            FD1 is the same procedure as an automated drill; this console is the crew-facing half.
+          </p>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* device console */}
+            <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 space-y-3">
+              {!fieldDevice ? (
+                <div className="space-y-3">
+                  <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Provision a lane device</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[10px] font-mono text-[#C9B896] space-y-1">
+                      <span>Lane</span>
+                      <input
+                        value={fieldLane}
+                        onChange={(e) => setFieldLane(e.target.value)}
+                        placeholder="lane-north"
+                        className="w-full rounded-md border border-[#3A2E1E] bg-[#1A140D] px-2 py-1.5 text-xs text-[#FAF5EC] placeholder:text-[#6E6148] focus:outline-none focus:border-[#F6C453]/60"
+                      />
+                    </label>
+                    <label className="text-[10px] font-mono text-[#C9B896] space-y-1">
+                      <span>Steward</span>
+                      <input
+                        value={fieldSteward}
+                        onChange={(e) => setFieldSteward(e.target.value)}
+                        placeholder="tendai-m"
+                        className="w-full rounded-md border border-[#3A2E1E] bg-[#1A140D] px-2 py-1.5 text-xs text-[#FAF5EC] placeholder:text-[#6E6148] focus:outline-none focus:border-[#F6C453]/60"
+                      />
+                    </label>
+                  </div>
+                  <Button size="sm" className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold" disabled={fieldBootBusy} onClick={() => void bootstrapDevice()}>
+                    {fieldBootBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <ScanLine className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
+                    Bootstrap device (staff)
+                  </Button>
+                  <p className="text-[10px] text-[#6E6148] leading-relaxed">
+                    Bootstrap picks the latest event with active rights and hands the device its signed admission
+                    manifest, the cached key-set + revocation snapshots, and the serialized cash float.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3" data-tick={fieldTick}>
+                  {/* device header */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#FAF5EC] font-mono truncate">{fieldDevice.deviceId}</p>
+                      <p className="text-[10px] text-[#6E6148] font-mono truncate">
+                        {fieldDevice.lane} · {fieldDevice.boot.device.steward_id} · float #{fieldDevice.manifest.serial_start}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAirplane((a) => !a)}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider transition-colors ${
+                        airplane ? "border-[#E8821E]/60 text-[#E8821E] bg-[#E8821E]/10" : "border-[#2E9C83]/60 text-[#2E9C83] bg-[#2E9C83]/10"
+                      }`}
+                      aria-pressed={airplane}
+                      aria-label={airplane ? "Airplane mode on — local verification only" : "Online — network features available"}
+                    >
+                      {airplane ? <WifiOff className="h-3.5 w-3.5" aria-hidden /> : <Wifi className="h-3.5 w-3.5" aria-hidden />}
+                      {airplane ? "airplane" : "online"}
+                    </button>
+                  </div>
+
+                  {/* snapshot freshness */}
+                  <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-[#8A7A5C]">key-set window (fail-open bound)</span>
+                    <span className={`text-[11px] font-mono ${fieldDevice.windowOpen() ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                      {fieldDevice.windowOpen() ? `fresh · ${fieldDevice.secondsToStale()}s` : "STALE — assisted entry only"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-[#1A140D] border border-[#3A2E1E] p-2">
+                      <p className="text-[9px] uppercase tracking-wider text-[#8A7A5C]">Local log</p>
+                      <p className="text-sm font-mono text-[#FAF5EC] mt-0.5">{fieldDevice.log.length}</p>
+                    </div>
+                    <div className="rounded-lg bg-[#1A140D] border border-[#3A2E1E] p-2">
+                      <p className="text-[9px] uppercase tracking-wider text-[#8A7A5C]">Pending</p>
+                      <p className="text-sm font-mono text-[#F6C453] mt-0.5">{fieldDevice.pending.length}</p>
+                    </div>
+                    <div className="rounded-lg bg-[#1A140D] border border-[#3A2E1E] p-2">
+                      <p className="text-[9px] uppercase tracking-wider text-[#8A7A5C]">Cash sales</p>
+                      <p className="text-sm font-mono text-[#FAF5EC] mt-0.5">{fieldDevice.log.filter((r) => r.type === "pos_sale").length}</p>
+                    </div>
+                  </div>
+
+                  {/* fan code helper (online) */}
+                  {!airplane && (
+                    <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-[#8A7A5C]">fan-side helper (online)</span>
+                      <div className="flex items-center gap-2">
+                        {fanCode && <span className="text-[11px] font-mono text-[#F6C453]">{fanCode.code}</span>}
+                        <Button size="sm" variant="outline" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 h-7 px-2.5" disabled={fanBusy} onClick={() => void grabFanCode()}>
+                          {fanBusy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <RefreshCcw className="h-3 w-3" aria-hidden />}
+                          <span className="ml-1">live code</span>
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* scan */}
+                  <div className="flex gap-2">
+                    <input
+                      value={scanCode}
+                      onChange={(e) => setScanCode(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void doScan();
+                      }}
+                      placeholder="ENTER ROTATING CODE"
+                      maxLength={10}
+                      aria-label="Rotating pass code from the fan's screen"
+                      className="flex-1 rounded-md border border-[#3A2E1E] bg-[#1A140D] px-3 py-2 text-sm font-mono tracking-[0.2em] text-[#FAF5EC] placeholder:text-[#6E6148] placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-[#F6C453]/60"
+                    />
+                    <Button size="sm" className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold" disabled={scanBusy || !scanCode.trim()} onClick={() => void doScan()}>
+                      {scanBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <ScanLine className="h-3.5 w-3.5" aria-hidden />}
+                      <span className="ml-1.5">Verify</span>
+                    </Button>
+                  </div>
+                  {lastScan && (
+                    <div
+                      className={`rounded-lg border px-3 py-2 ${
+                        lastScan.result === "ADMITTED"
+                          ? "border-[#2E9C83]/50 bg-[#2E9C83]/10"
+                          : lastScan.result === "DUPLICATE_SAME_LANE" || lastScan.result === "DUPLICATE_OTHER_LANE"
+                            ? "border-[#F6C453]/50 bg-[#F6C453]/10"
+                            : "border-[#E8505A]/50 bg-[#E8505A]/10"
+                      }`}
+                      role="status"
+                    >
+                      <p className={`text-xs font-mono font-semibold ${lastScan.result === "ADMITTED" ? "text-[#2E9C83]" : lastScan.result.startsWith("DUPLICATE") ? "text-[#F6C453]" : "text-[#E8505A]"}`}>
+                        {lastScan.result}
+                      </p>
+                      <p className="text-[10px] text-[#8A7A5C] mt-0.5">
+                        {lastScan.result === "ADMITTED" && "first admission — verified locally against the cached key set, zero network"}
+                        {lastScan.result === "DUPLICATE_SAME_LANE" && "already inside via this lane — steward sees 'already inside'; the fan is never double-rejected"}
+                        {lastScan.result === "DUPLICATE_OTHER_LANE" && "admitted via another lane — conflict logged for adjudication"}
+                        {lastScan.result === "REJECTED_REVOKED" && "fail-closed: revoked rights never admit, even on a stale revocation list"}
+                        {lastScan.result === "REJECTED_NOT_ACTIVE" && "right not active (transferred/refunded)"}
+                        {lastScan.result === "REJECTED_UNKNOWN_CODE" && "no matching right — the append-only log carries the attempt"}
+                        {lastScan.result === "REJECTED_DEVICE_WINDOW_EXPIRED" && "key-set window expired — assisted/paper entry (WCAG 2.1 AA); never turn the fan away"}
+                        {lastScan.right_id ? ` · …${lastScan.right_id.slice(-8)}` : ""}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* cash POS */}
+                  <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] p-3 space-y-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] flex items-center gap-1.5">
+                      <Wallet className="h-3 w-3" aria-hidden /> Cash gate — serialized float
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={posTier}
+                        onChange={(e) => setPosTier(e.target.value)}
+                        aria-label="Tier for the cash sale"
+                        className="flex-1 rounded-md border border-[#3A2E1E] bg-[#1A140D] px-2 py-1.5 text-xs text-[#FAF5EC] focus:outline-none focus:border-[#F6C453]/60"
+                      >
+                        {fieldDevice.tiers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} — {fmtMinor(t.price_minor, t.ccy)}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="text-[10px] font-mono text-[#C9B896] flex items-center gap-1">
+                        qty
+                        <input
+                          type="number"
+                          min={1}
+                          max={4}
+                          value={posQty}
+                          onChange={(e) => setPosQty(Math.max(1, Math.min(4, Number(e.target.value) || 1)))}
+                          className="w-12 rounded-md border border-[#3A2E1E] bg-[#1A140D] px-1.5 py-1 text-xs text-[#FAF5EC] focus:outline-none focus:border-[#F6C453]/60"
+                        />
+                      </label>
+                      <Button size="sm" variant="outline" className="border-[#F6C453]/50 text-[#F6C453] hover:bg-[#F6C453]/10 h-8" onClick={() => void doPosSale()}>
+                        <Wallet className="h-3 w-3 mr-1" aria-hidden /> Sell
+                      </Button>
+                    </div>
+                    {lastSale && (
+                      <p className="text-[10px] font-mono text-[#2E9C83]">
+                        serial #{lastSale.float_serial} · {fmtMinor(lastSale.amount_minor, lastSale.ccy)} — recorded offline, rides the next signed batch
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#3A2E1E]">
+                      <Button size="sm" variant="outline" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 h-7 px-2.5" onClick={() => void doPaperEntry()}>
+                        <ClipboardList className="h-3 w-3 mr-1" aria-hidden /> Assisted entry (paper)
+                      </Button>
+                      <span className="text-[9px] text-[#6E6148]">WCAG 2.1 AA — no fan turned away for lacking a smartphone</span>
+                    </div>
+                  </div>
+
+                  {/* sync */}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      className="flex-1 bg-[#2E9C83] text-[#221A12] hover:bg-[#3AB598] font-semibold"
+                      disabled={airplane || syncBusy || (fieldDevice.pending.length === 0 && !unsyncedBatch)}
+                      onClick={() => void doFieldSync()}
+                    >
+                      {syncBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Wifi className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
+                      {airplane ? "Reconnect to upload" : unsyncedBatch ? "Retry signed batch" : "Upload signed batch"}
+                    </Button>
+                    <button type="button" onClick={wipeDevice} className="text-[10px] font-mono text-[#6E6148] hover:text-[#E8505A] transition-colors" aria-label="Wipe device and end the session">
+                      wipe
+                    </button>
+                  </div>
+                  {syncResult && (
+                    <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2">
+                      {syncResult.error ? (
+                        <p className="text-[10px] text-[#E8505A] font-mono">{String(syncResult.error)}</p>
+                      ) : syncResult.note ? (
+                        <p className="text-[10px] text-[#6E6148]">{String(syncResult.note)}</p>
+                      ) : (
+                        <p className="text-[10px] font-mono text-[#8A7A5C] leading-relaxed">
+                          {syncResult.outcome === "duplicate_batch_benign" ? "replayed batch — benign (idempotent)" : "causal upload"}
+                          {" · scans "}
+                          <span className="text-[#2E9C83]">{(syncResult.scans as any)?.accepted ?? 0} accepted</span>
+                          {" · "}
+                          <span className="text-[#F6C453]">{(syncResult.scans as any)?.benign_duplicates ?? 0} benign dup</span>
+                          {" · "}
+                          <span className="text-[#E8505A]">{(syncResult.scans as any)?.conflicts ?? 0} conflicts</span>
+                          {` · pos ${syncResult.pos_sales} · paper ${syncResult.paper}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              {fieldError && <p className="text-[11px] text-[#F0A8AC]">{fieldError}</p>}
+            </div>
+
+            {/* closeout + exceptions */}
+            <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Event closeout — signed-manifest reconciliation</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 h-7 px-2.5"
+                  disabled={!fieldDevice || closeoutBusy}
+                  onClick={() => void loadCloseout()}
+                >
+                  {closeoutBusy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <RefreshCcw className="h-3 w-3" aria-hidden />}
+                  <span className="ml-1">Closeout</span>
+                </Button>
+              </div>
+              {!closeout ? (
+                <p className="text-[11px] text-[#6E6148] leading-relaxed py-4 text-center">
+                  Upload the device batch, then run the closeout: cash vs digital per gate, serialized-float continuity,
+                  batch-chain verification, every conflict adjudicated.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <div className={`rounded-lg border px-3 py-2 ${closeout.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10" : "border-[#E8505A]/50 bg-[#E8505A]/10"}`}>
+                    <p className={`text-xs font-semibold font-mono ${closeout.ok ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                      {closeout.ok ? "CLOSEOUT GREEN" : "CLOSEOUT RED — see lanes/exceptions"}
+                    </p>
+                    <p className="text-[10px] text-[#8A7A5C] mt-0.5 font-mono">
+                      admitted {closeout.totals.admitted} + paper {closeout.totals.assisted_paper} = {closeout.totals.admitted_total} ≤ expected {closeout.totals.expected}
+                      {" · exceptions "}{closeout.exceptions.adjudicated}/{closeout.exceptions.total} adjudicated
+                    </p>
+                  </div>
+                  {closeout.lanes.map((l: any) => (
+                    <div key={l.lane} className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2">
+                      <p className="text-[11px] font-mono text-[#FAF5EC]">{l.lane}</p>
+                      <p className="text-[10px] text-[#8A7A5C] font-mono mt-0.5 leading-relaxed">
+                        float #{l.manifest.serial_start} → serials {l.serials.assigned} assigned{!l.serials.gaps && !l.serials.duplicates ? " · continuous" : " · GAP/DUPLICATE"}
+                        {" · cash "}{fmtMinor(l.cash.total_minor, l.cash.ccy)} ({l.cash.sales} sales)
+                        {" · digital "}{l.digital.admitted} admitted · {l.digital.duplicates} dup · {l.digital.conflicts} conflict · {l.digital.paper} paper
+                      </p>
+                    </div>
+                  ))}
+                  {closeout.chains.map((c: any) => (
+                    <div key={c.device_id} className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-[#8A7A5C] truncate">{c.device_id} ({c.lane})</span>
+                      <span className={c.chain_ok ? "text-[#2E9C83]" : "text-[#E8505A]"}>
+                        chain {c.chain_ok ? `verified · ${c.batches} batch${c.batches === 1 ? "" : "es"}` : `BROKEN @${c.broken_at_seq}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* exceptions — the written adjudications (view 13) */}
+              {exceptions.length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-[#3A2E1E]">
+                  <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Exception manager — partitioned-zone conflicts</p>
+                  <div className="max-h-40 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                    {exceptions.map((x: any) => (
+                      <div key={x.id} className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[10px] font-mono text-[#C9B896] truncate">
+                            #{x.id} · {x.lane_a} ↔ {x.lane_b}
+                          </p>
+                          {x.status === "OPEN" ? (
+                            <Button size="sm" variant="outline" className="border-[#E8821E]/50 text-[#E8821E] hover:bg-[#E8821E]/10 h-6 px-2 text-[10px]" onClick={() => void adjudicate(x.id)}>
+                              Adjudicate
+                            </Button>
+                          ) : (
+                            <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] shrink-0 text-[9px]">ADJUDICATED</Badge>
+                          )}
+                        </div>
+                        {x.adjudication && <p className="text-[10px] text-[#8A7A5C] mt-1 leading-relaxed">{x.adjudication}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* local device log */}
+              {fieldDevice && fieldDevice.log.length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-[#3A2E1E]">
+                  <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Device log — append-only (local)</p>
+                  <div className="max-h-40 overflow-y-auto pr-1 space-y-1 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                    {[...fieldDevice.log].reverse().slice(0, 12).map((r, i) => (
+                      <div key={i} className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                        <span className="text-[#6E6148] shrink-0">{r.type === "scan" ? r.result : r.type === "pos_sale" ? `SALE #${r.float_serial}` : "PAPER"}</span>
+                        <span className="text-[#8A7A5C] truncate">{r.type === "scan" ? r.lane : r.type === "pos_sale" ? fmtMinor(r.amount_minor, r.ccy) : r.note.slice(0, 40)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </CardContent>
       </Card>
 

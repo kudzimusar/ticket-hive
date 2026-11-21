@@ -15,7 +15,7 @@
 | G4 | Team | scheduled (Week 12) | owner-side: founder |
 | G5 | Supply (40 LOIs) | scheduled (Week 12) | owner-side: COO |
 | G6 | Platform skeleton | **DONE for Phase 0** | monorepo + CI executed live (fmt/clippy clean, 66/66), schema v1, RBAC 10/10, dev env live |
-| G7 | Operations drill | **DRILLS PASS** | D1–D4 green repeatedly; harness hardened 2026-11-20; field-kit dry runs pending |
+| G7 | Operations drill | **DRILLS + FIELD KIT PASS** | D1–D4 green repeatedly; harness hardened 2026-11-20; **field kit BUILT + FD1 rehearsal PASS 12/12 (2026-11-21)** — offline scanner, cash POS on serialized float, signed-manifest chain, causal upload, written adjudication, closeout GREEN; live lighthouse dry runs pending (W11–12) |
 | G8 | Baseline & capital | scheduled (Week 12) | owner-side: founder |
 
 ## Horizon 0 — staging freeze (now → Dec 1, 2026) · engineering lane
@@ -33,6 +33,7 @@
 - [x] **Rule R7 added + project skill** (2026-11-21, founder directive): the Venture Blueprint (51 views) + Phase 0 Master Plan (25 views) + Ticketmaster teardown re-expression are the guide AND the minimum; no generalization; proof-or-it-didn't-happen. Skill: `skills/tickethive-plan-floor/SKILL.md`
 - [x] **Pass FTO tech brief staged** (2026-11-21): `ops/clean-room/pass-fto-tech-brief.md` — the rotating-code construction documented for counsel from `pass/` source (exact math, claim-chart distinctions, WCAG contingency, source map); feeds G1 deliverable 3 (FTO memo, W5–6)
 - [x] **PSP legal-review brief staged** (2026-11-21): `ops/psp-agreements/legal-review-brief-2026-12-18.md` — one-session review brief for the Dec 18 counsel review: four packs at a glance, per-pack + cross-cutting checklists, calendar it protects, amendment protocol
+- [x] **FIELD KIT BUILT + FD1 REHEARSAL PASS** (2026-11-21, W11–12 scope delivered ~11 weeks early per the approved long-run campaign): offline scanner client (Web Crypto local verification, mirrors `pass/` + `edge/`) + cash POS on the serialized float + signed-manifest batch chain + causal upload (duplicates benign, conflicts → written adjudication) + event closeout + crew console (Track A "Field kit") · engine surface `/api/field/*` (staff RBAC) · FD1 drill in catalog (cadence: field — NOT in the Dec 1 rerun) · report `ops/reports/field-kit-fd1-2026-11-21.md` (honest history: first fire RED caught 2 build defects — uninvoked tx + misbound query params — fixed, rerun GREEN) · drill script `ops/field-kit/fd1-field-rehearsal.md` + crew runbook `ops/field-kit/lighthouse-field-kit-runbook.md` · regression D1–D4 all PASS
 
 ## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
 
@@ -74,4 +75,4 @@ Box office / offline POS → conversational channels (WhatsApp/USSD) → native 
 - **COO:** G2 entities + safeguarded banking; G5 promoter LOIs.
 - **CTO (+ vendors):** G3 countersignatures (Feb 1 / Feb 5).
 
-**Horizon 0 is fully clear — the engineering lane is complete for the staging freeze.** The Dec 1 gate review runs itself (armed, with self-heal); the chaos-day package is armed for Jan 26 (scenario cards + CD1 capstone + runner + scheduled automation); the G1 counsel handoff bundle is staged (audit + teardown matrix + FTO scope); the clearance ticker (Rule R7) makes every cleared stage provable from the console. The next human action is counsel kickoff in W1–2. Build-side work continues on the calendar: artifact prep for every owner-side date.
+**Horizon 0 is fully clear — and the W11–12 field kit (the last remaining new engineering in Phase 0) is already built and drill-verified.** The Dec 1 gate review runs itself (armed, with self-heal); the chaos-day package is armed for Jan 26; the G1 counsel handoff bundle is staged; the clearance ticker (Rule R7) makes every cleared stage provable from the console. The next human action is counsel kickoff in W1–2. Build-side continues on the calendar: artifact prep for every owner-side date (W4 baseline exports, W7–8 promotion checklists, W9–10 credential handoff + recon dry runs, W13 master gate pack).

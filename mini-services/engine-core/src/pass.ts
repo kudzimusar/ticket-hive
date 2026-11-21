@@ -10,7 +10,7 @@ export const ROTATION_WINDOW_SECS = 30;
 export const OFFLINE_VALIDITY_SECS = 600;
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-const ISSUER_KEY = randomBytes(32); // KMS/HSM in production (view 13)
+export const ISSUER_KEY = randomBytes(32); // KMS/HSM in production (view 13)
 
 export function windowIndex(at: Date = new Date()): number {
   return Math.floor(at.getTime() / 1000 / ROTATION_WINDOW_SECS);

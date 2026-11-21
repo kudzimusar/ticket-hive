@@ -12,7 +12,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { db, now, PORT } from "./db";
-import { seed } from "./seed";
+import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
 import { appendEvent, checkInvariants, reconcile, replay } from "./ledger";
@@ -20,6 +20,7 @@ import { createIntent, sandboxPay, handleWebhookInternal, signWebhook } from "./
 import {
   displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
+import { adjudicateException, fieldBootstrap, fieldCloseout, fieldSync, FieldSyncError } from "./field";
 import { DRILL_CATALOG, runDrill } from "./drills";
 
 const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
@@ -403,6 +404,63 @@ route("GET", "/api/gate/scans", () => {
 
 route("GET", "/api/gate/revocations", () => json({ snapshot: revocationSnapshot() }));
 
+/* -- field kit (view 13 field side — offline scanner/POS devices, mirrors platform/edge) -- */
+
+route("POST", "/api/field/bootstrap", ({ body }) => {
+  const lane = String(body?.lane ?? "").trim();
+  const stewardId = String(body?.steward_id ?? "").trim();
+  if (!lane || !stewardId) return err("BAD_REQUEST", "lane and steward_id are required", 400);
+  let eventId = body?.event_id ? String(body.event_id) : null;
+  if (!eventId) {
+    const latest = db
+      .query(
+        `SELECT r.event_id FROM admission_rights r JOIN events e ON e.id = r.event_id
+         WHERE r.status = 'ACTIVE' ORDER BY r.issued_at DESC LIMIT 1`,
+      )
+      .get() as { event_id: string } | undefined;
+    if (!latest) return err("NOT_FOUND", "no event with active rights to bootstrap a device against", 404);
+    eventId = latest.event_id;
+  }
+  try {
+    return json({ bootstrap: fieldBootstrap(eventId, lane, stewardId) });
+  } catch (e) {
+    return err("BOOTSTRAP_FAILED", e instanceof Error ? e.message : "bootstrap failed", 400);
+  }
+});
+
+route("POST", "/api/field/sync", ({ body }) => {
+  try {
+    return json(fieldSync(body?.batch));
+  } catch (e) {
+    if (e instanceof FieldSyncError) return err("FIELD_SYNC", e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/field/closeout", ({ url }) => {
+  const eventId = url.searchParams.get("event_id");
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  return json(fieldCloseout(eventId));
+});
+
+route("GET", "/api/field/exceptions", ({ url }) => {
+  const eventId = url.searchParams.get("event_id");
+  const exceptions = eventId
+    ? db.query("SELECT * FROM field_exceptions WHERE event_id = ? ORDER BY id").all(eventId)
+    : db.query("SELECT * FROM field_exceptions ORDER BY id DESC LIMIT 50").all();
+  return json({ exceptions });
+});
+
+route("POST", "/api/field/exceptions/:id/adjudicate", ({ params, body }) => {
+  const decision = String(body?.decision ?? "").trim();
+  if (decision.length < 10) {
+    return err("BAD_REQUEST", "a written adjudication decision is required (view 13: every conflict gets a written decision)", 400);
+  }
+  const res = adjudicateException(Number(params.id), decision);
+  if (!res.ok) return err("NOT_FOUND", `no OPEN exception ${params.id}`, 404);
+  return json(res);
+});
+
 /* -- promoter (RBAC demo) -- */
 
 route("GET", "/api/promoter/events", ({ user }) => {
@@ -587,6 +645,10 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/gate/scan")) return "/api/gate/scan";
   if (path.startsWith("/api/gate/scans")) return "/api/gate/scans";
   if (path.startsWith("/api/gate/revocations")) return "/api/gate/revocations";
+  if (path.startsWith("/api/field/bootstrap")) return "/api/field/bootstrap";
+  if (path.startsWith("/api/field/sync")) return "/api/field/sync";
+  if (path.startsWith("/api/field/closeout")) return "/api/field/closeout";
+  if (path.startsWith("/api/field/exceptions")) return "/api/field/exceptions";
   if (path.startsWith("/api/ops/stats")) return "/api/ops/stats";
   if (path.startsWith("/api/ops/reconciliation")) return "/api/ops/reconciliation";
   if (path.startsWith("/api/ops/drills/")) return "/api/ops/drills/run";
@@ -598,5 +660,5 @@ function normalizePath(path: string): string {
   return path;
 }
 
-seed();
+seedIfEmpty();
 console.log(`[engine-core] listening on :${PORT} — TicketHive Phase 0 Track A reference service`);

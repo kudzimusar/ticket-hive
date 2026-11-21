@@ -206,6 +206,71 @@ CREATE TABLE IF NOT EXISTS drill_runs (
   finished_at TEXT NOT NULL,
   duration_ms INTEGER NOT NULL
 );
+
+/* ---- field kit (view 13 field side — mirrors platform/edge) ---- */
+
+CREATE TABLE IF NOT EXISTS field_devices (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  lane TEXT NOT NULL,
+  steward_id TEXT NOT NULL,
+  device_key TEXT NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  state_digest TEXT NOT NULL DEFAULT '',
+  bootstrapped_at TEXT NOT NULL,
+  last_sync_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS field_batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_id TEXT NOT NULL REFERENCES field_devices(id),
+  seq INTEGER NOT NULL,
+  prev_hash TEXT NOT NULL,
+  state_digest TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  records INTEGER NOT NULL,
+  uploaded_at TEXT NOT NULL,
+  UNIQUE (device_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS field_exceptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id TEXT NOT NULL,
+  right_id TEXT NOT NULL,
+  lane_a TEXT NOT NULL,
+  lane_b TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','ADJUDICATED')),
+  adjudication TEXT,
+  adjudicated_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cash_floats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id TEXT NOT NULL,
+  lane TEXT NOT NULL,
+  serial_start INTEGER NOT NULL,
+  serial_next INTEGER NOT NULL,
+  manifest_signature TEXT NOT NULL,
+  assigned_at TEXT NOT NULL,
+  UNIQUE (event_id, lane)
+);
+
+CREATE TABLE IF NOT EXISTS pos_sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id TEXT NOT NULL,
+  lane TEXT NOT NULL,
+  float_serial INTEGER NOT NULL,
+  tier_id TEXT NOT NULL,
+  qty INTEGER NOT NULL,
+  amount_minor INTEGER NOT NULL,
+  ccy TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  sold_at TEXT NOT NULL,
+  batch_id INTEGER,
+  UNIQUE (event_id, lane, float_serial)
+);
 `);
 
 export const now = () => new Date().toISOString();
