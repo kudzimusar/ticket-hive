@@ -335,6 +335,47 @@ if (!queueCols.includes("event_id")) {
 }
 db.exec("CREATE INDEX IF NOT EXISTS idx_queue_state_lottery ON queue_tickets (state, lottery_key)");
 
+/* ---- additive migrations (schema v1.3 — S4: payments at sprint depth) ----
+ * intents: engine-measured webhook timing (webhook_received_at → captured_at;
+ * the atomic commit IS the ISSUED moment, so capture_latency_ms is the S4
+ * acceptance metric "webhook→ISSUED ≤ 5s"), late_money (capture landed after
+ * the hold TTL reclaimed the seats — recorded honestly + auto-refunded, NEVER
+ * issued), attempt (decline → retry mints a FRESH provider transaction; the
+ * idem key dedups LIVE intents only — a dead intent is history).
+ * rails_state: rejected_webhooks (forged signatures — the ops-visible counter),
+ * declines (verified decline webhooks). */
+const intentCols = (db.query("PRAGMA table_info(intents)").all() as { name: string }[]).map((c) => c.name);
+if (!intentCols.includes("webhook_received_at")) {
+  db.exec("ALTER TABLE intents ADD COLUMN webhook_received_at TEXT");
+  console.log("[migrate] intents.webhook_received_at added (schema v1.3)");
+}
+if (!intentCols.includes("captured_at")) {
+  db.exec("ALTER TABLE intents ADD COLUMN captured_at TEXT");
+  console.log("[migrate] intents.captured_at added (schema v1.3)");
+}
+if (!intentCols.includes("capture_latency_ms")) {
+  db.exec("ALTER TABLE intents ADD COLUMN capture_latency_ms INTEGER");
+  console.log("[migrate] intents.capture_latency_ms added (schema v1.3)");
+}
+if (!intentCols.includes("late_money")) {
+  db.exec("ALTER TABLE intents ADD COLUMN late_money INTEGER NOT NULL DEFAULT 0");
+  console.log("[migrate] intents.late_money added (schema v1.3)");
+}
+if (!intentCols.includes("attempt")) {
+  db.exec("ALTER TABLE intents ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1");
+  console.log("[migrate] intents.attempt added (schema v1.3)");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_intents_order ON intents (order_id)");
+const railsStateCols = (db.query("PRAGMA table_info(rails_state)").all() as { name: string }[]).map((c) => c.name);
+if (!railsStateCols.includes("rejected_webhooks")) {
+  db.exec("ALTER TABLE rails_state ADD COLUMN rejected_webhooks INTEGER NOT NULL DEFAULT 0");
+  console.log("[migrate] rails_state.rejected_webhooks added (schema v1.3)");
+}
+if (!railsStateCols.includes("declines")) {
+  db.exec("ALTER TABLE rails_state ADD COLUMN declines INTEGER NOT NULL DEFAULT 0");
+  console.log("[migrate] rails_state.declines added (schema v1.3)");
+}
+
 /** Standing inventory-conservation invariant (S3): for every tier,
  * capacity == remaining (saleable) + allocated (live comp/holdback pools)
  * + sold (holds CONSUMED by completed sales) + held (ACTIVE holds — seats

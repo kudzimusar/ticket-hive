@@ -480,7 +480,10 @@ route("POST", "/api/sandbox/pay", ({ body, user }) => {
   return json({ outcome, ...result, order: orderView(intent.order_id) });
 });
 
-/** Provider webhook endpoint — externally callable with signed payloads. */
+/** Provider webhook endpoint — externally callable with signed payloads.
+ * S4: the response carries the engine's disposition (captured / declined /
+ * late_money_refunded / deduped) + the ENGINE-measured webhook→ISSUED
+ * latency — the acceptance clock is the engine's, not the caller's. */
 route("POST", "/api/webhooks/:rail", async ({ params, req, user }) => {
   void user;
   const rail = params.rail as RailId;
@@ -492,7 +495,15 @@ route("POST", "/api/webhooks/:rail", async ({ params, req, user }) => {
   const result = handleWebhookInternal(rail, headers, rawBody);
   if (!result.received) return err("SIGNATURE_INVALID", result.error ?? "verification failed", 400);
   admitQueue(); // verified webhook may have captured a payment — refill admission
-  return json({ received: true, deduped: result.deduped });
+  return json({
+    received: true,
+    deduped: result.deduped,
+    outcome: result.outcome ?? null,
+    order_id: result.order_id ?? null,
+    order_state: result.order_state ?? null,
+    latency_ms: result.latency_ms ?? null,
+    late_money: result.late_money ?? false,
+  });
 });
 
 /* -- passes (view 13) -- */
@@ -788,7 +799,7 @@ route("GET", "/api/ops/stats", () => {
     now: now(),
     orders: orderStates,
     holds: Object.fromEntries(holds.map((h) => [h.state, h.c])),
-    rails: rails.map((r) => ({ rail: r.rail, intents: r.intents, captures: r.captures, deduped_webhooks: r.deduped_webhooks })),
+    rails: rails.map((r) => ({ rail: r.rail, intents: r.intents, captures: r.captures, deduped_webhooks: r.deduped_webhooks, rejected_webhooks: r.rejected_webhooks, declines: r.declines })),
     passes: Object.fromEntries(rights.map((r) => [r.status, r.c])),
     gate: Object.fromEntries(scans.map((s) => [s.result, s.c])),
     ledger: { journal_len: invariants.details.journal_len, invariants },
@@ -810,6 +821,98 @@ route("GET", "/api/ops/stats", () => {
 });
 
 route("GET", "/api/ops/reconciliation", () => json(reconcile()));
+
+/* -- S4 payments at sprint depth (admin) — the acceptance metrics -- */
+
+/** The S4 evidence endpoint: engine-measured webhook→ISSUED latency
+ * percentiles (acceptance ≤ 5s), replay audit (exactly one payment_captured
+ * ledger entry per captured intent), delayed-confirmation cohort (MoMo honored
+ * inside the pending window), late-money outcomes (captured + auto-refunded,
+ * zero rights), and the standing rails counters. Everything is derived from
+ * the projections the engine itself wrote — no caller-supplied numbers. */
+function latencyStats(xs: number[]): { n: number; p50: number; p95: number; p99: number; max: number } {
+  if (!xs.length) return { n: 0, p50: 0, p95: 0, p99: 0, max: 0 };
+  const s = [...xs].sort((a, b) => a - b);
+  const at = (p: number) => s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  return { n: s.length, p50: at(50), p95: at(95), p99: at(99), max: s[s.length - 1] };
+}
+
+route("GET", "/api/admin/pay-metrics", () => {
+  const rails = db.query("SELECT * FROM rails_state ORDER BY rail").all() as any[];
+  const captured = db
+    .query("SELECT i.rail AS rail, i.id AS intent_id, i.order_id, i.capture_latency_ms, i.late_money, i.created_at, i.webhook_received_at, i.attempt FROM intents i WHERE i.state = 'CAPTURED'")
+    .all() as { rail: string; intent_id: string; order_id: string; capture_latency_ms: number | null; late_money: number; created_at: string; webhook_received_at: string | null; attempt: number }[];
+  const normal = captured.filter((i) => !i.late_money);
+  const late = captured.filter((i) => !!i.late_money);
+  const delayedMs = (i: { created_at: string; webhook_received_at: string | null }) =>
+    i.webhook_received_at ? new Date(i.webhook_received_at).getTime() - new Date(i.created_at).getTime() : 0;
+  const delayed = normal.filter((i) => delayedMs(i) >= 3000);
+  // replay audit: payment_captured ledger events grouped by intent — every
+  // captured intent must have EXACTLY one (dedup + commit guards)
+  const replayRows = db
+    .query("SELECT json_extract(payload_json, '$.intent_id') AS intent_id, COUNT(*) AS n FROM ledger_events WHERE kind = 'payment_captured' GROUP BY intent_id")
+    .all() as { intent_id: string; n: number }[];
+  const multiEntry = replayRows.filter((r) => r.n > 1);
+  // late money: every late capture must carry its auto-refund, and zero rights
+  const lateOrderIds = late.map((i) => i.order_id);
+  const lateRights = lateOrderIds.length
+    ? (db.query(`SELECT COUNT(*) AS c FROM admission_rights WHERE order_id IN (${lateOrderIds.map(() => "?").join(",")})`).get(...lateOrderIds) as { c: number }).c
+    : 0;
+  const lateRefunds = db
+    .query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'refund_issued' AND json_extract(payload_json, '$.reason') LIKE 'late_money%'")
+    .get() as { c: number };
+  const invariants = checkInvariants();
+  const recon = reconcile();
+  return json({
+    budget_ms: 5000, // webhook→ISSUED ≤ 5s (S4 acceptance)
+    rails: rails.map((r) => ({
+      rail: r.rail, intents: r.intents, captures: r.captures, declines: r.declines,
+      deduped_webhooks: r.deduped_webhooks, rejected_webhooks: r.rejected_webhooks,
+    })),
+    webhook_to_issued: {
+      all: latencyStats(normal.map((i) => i.capture_latency_ms ?? 0)),
+      paynow: latencyStats(normal.filter((i) => i.rail === "paynow").map((i) => i.capture_latency_ms ?? 0)),
+      paystack: latencyStats(normal.filter((i) => i.rail === "paystack").map((i) => i.capture_latency_ms ?? 0)),
+      within_budget: normal.every((i) => (i.capture_latency_ms ?? 0) <= 5000),
+    },
+    delayed_momo: {
+      // confirmations that landed ≥ 3s after the intent (EcoCash-style) and
+      // were still HONORED: intent CAPTURED, latency inside the 5s budget.
+      // The cohort SIZE is the harness's to assert; the engine reports what it
+      // actually honored and how fast each confirmation processed once landed.
+      count: delayed.length,
+      delays_ms: latencyStats(delayed.map((i) => delayedMs(i))),
+      confirm_latency: latencyStats(delayed.map((i) => i.capture_latency_ms ?? 0)),
+      confirm_within_budget: delayed.every((i) => (i.capture_latency_ms ?? 0) <= 5000),
+    },
+    replay_audit: {
+      captured_intents: replayRows.length,
+      ledger_entries: replayRows.reduce((a, r) => a + r.n, 0),
+      exactly_one_each: multiEntry.length === 0,
+      multi_entry_intents: multiEntry,
+    },
+    late_money: {
+      count: late.length,
+      auto_refunded: lateRefunds.c >= late.length,
+      rights_issued: lateRights, // must be ZERO — a reclaimed seat is never double-issued
+      orders_reversed: lateOrderIds.length
+        ? (db.query(`SELECT COUNT(*) AS c FROM orders WHERE state = 'REVERSED' AND id IN (${lateOrderIds.map(() => "?").join(",")})`).get(...lateOrderIds) as { c: number }).c
+        : 0,
+    },
+    retries: {
+      // decline → same-rail retry must mint a FRESH provider transaction
+      multi_attempt_intents: (db.query("SELECT COUNT(*) AS c FROM (SELECT order_id, rail, COUNT(*) AS n FROM intents GROUP BY order_id, rail HAVING n > 1)").get() as { c: number }).c,
+    },
+    invariants: {
+      journal_monotonic: invariants.journal_monotonic,
+      postings_balanced: invariants.postings_balanced,
+      no_negative_balances: invariants.no_negative_balances,
+      refunds_within_captured: invariants.refunds_within_captured,
+      journal_len: invariants.details.journal_len,
+    },
+    reconciliation: { ok: recon.ok, discrepancies: recon.discrepancies },
+  });
+});
 
 /* -- G7 operations drills (admin; runbook-determined, view 24 gate 7) -- */
 
@@ -940,13 +1043,20 @@ route("POST", "/api/admin/loadtest-event", ({ body }) => {
 });
 
 /** Per-tier conservation stats for a burst fixture — the zero-oversell math:
- * initial == remaining + sold(PAID_ISSUED|REVERSED) + ACTIVE holds, exactly. */
+ * initial == remaining + sold(holds CONSUMED) + ACTIVE holds + allocated, exactly. */
 route("GET", "/api/admin/loadtest-event/:slug", ({ params }) => {
   const row = db.query("SELECT * FROM events WHERE slug = ?").get(params.slug) as any;
   if (!row) return err("NOT_FOUND", "fixture not found", 404);
   const tiers = db.query("SELECT * FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];
   const out = tiers.map((t) => {
-    const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE tier_id = ? AND state IN ('PAID_ISSUED','REVERSED')").get(t.id) as { c: number }).c;
+    // sold = seats actually CONSUMED by completed sales (the standing
+    // inventoryIntegrity() definition, S3). Order-state approximations break
+    // on late-money REVERSED orders: their holds EXPIRED (seats already
+    // returned to remaining by the TTL sweep) — counting them as sold
+    // double-counts reclaimed seats (found by the S4 fire phase 2026-11-21;
+    // refund-after-capture REVERSED orders keep their CONSUMED holds, so
+    // this definition stays correct for both).
+    const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM holds WHERE tier_id = ? AND state = 'CONSUMED'").get(t.id) as { c: number }).c;
     const held = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM holds WHERE tier_id = ? AND state = 'ACTIVE'").get(t.id) as { c: number }).c;
     const allocated = (db.query("SELECT COALESCE(SUM(qty - released),0) AS a FROM allocations WHERE tier_id = ?").get(t.id) as { a: number }).a;
     return {

@@ -18,7 +18,7 @@ export type EconomicEvent =
   | { kind: "hold_placed"; hold_id: string; order_id: string; seats: string[]; expires_at: string }
   | { kind: "hold_expired"; hold_id: string; reason_code: string; qty: number }
   | { kind: "payment_intent_created"; intent_id: string; rail: string; provider_txn_id: string; order_id: string; amount: number; ccy: string; idem_key: string }
-  | { kind: "payment_captured"; payment_id: string; intent_id: string; provider_txn_id: string; rail: string; amount: number; ccy: string; webhook_receipt_hash: string }
+  | { kind: "payment_captured"; payment_id: string; intent_id: string; provider_txn_id: string; rail: string; amount: number; ccy: string; webhook_receipt_hash: string; late_money?: boolean }
   | { kind: "fees_and_splits_accrued"; payment_id: string; gross: number; fan_fee: number; client_fee: number; payments_margin: number; rail_fee: number; artist_royalty: number; venue_fee: number; wht: number; vat: number }
   | { kind: "fees_and_splits_reversed"; payment_id: string; reason_code: string; lines: { account: string; amount: number }[] }
   | { kind: "refund_issued"; refund_id: string; payment_id: string; rail: string; ccy: string; amount: number; reason: string }

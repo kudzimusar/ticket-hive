@@ -1,7 +1,7 @@
 # Phase 1 runway — the working plan from Phase 0 exit to the September exit review
 
-> Status date: **2026-11-21** (S3 cleared same session — the long run continues under the founder directive; see
-> `platform/ops/reports/sprint-s3-2026-11-21.md`)
+> Status date: **2026-11-21** (S4 cleared same session — the long run continues under the founder directive; see
+> `platform/ops/reports/sprint-s4-2026-11-21.md`)
 > State: **ACTIVE — LONG RUN** (founder directive, 2026-11-21: "Lets start The
 > Phase 1 long plan … Go on a long run. If we hit a target before the planned
 > date, lets keep going."). Formal activation remains the Phase 0 master gate
@@ -92,15 +92,39 @@
 - [x] Regression: D1–D4 + CD1 + FD1 all PASS post-change; checkout golden path browser-verified; lint + 3×tsc clean
 - Report: `ops/reports/sprint-s3-2026-11-21.md` (8 defects found and fixed — honestly listed, incl. the stale bun --hot job loop + the unstable-callback race)
 
-**S4 — OPEN (pull-forward rule fired on S3's clear):**
-- Paynow + Paystack end-to-end: webhook signature verify + dedup, webhook→ISSUED ≤ 5s,
-  replay = one ledger entry, delayed MoMo honored (D2 drill already proves the
-  mechanics at drill scale — S4 hardens + demos at sprint scale)
+**S4 — CLEARED 2026-11-21 (harness-proven on the real webhook surface; 143 days ahead of calendar):**
+- [x] Paynow + Paystack end-to-end at sprint depth — **PASS**: 482 main sessions + 4 late-money armed
+      orders across two market fixtures (ZW/paynow · ZA/paystack), every webhook a REAL signed
+      HTTP delivery (`pay-e2e.ts` plays the PSP); 2,430+ requests, 0 unexpected errors
+      (`ops/loadtest/results/pay-e2e-2026-11-21.json`; one fail-verdict fire run before it —
+      a defective conservation CHECK, honestly recorded, fixed and re-run)
+- [x] Webhook signature verify + dedup — forged signatures 400 SIGNATURE_INVALID with zero ledger
+      effect (12/12, rejected counters exact); replay dedup 40/40 (each signed webhook delivered 3×)
+- [x] **Webhook→ISSUED ≤ 5s** — engine-measured (`intents.capture_latency_ms`, arrival → atomic
+      commit): n=468 p50 0ms · p95 1ms · p99 1ms · **max 8ms** (budget 5,000ms) — paynow p95 1ms,
+      paystack p95 1ms
+- [x] **Replay = one ledger entry** — 468 payment_captured ledger events / 468 captured intents,
+      exactly-one-each (receipt dedup by provider event id)
+- [x] **Delayed MoMo honored** — 18/18 EcoCash-style confirmations (4–18s staggered, p50 8.0s)
+      all honored inside the pending window; once landed, each processed in ≤ 1ms
+- [x] **Late money (post-TTL)** — 4/4 confirmations delivered AFTER the 480s hold TTL reclaimed
+      the seats (two-phase arm→fire proof, TTL elapsed naturally): captured + AUTO-REFUNDED in one
+      transaction, orders REVERSED, **zero rights issued** — no double-issue of reclaimed seats
+- [x] Decline → HELD → same-rail retry mints a FRESH provider transaction (6/6; dead intents
+      never resurrected — engine defect found by the harness design review and fixed pre-run)
+- [x] Regression: D1–D4 + CD1 + FD1 all PASS post-change; lint + 3×tsc clean
+- Report: `ops/reports/sprint-s4-2026-11-21.md` (4 defects found and fixed — honestly listed)
+
+**S5 — OPEN (pull-forward rule fired on S4's clear):**
+- Stripe + PayPal end-to-end; refunds at sprint depth; daily 3-way recon; VAT/WHT splits
+  to the cent (4/4 rails conformance; recon zero-discrepancy)
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
 - [x] Sprint demo script S3 (sprint report "fan experience" + harness README; live staging sequence reproducible)
-- [ ] Sprint demo scripts S4–S8 (authored as each sprint opens)
+- [x] Sprint demo script S4 (the sandbox PSP console's four outcomes ARE the live demo — approve/delayed/duplicate
+      browser-verified; harness command line in the README, two-phase arm→fire for the late-money circle)
+- [ ] Sprint demo scripts S5–S8 (authored as each sprint opens)
 - [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
 ## Exit review — Phase 1 is done when (Sep 28–30, 2027)

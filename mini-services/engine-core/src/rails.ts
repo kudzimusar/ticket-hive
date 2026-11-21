@@ -144,21 +144,26 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
 }
 
 /** Create a payment intent (view 11 ACCEPT): idempotency key mandatory, one
- * live intent per order. */
-export function createIntent(orderId: string, rail: RailId, amountMinor: number, ccy: string): { intent_id: string; provider_txn_id: string; idem_key: string } {
+ * LIVE intent per order+rail. A LIVE intent is returned idempotently; a
+ * FAILED/EXPIRED one is history — a same-rail retry (decline → HELD → pay
+ * again) mints a FRESH provider transaction on the next attempt (S4: the
+ * old idem-only dedup resurrected the dead intent and stranded the fan in
+ * PAYMENT_PENDING on a transaction that could never capture). */
+export function createIntent(orderId: string, rail: RailId, amountMinor: number, ccy: string): { intent_id: string; provider_txn_id: string; idem_key: string; attempt: number } {
   const idemKey = `idem:${orderId}:${rail}`;
-  const existing = db.query("SELECT * FROM intents WHERE idem_key = ?").get(idemKey) as { id: string; provider_txn_id: string; state: string } | undefined;
-  if (existing) return { intent_id: existing.id, provider_txn_id: existing.provider_txn_id, idem_key: idemKey };
+  const live = db.query("SELECT * FROM intents WHERE idem_key = ? AND state = 'LIVE'").get(idemKey) as { id: string; provider_txn_id: string; attempt: number } | undefined;
+  if (live) return { intent_id: live.id, provider_txn_id: live.provider_txn_id, idem_key: idemKey, attempt: live.attempt };
 
-  const digest = hmac("sha256", RAIL_SECRETS[rail], idemKey);
+  const attempt = 1 + ((db.query("SELECT COUNT(*) AS c FROM intents WHERE order_id = ? AND rail = ?").get(orderId, rail) as { c: number }).c);
+  const digest = hmac("sha256", RAIL_SECRETS[rail], `${idemKey}:${attempt}`);
   const providerTxnId = `${RAILS[rail].id.toUpperCase()}-${digest.slice(0, 12).toUpperCase()}`;
   const intentId = `pi_${digest.slice(12, 24)}`;
   db.run(
-    "INSERT INTO intents (id, order_id, rail, idem_key, provider_txn_id, amount_minor, ccy, state, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-    [intentId, orderId, rail, idemKey, providerTxnId, amountMinor, ccy, "LIVE", now()],
+    "INSERT INTO intents (id, order_id, rail, idem_key, provider_txn_id, amount_minor, ccy, state, created_at, attempt) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    [intentId, orderId, rail, idemKey, providerTxnId, amountMinor, ccy, "LIVE", now(), attempt],
   );
   db.run("UPDATE rails_state SET intents = intents + 1 WHERE rail = ?", [rail === "ozow" ? "paystack" : rail]);
-  return { intent_id: intentId, provider_txn_id: providerTxnId, idem_key: idemKey };
+  return { intent_id: intentId, provider_txn_id: providerTxnId, idem_key: idemKey, attempt };
 }
 
 export interface SandboxOutcome {
@@ -207,35 +212,70 @@ export function sandboxPay(rail: RailId, intent: { id: string; provider_txn_id: 
   }
 }
 
-/** The webhook processing core — also the entry the HTTP endpoint calls.
- * Verifies signature, dedups, and commits the ledger atomically. */
-export function handleWebhookInternal(rail: RailId, headers: Record<string, string>, body: string): { received: boolean; deduped: boolean; error?: string } {
-  const verified = verifyWebhook(rail, headers, body);
-  if (!verified.ok) return { received: false, deduped: false, error: verified.error };
-  if (verified.deduped) return { received: true, deduped: true };
-
-  if (verified.kind === "failed") {
-    applyDecline(rail, verified.payment_ref);
-    return { received: true, deduped: false };
-  }
-  applyCapture(rail, verified.payment_ref, verified.provider_event_id, verified.receipt_hash);
-  return { received: true, deduped: false };
+/** What one verified webhook did to the order (S4: the harness and the ops
+ * console assert on these — captured / declined / late_money_refunded /
+ * already_settled / ignored). latency_ms is ENGINE-measured: arrival at this
+ * handler → atomic commit (the commit IS the ISSUED moment). */
+export interface WebhookOutcome {
+  received: boolean;
+  deduped: boolean;
+  error?: string;
+  outcome?: "captured" | "declined" | "late_money_refunded" | "already_settled" | "ignored";
+  order_id?: string;
+  order_state?: string;
+  latency_ms?: number;
+  late_money?: boolean;
 }
 
+/** The webhook processing core — also the entry the HTTP endpoint calls.
+ * Verifies signature (forged → rejected counter, no receipt, no side
+ * effects), dedups by provider event id, and commits the ledger atomically.
+ * The S4 clock (webhook→ISSUED) starts at entry. */
+export function handleWebhookInternal(rail: RailId, headers: Record<string, string>, body: string): WebhookOutcome {
+  const t0 = Date.now(); // webhook arrival — the S4 acceptance clock
+  const verified = verifyWebhook(rail, headers, body);
+  if (!verified.ok) {
+    // forged/tampered signature: ops-visible counter, nothing else touches
+    db.run("UPDATE rails_state SET rejected_webhooks = rejected_webhooks + 1 WHERE rail = ?", [rail === "ozow" ? "paystack" : rail]);
+    return { received: false, deduped: false, error: verified.error, outcome: "ignored" };
+  }
+  if (verified.deduped) return { received: true, deduped: true, outcome: "already_settled" };
+
+  if (verified.kind === "failed") {
+    return { received: true, deduped: false, ...applyDecline(rail, verified.payment_ref) };
+  }
+  return { received: true, deduped: false, ...applyCapture(rail, verified.payment_ref, verified.provider_event_id, verified.receipt_hash, t0) };
+}
+
+type CaptureResult = Pick<WebhookOutcome, "outcome" | "order_id" | "order_state" | "latency_ms" | "late_money">;
+
 /** CONFIRM → atomic commit: PaymentCaptured + FeesAndSplitsAccrued +
- * OrderCommitted + PAID/ISSUED + pass issuance, in one SQLite transaction. */
-function applyCapture(rail: RailId, providerTxnId: string, providerEventId: string, receiptHash: string) {
+ * OrderCommitted + PAID/ISSUED + pass issuance, in one SQLite transaction.
+ *
+ * S4 state discipline — the ONLY capture-legal order state is PAYMENT_PENDING:
+ *  · PAYMENT_PENDING → normal capture (timing stamped, engine-measured).
+ *  · EXPIRED → LATE MONEY: the confirmation landed after the 480s hold TTL
+ *    reclaimed the seats (they may already be resold). The fan's money moved,
+ *    so the capture is recorded honestly and AUTO-REFUNDED in the same
+ *    transaction; the order goes REVERSED and ZERO rights are issued —
+ *    double-issuing a reclaimed seat is the oversell of the payment domain.
+ *  · anything else → no-op (defensive; the intent filter already requires LIVE). */
+function applyCapture(rail: RailId, providerTxnId: string, providerEventId: string, receiptHash: string, t0: number): CaptureResult {
   const intent = db.query("SELECT * FROM intents WHERE provider_txn_id = ? AND state = 'LIVE'").get(providerTxnId) as
     | { id: string; order_id: string; rail: string; amount_minor: number; ccy: string }
     | undefined;
-  if (!intent) return; // unknown/late webhook — receipt already stored
+  if (!intent) return { outcome: "ignored" }; // unknown/late webhook — receipt already stored
 
   const order = db.query("SELECT * FROM orders WHERE id = ?").get(intent.order_id) as
     | { id: string; event_id: string; tier_id: string; qty: number; state: string; fan_user_id: string; correlation_id: string; device_token: string; total_minor: number; quote_json: string }
     | undefined;
-  if (!order) return;
+  if (!order) return { outcome: "ignored" };
   // duplicate commit guard (view 12 CONTROL: no duplicate capture)
-  if (order.state === "PAID_ISSUED" || order.state === "REVERSED") return;
+  if (order.state === "PAID_ISSUED" || order.state === "REVERSED")
+    return { outcome: "already_settled", order_id: order.id, order_state: order.state };
+
+  if (order.state === "EXPIRED") return lateMoneyRefund(rail, intent, order, providerEventId, receiptHash, t0);
+  if (order.state !== "PAYMENT_PENDING") return { outcome: "ignored", order_id: order.id, order_state: order.state };
 
   const event = db.query("SELECT * FROM events WHERE id = ?").get(order.event_id) as {
     id: string; market: Market; artist_share_bps: number; venue_share_bps: number; currency: string;
@@ -243,6 +283,7 @@ function applyCapture(rail: RailId, providerTxnId: string, providerEventId: stri
   const pricingQuote = JSON.parse(order.quote_json) as ReturnType<typeof quote>;
 
   const paymentId = `pay_${randomBytes(8).toString("hex")}`;
+  let latencyMs = 0;
   const tx = db.transaction(() => {
     // 1. capture
     appendEvent({ kind: "payment_captured", payment_id: paymentId, intent_id: intent.id, provider_txn_id: providerTxnId, rail, amount: intent.amount_minor, ccy: intent.ccy, webhook_receipt_hash: receiptHash });
@@ -274,22 +315,67 @@ function applyCapture(rail: RailId, providerTxnId: string, providerEventId: stri
     db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy) VALUES (?,?,?,?,?,?,?)", [rail, now().slice(0, 10), providerTxnId, intent.amount_minor, pspFee, intent.amount_minor - pspFee, intent.ccy]);
     db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy) VALUES (?,?,?,?)", [rail, now().slice(0, 10), intent.amount_minor - pspFee, intent.ccy]);
     db.run("UPDATE rails_state SET captures = captures + 1 WHERE rail = ?", [rail === "ozow" ? "paystack" : rail]);
+    // 7. S4 timing: arrival → atomic commit (the commit IS the ISSUED moment)
+    latencyMs = Date.now() - t0;
+    db.run("UPDATE intents SET webhook_received_at = ?, captured_at = ?, capture_latency_ms = ? WHERE id = ?", [new Date(t0).toISOString(), now(), latencyMs, intent.id]);
   });
   try {
     tx();
   } catch (err) {
     console.error(`[webhook] capture failed for ${providerTxnId}:`, err);
+    return { outcome: "ignored", order_id: order.id, order_state: order.state };
   }
+  return { outcome: "captured", order_id: order.id, order_state: "PAID_ISSUED", latency_ms: latencyMs, late_money: false };
 }
 
-/** Decline path (view 12): PAYMENT_PENDING → HELD if hold alive, else EXPIRED. */
-function applyDecline(rail: RailId, providerTxnId: string) {
+/** LATE MONEY (S4): verified success webhook that lands AFTER the hold TTL
+ * reclaimed the seats (order EXPIRED). The money is real, the order is not —
+ * capture + auto-refund in ONE transaction, order → REVERSED, and NO rights
+ * are issued (order_committed and issuance are skipped entirely; the seats
+ * may already belong to another fan). PSP/bank rows keep three-way recon
+ * symmetric — the ledger's refund event carries the money-out fact. */
+function lateMoneyRefund(
+  rail: RailId,
+  intent: { id: string; order_id: string; amount_minor: number; ccy: string },
+  order: { id: string },
+  _providerEventId: string,
+  receiptHash: string,
+  t0: number,
+): CaptureResult {
+  const paymentId = `pay_${randomBytes(8).toString("hex")}`;
+  const refundId = `ref_${randomBytes(6).toString("hex")}`;
+  let latencyMs = 0;
+  const tx = db.transaction(() => {
+    appendEvent({ kind: "payment_captured", payment_id: paymentId, intent_id: intent.id, provider_txn_id: `late-${intent.id}`, rail, amount: intent.amount_minor, ccy: intent.ccy, webhook_receipt_hash: receiptHash, late_money: true });
+    appendEvent({ kind: "refund_issued", refund_id: refundId, payment_id: paymentId, rail, ccy: intent.ccy, amount: intent.amount_minor, reason: "late_money_auto_refund: confirmation landed after hold TTL — seats already reclaimed" });
+    db.run("UPDATE intents SET state = 'CAPTURED', late_money = 1, webhook_received_at = ?, captured_at = ?, capture_latency_ms = ? WHERE id = ?", [new Date(t0).toISOString(), now(), (latencyMs = Date.now() - t0), intent.id]);
+    db.run("UPDATE orders SET state = 'REVERSED', updated_at = ? WHERE id = ?", [now(), order.id]);
+    db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy) VALUES (?,?,?,?,?,?,?)", [rail, now().slice(0, 10), `late-${intent.id}`, intent.amount_minor, 0, intent.amount_minor, intent.ccy]);
+    db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy) VALUES (?,?,?,?)", [rail, now().slice(0, 10), intent.amount_minor, intent.ccy]);
+    db.run("UPDATE rails_state SET captures = captures + 1 WHERE rail = ?", [rail === "ozow" ? "paystack" : rail]);
+  });
+  try {
+    tx();
+  } catch (err) {
+    console.error(`[webhook] late-money refund failed for ${intent.id}:`, err);
+    return { outcome: "ignored", order_id: order.id };
+  }
+  console.log(`[webhook] late money ${paymentId} on ${order.id} — captured ${intent.amount_minor} ${intent.ccy} and auto-refunded (hold TTL already reclaimed the seats; no rights issued)`);
+  return { outcome: "late_money_refunded", order_id: order.id, order_state: "REVERSED", latency_ms: latencyMs, late_money: true };
+}
+
+/** Decline path (view 12): PAYMENT_PENDING → HELD if hold alive, else EXPIRED.
+ * The intent is FAILED — a same-rail retry mints a fresh one (createIntent). */
+function applyDecline(rail: RailId, providerTxnId: string): CaptureResult {
   const intent = db.query("SELECT * FROM intents WHERE provider_txn_id = ? AND state = 'LIVE'").get(providerTxnId) as { id: string; order_id: string } | undefined;
-  if (!intent) return;
+  if (!intent) return { outcome: "ignored" };
   const order = db.query("SELECT id, state FROM orders WHERE id = ?").get(intent.order_id) as { id: string; state: string } | undefined;
-  if (!order || order.state !== "PAYMENT_PENDING") return;
+  if (!order || order.state !== "PAYMENT_PENDING") return { outcome: "ignored", order_id: order?.id, order_state: order?.state };
   db.run("UPDATE intents SET state = 'FAILED' WHERE id = ?", [intent.id]);
+  db.run("UPDATE rails_state SET declines = declines + 1 WHERE rail = ?", [rail === "ozow" ? "paystack" : rail]);
   const hold = db.query("SELECT id, state, expires_at FROM holds WHERE order_id = ?").get(order.id) as { state: string; expires_at: string } | undefined;
   const holdAlive = hold?.state === "ACTIVE" && new Date(hold.expires_at) > new Date();
-  db.run("UPDATE orders SET state = ?, updated_at = ? WHERE id = ?", [holdAlive ? "HELD" : "EXPIRED", now(), order.id]);
+  const nextState = holdAlive ? "HELD" : "EXPIRED";
+  db.run("UPDATE orders SET state = ?, updated_at = ? WHERE id = ?", [nextState, now(), order.id]);
+  return { outcome: "declined", order_id: order.id, order_state: nextState };
 }

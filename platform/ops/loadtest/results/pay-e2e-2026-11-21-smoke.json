@@ -1,0 +1,235 @@
+{
+ "run": {
+  "date": "2026-11-21T13:17:38.777Z",
+  "smoke": true,
+  "phase": "arm",
+  "arm_wall_sec": 8,
+  "fire_wall_sec": 0,
+  "workers": 5,
+  "seats_per_fixture": 400,
+  "budget_ms": 5000,
+  "late_hold_t0": null,
+  "cohorts": {
+   "approve": 30,
+   "replay": 4,
+   "forged": 3,
+   "decline": 4,
+   "retry": 2,
+   "delayedPaynow": 3,
+   "delayedPaystack": 2,
+   "latePerRail": 0,
+   "late_per_rail": 0
+  },
+  "fixtures": {
+   "zw": "pay-e2e-smoke-zw",
+   "za": "pay-e2e-smoke-za"
+  }
+ },
+ "outcomes": {
+  "approve_issued": 60,
+  "decline_held": 8,
+  "retry_captured_fresh_intent": 4,
+  "forged_rejected": 6,
+  "replay_deduped": 8,
+  "delayed_honored": 5
+ },
+ "expected_outcomes": {
+  "approve_issued": 60,
+  "replay_deduped": 8,
+  "forged_rejected": 6,
+  "decline_held": 8,
+  "retry_captured_fresh_intent": 4,
+  "delayed_honored": 5
+ },
+ "cohort_verdicts": {
+  "cohortOk": true,
+  "latencyOk": true,
+  "replayAuditOk": true,
+  "lateOk": true,
+  "railsMatch": true,
+  "invariantsOk": true,
+  "reconOk": true
+ },
+ "requests": {
+  "total": 410,
+  "statuses": {
+   "200": 160,
+   "201": 249,
+   "403": 1
+  }
+ },
+ "http_latency_ms": {
+  "p50": 1,
+  "p95": 6,
+  "max": 17
+ },
+ "engine_metrics": {
+  "budget_ms": 5000,
+  "rails": [
+   {
+    "rail": "ozow",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   },
+   {
+    "rail": "paynow",
+    "intents": 43,
+    "captures": 39,
+    "declines": 4,
+    "deduped_webhooks": 8,
+    "rejected_webhooks": 3
+   },
+   {
+    "rail": "paypal",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   },
+   {
+    "rail": "paystack",
+    "intents": 42,
+    "captures": 38,
+    "declines": 4,
+    "deduped_webhooks": 8,
+    "rejected_webhooks": 3
+   },
+   {
+    "rail": "stripe",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   }
+  ],
+  "webhook_to_issued": {
+   "all": {
+    "n": 77,
+    "p50": 1,
+    "p95": 1,
+    "p99": 2,
+    "max": 2
+   },
+   "paynow": {
+    "n": 39,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "paystack": {
+    "n": 38,
+    "p50": 1,
+    "p95": 1,
+    "p99": 2,
+    "max": 2
+   },
+   "within_budget": true
+  },
+  "delayed_momo": {
+   "count": 5,
+   "delays_ms": {
+    "n": 5,
+    "p50": 5001,
+    "p95": 6002,
+    "p99": 6002,
+    "max": 6002
+   },
+   "confirm_latency": {
+    "n": 5,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "confirm_within_budget": true
+  },
+  "replay_audit": {
+   "captured_intents": 77,
+   "ledger_entries": 77,
+   "exactly_one_each": true,
+   "multi_entry_intents": []
+  },
+  "late_money": {
+   "count": 0,
+   "auto_refunded": true,
+   "rights_issued": 0,
+   "orders_reversed": 0
+  },
+  "retries": {
+   "multi_attempt_intents": 4
+  },
+  "invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "journal_len": 397
+  },
+  "reconciliation": {
+   "ok": true,
+   "discrepancies": []
+  }
+ },
+ "rails_state": {
+  "paynow": {
+   "intents": 43,
+   "captures": 39,
+   "deduped": 8,
+   "rejected": 3,
+   "declines": 4
+  },
+  "paystack": {
+   "intents": 42,
+   "captures": 38,
+   "deduped": 8,
+   "rejected": 3,
+   "declines": 4
+  }
+ },
+ "rails_state_expected": {
+  "paynow": {
+   "intents": 43,
+   "captures": 39,
+   "deduped": 8,
+   "rejected": 3,
+   "declines": 4
+  },
+  "paystack": {
+   "intents": 42,
+   "captures": 38,
+   "deduped": 8,
+   "rejected": 3,
+   "declines": 4
+  }
+ },
+ "conservation": [
+  {
+   "fixture": "pay-e2e-smoke-zw",
+   "capacity": 400,
+   "remaining": 338,
+   "sold": 58,
+   "held": 4,
+   "accounted": 400,
+   "ok": true
+  },
+  {
+   "fixture": "pay-e2e-smoke-za",
+   "capacity": 400,
+   "remaining": 340,
+   "sold": 56,
+   "held": 4,
+   "accounted": 400,
+   "ok": true
+  }
+ ],
+ "late_money_detail": [],
+ "errors": {
+  "unexpected": 0
+ }
+}

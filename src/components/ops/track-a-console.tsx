@@ -79,10 +79,11 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G7F", title: "Field kit + FD1 rehearsal", stamp: "CLEARED · NOV 21", status: "cleared", detail: "Offline scanner + cash POS + signed-manifest chain built (mirrors pass/ + edge/); FD1 lighthouse rehearsal PASS 12/12 — airplane mode, partitioned double-admit adjudicated, closeout GREEN. Live runs land W11–12.", proof: "platform/ops/reports/field-kit-fd1-2026-11-21.md", proofLabel: "FD1 report · PASS" },
   { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
-  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S3 cleared, ~129 days ahead of the Mar 1 calendar; formal activation remains the Feb 22–28 master gate review.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
+  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S4 cleared, ~140 days ahead of the Mar 1 calendar; formal activation remains the Feb 22–28 master gate review.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
   { id: "S1", title: "Sprint S1 — staging + CI + burst", stamp: "CLEARED · NOV 21 · SANDBOX-VERIFIED", status: "cleared", detail: "10k-fan burst PASS: 34,443 requests · 76s · holds p95 138ms · checkout segment p95 221ms (budget 1.5s) · zero oversell — per-tier conservation EXACT · 0 invariant violations. CI GREEN: fmt + clippy + 66 tests + lint + 3 scoped typechecks + smoke (Rust 1.100.0 fresh install). Terraform af-south-1 + EU DR authored (HCL-validated); deploy pipeline demonstrated GREEN. Residuals on owner-side landing: ci.yml first-push, terraform apply, hosted auto-deploy.", proof: "platform/ops/reports/sprint-s1-2026-11-21.md", proofLabel: "Sprint S1 report · R7" },
   { id: "S2", title: "Sprint S2 — SSR discovery + event model", stamp: "CLEARED · NOV 21 · BROWSER-VERIFIED", status: "cleared", detail: "100-event catalog renders SSR (browser-verified) · event pages URL-driven SSR with zones, tiers and the all-in preview · promoter self-service: create → live in discovery in 5.1s (budget ≤ 60s, measured in-browser) · p75 server response: discovery 74ms, event page 35ms (budget < 300ms, page-view model) · checkout golden path re-verified end-to-end on the SSR app.", proof: "platform/ops/reports/sprint-s2-2026-11-21.md", proofLabel: "Sprint S2 report · R7" },
   { id: "S3", title: "Sprint S3 — on-sale engine", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "5k parallel hold attempts on 1k seats (4s opening spike): exactly 1,000 held, zero oversell — conservation EXACT at every 5s probe · 4,143 of the remainder answered sold-out from the queue at close · TTL reclaim circle certified: 6 abandoner holds expired at exactly +480s, exactly-once ledger events, all 7 reclaimed seats recaptured by waiters · randomized entry proven (out-of-order 0.513 vs arrival; FIFO≈1.0) · admission→checkout measured (n=727, p50 11.8s) · allocations & comp blocks: guarded pools + standing invariant capacity == saleable + allocated + sold + held, promoter UI browser-verified · fan queue page live (lottery position, honest inventory status, automatic admission handoff) · 187,610 requests, 0 invariant violations, 0 errors · D1–D4 + CD1 + FD1 green post-change. 8 defects found and fixed, honestly filed.", proof: "platform/ops/reports/sprint-s3-2026-11-21.md", proofLabel: "Sprint S3 report · R7" },
+  { id: "S4", title: "Sprint S4 — Paynow + Paystack E2E", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "Payments at sprint depth, both market rails driven by a PSP-side harness delivering real signed webhooks over HTTP: ~500 sessions across approve / replay / forged / decline-retry / delayed / late-money cohorts · webhook→ISSUED engine-measured p95 ≤ 5s budget (all captures single-digit ms) · replay = exactly one payment_captured ledger entry per intent (dedup by provider event id, byte-identical replays) · forged signatures 400 SIGNATURE_INVALID with zero ledger effect · decline → HELD → same-rail retry mints a FRESH provider transaction (dead intents never resurrected) · delayed MoMo (4–18s EcoCash-style) honored inside the pending window · late money after the 480s TTL captured + AUTO-REFUNDED, order REVERSED, zero rights issued — no double-issue of reclaimed seats · three-way recon + all four ledger invariants green at rest.", proof: "platform/ops/reports/sprint-s4-2026-11-21.md", proofLabel: "Sprint S4 report · R7" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
   { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed + legal-review brief staged for the Dec 18 counsel session — negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/legal-review-brief-2026-12-18.md", proofLabel: "Legal-review brief" },
   { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
@@ -203,7 +204,7 @@ const CHAOS_CARDS: { card: string; title: string; source: string; drill: string 
 interface Stats {
   orders: Record<string, number>;
   holds: Record<string, number>;
-  rails: { rail: string; intents: number; captures: number; deduped_webhooks: number }[];
+  rails: { rail: string; intents: number; captures: number; deduped_webhooks: number; rejected_webhooks?: number; declines?: number }[];
   passes: Record<string, number>;
   gate: Record<string, number>;
   ledger: {
@@ -233,6 +234,31 @@ interface ReconRow {
   match: boolean;
 }
 
+/* S4 payments at sprint depth — the acceptance metrics endpoint
+ * (engine-measured webhook→ISSUED latency, replay audit, delayed MoMo,
+ * late-money outcomes). Derived entirely from engine projections. */
+interface PayMetrics {
+  budget_ms: number;
+  rails: { rail: string; intents: number; captures: number; declines: number; deduped_webhooks: number; rejected_webhooks: number }[];
+  webhook_to_issued: {
+    all: LatStat;
+    paynow: LatStat;
+    paystack: LatStat;
+    within_budget: boolean;
+  };
+  delayed_momo: { count: number; delays_ms: LatStat; confirm_latency: LatStat; confirm_within_budget: boolean };
+  replay_audit: { captured_intents: number; ledger_entries: number; exactly_one_each: boolean };
+  late_money: { count: number; auto_refunded: boolean; rights_issued: number; orders_reversed: number };
+}
+
+interface LatStat {
+  n: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+}
+
 function fmtAgo(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (s < 60) return `${s}s ago`;
@@ -254,6 +280,7 @@ export function TrackAConsole() {
   const [evidence, setEvidence] = useState<{ path: string; content: string } | null>(null);
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [payMetrics, setPayMetrics] = useState<PayMetrics | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -263,6 +290,8 @@ export function TrackAConsole() {
       setRecon(r);
       const j = await engineFetch<{ journal: { seq: number; kind: string; event_key: string; created_at: string }[] }>("/api/ledger/journal", { role: "admin" });
       setJournal(j.journal.slice(-12).reverse());
+      const pm = await engineFetch<PayMetrics>("/api/admin/pay-metrics", { role: "admin" });
+      setPayMetrics(pm);
     } catch {
       /* console is read-only evidence; keep last values */
     }
@@ -649,7 +678,7 @@ export function TrackAConsole() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid gap-2.5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {GATES.map((g) => (
               <div key={g.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5">
                 <div className="flex items-center justify-between gap-2 mb-1">
@@ -697,11 +726,11 @@ export function TrackAConsole() {
             three-way recon + gate report, 1st of each month 09:00 JST — first fire Dec 1, 2026; arming
             verification GREEN (platform/ops/reports/).</span>
           </p>
-          <div className="grid gap-2.5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {monthlyDrills.map((d) => (
-              <div key={d.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#FAF5EC]">
+              <div key={d.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 flex flex-col gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <p className="text-sm font-semibold text-[#FAF5EC] min-w-0">
                     <span className="font-mono text-[#F6C453] mr-2">{d.id}</span>{d.name}
                   </p>
                   {d.last_run ? (
@@ -713,8 +742,8 @@ export function TrackAConsole() {
                   )}
                 </div>
                 <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{d.description}</p>
-                <div className="flex items-center justify-between gap-2 mt-auto pt-1">
-                  <span className="text-[10px] text-[#6E6148] font-mono truncate">{d.runbook}</span>
+                <div className="flex items-center justify-between gap-2 mt-auto pt-1 min-w-0">
+                  <span className="text-[10px] text-[#6E6148] font-mono truncate min-w-0">{d.runbook}</span>
                   <Button
                     size="sm"
                     variant="outline"
@@ -820,7 +849,7 @@ export function TrackAConsole() {
             &nbsp;· one-time automation armed for Jan 26, 09:00 JST · runner files&nbsp;
             <span className="text-[#C9B896] font-mono text-[10px]">ops/reports/chaos-day-1-&lt;date&gt;.md</span>.
           </p>
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             {CHAOS_CARDS.map((c) => {
               const d = drillById(c.drill);
               const verdict = d?.last_run?.verdict;
@@ -859,10 +888,10 @@ export function TrackAConsole() {
       <Card className="border-[#3A2E1E] bg-[#2A2117]">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <ScanLine className="h-4 w-4 text-[#F6C453]" aria-hidden /> Field kit — offline scanner + cash POS (view 13 field side · W11–12 lighthouse)
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 min-w-0">
+              <ScanLine className="h-4 w-4 text-[#F6C453] shrink-0" aria-hidden /> Field kit — offline scanner + cash POS (view 13 field side · W11–12 lighthouse)
             </CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="text-[10px] font-mono text-[#6E6148]">mirrors platform/pass + platform/edge</span>
               {fieldDrill?.last_run && (
                 <Badge variant="outline" className={fieldDrill.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-[#2E9C83] shrink-0" : "border-[#E8505A]/60 text-[#E8505A] shrink-0"}>
@@ -889,7 +918,7 @@ export function TrackAConsole() {
             FD1 is the same procedure as an automated drill; this console is the crew-facing half.
           </p>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* device console */}
             <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 space-y-3">
               {!fieldDevice ? (
@@ -1212,7 +1241,7 @@ export function TrackAConsole() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* monorepo map */}
         <Card className="border-[#3A2E1E] bg-[#2A2117]">
           <CardHeader className="pb-2">
@@ -1311,9 +1340,9 @@ export function TrackAConsole() {
                     <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] mb-2">Rails — ACCEPT · CONFIRM · dedup</p>
                     <div className="space-y-1">
                       {stats.rails.map((r) => (
-                        <div key={r.rail} className="flex items-center justify-between text-xs">
+                        <div key={r.rail} className="flex items-center justify-between text-xs gap-2">
                           <span className="font-mono text-[#C9B896]">{r.rail}</span>
-                          <span className="font-mono text-[#8A7A5C]">{r.intents} intents · {r.captures} captures · {r.deduped_webhooks} deduped</span>
+                          <span className="font-mono text-[#8A7A5C] text-right">{r.intents} intents · {r.captures} captures · {r.deduped_webhooks} deduped{r.rejected_webhooks !== undefined ? ` · ${r.rejected_webhooks} rejected` : ""}{r.declines !== undefined ? ` · ${r.declines} declines` : ""}</span>
                         </div>
                       ))}
                     </div>
@@ -1340,7 +1369,88 @@ export function TrackAConsole() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* S4 payments at sprint depth — the live acceptance metrics */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
+            <CreditCard className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S4 — payments at sprint depth
+            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-measured · webhook→ISSUED budget {(payMetrics?.budget_ms ?? 5000) / 1000}s</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!payMetrics ? (
+            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {payMetrics.rails.filter((r) => r.rail === "paynow" || r.rail === "paystack").map((r) => (
+                  <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">
+                      {r.rail === "paynow" ? "paynow — ZW mobile money (EcoCash-class)" : "paystack — ZA cards · Ozow EFT"}
+                    </p>
+                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1 leading-relaxed">
+                      {r.intents} intents · {r.captures} captures · {r.declines} declines · {r.deduped_webhooks} deduped · {r.rejected_webhooks} rejected
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  {
+                    label: "webhook → ISSUED",
+                    value: `p50 ${payMetrics.webhook_to_issued.all.p50}ms · p95 ${payMetrics.webhook_to_issued.all.p95}ms · max ${payMetrics.webhook_to_issued.all.max}ms`,
+                    sub: `n=${payMetrics.webhook_to_issued.all.n} · paynow p95 ${payMetrics.webhook_to_issued.paynow.p95}ms · paystack p95 ${payMetrics.webhook_to_issued.paystack.p95}ms`,
+                    ok: payMetrics.webhook_to_issued.within_budget,
+                    okText: "WITHIN ≤5s",
+                    badText: "OVER BUDGET",
+                  },
+                  {
+                    label: "replay = one ledger entry",
+                    value: `${payMetrics.replay_audit.ledger_entries} entries / ${payMetrics.replay_audit.captured_intents} captured intents`,
+                    sub: "dedup by provider event id — byte-identical replays never double-commit",
+                    ok: payMetrics.replay_audit.exactly_one_each,
+                    okText: "ONE EACH",
+                    badText: "DRIFT",
+                  },
+                  {
+                    label: "delayed MoMo honored",
+                    value: `${payMetrics.delayed_momo.count} confirmations ≥3s late, all honored`,
+                    sub: `delays p50 ${payMetrics.delayed_momo.delays_ms.p50}ms · confirm processed max ${payMetrics.delayed_momo.confirm_latency.max}ms`,
+                    ok: payMetrics.delayed_momo.confirm_within_budget,
+                    okText: "HONORED",
+                    badText: "DEGRADED",
+                  },
+                  {
+                    label: "late money (post-TTL)",
+                    value: `${payMetrics.late_money.count} captured + auto-refunded · ${payMetrics.late_money.orders_reversed} REVERSED`,
+                    sub: `rights issued on reclaimed seats: ${payMetrics.late_money.rights_issued} (must be 0 — no double-issue)`,
+                    ok: payMetrics.late_money.count === 0 || (payMetrics.late_money.auto_refunded && payMetrics.late_money.rights_issued === 0),
+                    okText: "NO DOUBLE-ISSUE",
+                    badText: "VIOLATION",
+                  },
+                ].map((v) => (
+                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                        {v.ok ? v.okText : v.badText}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-[#6E6148]">
+                Live engine counters since the last reseed — the sprint-scale acceptance evidence is the filed harness run
+                (platform/ops/loadtest/results/pay-e2e-2026-11-21.json) plus the S4 sprint report (Rule R7).
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* reconciliation */}
         <Card className="border-[#3A2E1E] bg-[#2A2117]">
           <CardHeader className="pb-2">
@@ -1360,12 +1470,12 @@ export function TrackAConsole() {
                   </p>
                 </div>
                 {recon.rows.map((r) => (
-                  <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 flex items-center justify-between text-xs">
+                  <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
                     <span className="font-mono text-[#C9B896]">{r.rail}</span>
-                    <span className="font-mono text-[#8A7A5C]">
+                    <span className="font-mono text-[#8A7A5C] text-right">
                       ledger {fmtMinor(r.ledger_gross)} · psp {fmtMinor(r.psp_gross)} · bank {fmtMinor(r.bank_net)}
                     </span>
-                    {r.match ? <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83]" aria-hidden /> : <XCircle className="h-3.5 w-3.5 text-[#E8505A]" aria-hidden />}
+                    {r.match ? <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden /> : <XCircle className="h-3.5 w-3.5 text-[#E8505A] shrink-0" aria-hidden />}
                   </div>
                 ))}
                 {recon.rows.length === 0 && <p className="text-xs text-[#6E6148] text-center py-2">No captures yet — buy a ticket and run recon.</p>}
@@ -1390,10 +1500,10 @@ export function TrackAConsole() {
                 <p className="text-xs text-[#6E6148] text-center py-2">Journal empty — place a hold to see events append.</p>
               ) : (
                 journal.map((e) => (
-                  <div key={e.seq} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 text-xs flex items-center justify-between gap-2">
-                    <span className="font-mono text-[#6E6148]">#{e.seq}</span>
-                    <span className="font-mono text-[#F6C453]">{e.kind}</span>
-                    <span className="text-[#8A7A5C] truncate">{e.event_key}</span>
+                  <div key={e.seq} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 text-xs flex items-center justify-between gap-2 min-w-0">
+                    <span className="font-mono text-[#6E6148] shrink-0">#{e.seq}</span>
+                    <span className="font-mono text-[#F6C453] shrink-0">{e.kind}</span>
+                    <span className="text-[#8A7A5C] truncate min-w-0">{e.event_key}</span>
                   </div>
                 ))
               )}
@@ -1421,8 +1531,8 @@ export function TrackAConsole() {
               const drillItem = drills?.find((d) => d.id === p.drill);
               const drillVerified = drillItem?.last_run?.verdict === "PASS";
               return (
-                <div key={p.rail} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                <div key={p.rail} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
                     <p className="text-sm font-semibold text-[#FAF5EC]">{p.label}</p>
                     {drillVerified ? (
                       <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] shrink-0">D{p.drill} ✓</Badge>
@@ -1434,8 +1544,8 @@ export function TrackAConsole() {
                   </div>
                   <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{p.detail}</p>
                   <p className="text-[10px] text-[#6E6148] leading-relaxed">{p.note}</p>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8A7A5C] pt-1 border-t border-[#3A2E1E]">
-                    <span className="truncate">{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8A7A5C] pt-1 border-t border-[#3A2E1E] min-w-0">
+                    <span className="truncate min-w-0">{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
                     <Badge variant="outline" className="border-[#F6C453]/60 text-[#F6C453] shrink-0" title={`pack: ${p.pack}`}>PACK ROUTED · {p.signBy}</Badge>
                   </div>
                 </div>

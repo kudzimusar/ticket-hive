@@ -1,0 +1,266 @@
+{
+ "run": {
+  "date": "2026-11-21T13:25:55.813Z",
+  "smoke": false,
+  "phase": "fire",
+  "arm_wall_sec": 50,
+  "fire_wall_sec": 29,
+  "workers": 10,
+  "seats_per_fixture": 700,
+  "budget_ms": 5000,
+  "late_hold_t0": "2026-11-21T13:17:44.645Z",
+  "cohorts": {
+   "approve": 200,
+   "replay": 20,
+   "forged": 6,
+   "decline": 6,
+   "retry": 3,
+   "delayedPaynow": 12,
+   "delayedPaystack": 6,
+   "latePerRail": 2,
+   "late_per_rail": 2
+  },
+  "fixtures": {
+   "zw": "pay-e2e-zw",
+   "za": "pay-e2e-za"
+  }
+ },
+ "outcomes": {
+  "decline_held": 12,
+  "approve_issued": 400,
+  "retry_captured_fresh_intent": 6,
+  "replay_deduped": 40,
+  "forged_rejected": 12,
+  "queued_then_admitted": 78,
+  "delayed_honored": 18
+ },
+ "expected_outcomes": {
+  "approve_issued": 400,
+  "replay_deduped": 40,
+  "forged_rejected": 12,
+  "decline_held": 12,
+  "retry_captured_fresh_intent": 6,
+  "delayed_honored": 18
+ },
+ "cohort_verdicts": {
+  "cohortOk": true,
+  "latencyOk": true,
+  "replayAuditOk": true,
+  "lateOk": true,
+  "railsMatch": true,
+  "invariantsOk": true,
+  "reconOk": true
+ },
+ "requests": {
+  "total": 2455,
+  "statuses": {
+   "200": 1024,
+   "201": 1352,
+   "202": 78,
+   "403": 1
+  }
+ },
+ "http_latency_ms": {
+  "p50": 1,
+  "p95": 5,
+  "max": 391
+ },
+ "engine_metrics": {
+  "budget_ms": 5000,
+  "rails": [
+   {
+    "rail": "ozow",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   },
+   {
+    "rail": "paynow",
+    "intents": 243,
+    "captures": 237,
+    "declines": 6,
+    "deduped_webhooks": 40,
+    "rejected_webhooks": 6
+   },
+   {
+    "rail": "paypal",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   },
+   {
+    "rail": "paystack",
+    "intents": 237,
+    "captures": 231,
+    "declines": 6,
+    "deduped_webhooks": 40,
+    "rejected_webhooks": 6
+   },
+   {
+    "rail": "stripe",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   }
+  ],
+  "webhook_to_issued": {
+   "all": {
+    "n": 464,
+    "p50": 0,
+    "p95": 1,
+    "p99": 1,
+    "max": 3
+   },
+   "paynow": {
+    "n": 235,
+    "p50": 0,
+    "p95": 1,
+    "p99": 1,
+    "max": 3
+   },
+   "paystack": {
+    "n": 229,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "within_budget": true
+  },
+  "delayed_momo": {
+   "count": 18,
+   "delays_ms": {
+    "n": 18,
+    "p50": 8001,
+    "p95": 15000,
+    "p99": 15000,
+    "max": 15000
+   },
+   "confirm_latency": {
+    "n": 18,
+    "p50": 1,
+    "p95": 3,
+    "p99": 3,
+    "max": 3
+   },
+   "confirm_within_budget": true
+  },
+  "replay_audit": {
+   "captured_intents": 468,
+   "ledger_entries": 468,
+   "exactly_one_each": true,
+   "multi_entry_intents": []
+  },
+  "late_money": {
+   "count": 4,
+   "auto_refunded": true,
+   "rights_issued": 0,
+   "orders_reversed": 4
+  },
+  "retries": {
+   "multi_attempt_intents": 6
+  },
+  "invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "journal_len": 2360
+  },
+  "reconciliation": {
+   "ok": true,
+   "discrepancies": []
+  }
+ },
+ "rails_state": {
+  "paynow": {
+   "intents": 243,
+   "captures": 237,
+   "deduped": 40,
+   "rejected": 6,
+   "declines": 6
+  },
+  "paystack": {
+   "intents": 237,
+   "captures": 231,
+   "deduped": 40,
+   "rejected": 6,
+   "declines": 6
+  }
+ },
+ "rails_state_expected": {
+  "paynow": {
+   "intents": 243,
+   "captures": 237,
+   "deduped": 40,
+   "rejected": 6,
+   "declines": 6
+  },
+  "paystack": {
+   "intents": 237,
+   "captures": 231,
+   "deduped": 40,
+   "rejected": 6,
+   "declines": 6
+  }
+ },
+ "conservation": [
+  {
+   "fixture": "pay-e2e-zw",
+   "capacity": 700,
+   "remaining": 345,
+   "sold": 351,
+   "held": 4,
+   "accounted": 700,
+   "ok": true
+  },
+  {
+   "fixture": "pay-e2e-za",
+   "capacity": 700,
+   "remaining": 354,
+   "sold": 342,
+   "held": 4,
+   "accounted": 700,
+   "ok": true
+  }
+ ],
+ "late_money_detail": [
+  {
+   "rail": "paynow",
+   "orderId": "ord_61bc03a58e808f3b",
+   "outcome": "late_money_refunded",
+   "orderState": "REVERSED",
+   "rightsBefore": 0
+  },
+  {
+   "rail": "paynow",
+   "orderId": "ord_d97c7002cd381afa",
+   "outcome": "late_money_refunded",
+   "orderState": "REVERSED",
+   "rightsBefore": 0
+  },
+  {
+   "rail": "paystack",
+   "orderId": "ord_f7ed41d934a8b686",
+   "outcome": "late_money_refunded",
+   "orderState": "REVERSED",
+   "rightsBefore": 0
+  },
+  {
+   "rail": "paystack",
+   "orderId": "ord_a1e6d711710d802b",
+   "outcome": "late_money_refunded",
+   "orderState": "REVERSED",
+   "rightsBefore": 0
+  }
+ ],
+ "errors": {
+  "unexpected": 0
+ }
+}
