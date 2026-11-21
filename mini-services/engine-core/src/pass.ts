@@ -61,12 +61,35 @@ export function issueRights(orderId: string, eventId: string, tierId: string, qt
   for (let i = 0; i < qty; i++) {
     const id = `aright_${randomBytes(9).toString("hex")}`;
     db.run(
-      "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin) VALUES (?,?,?,?,?,?,?,?,?,'ORDER')",
       [id, orderId, eventId, tierId, randomBytes(32).toString("hex"), "ACTIVE", holderLabel, 0, now()],
     );
     rights.push(id);
   }
   return rights;
+}
+
+/** S7 — issue comp rights from an allocation pool: the SAME credential
+ * system as paid tickets (one rotating-code right per guest, scannable at
+ * every lane, reconcilable against scans), with no sale behind them —
+ * order_id stays NULL and `origin` names the pool kind (view 13: one
+ * credential system; floor views 29–30: door lists + comps console). */
+export function issueCompRights(
+  eventId: string,
+  tierId: string,
+  guests: { name: string }[],
+  origin: "COMP" | "ARTIST" | "PROMO" | "HOLDBACK",
+): { id: string; label: string }[] {
+  const out: { id: string; label: string }[] = [];
+  for (const g of guests) {
+    const id = `aright_${randomBytes(9).toString("hex")}`;
+    db.run(
+      "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin) VALUES (?,NULL,?,?,?,?,?,?,?,?)",
+      [id, eventId, tierId, randomBytes(32).toString("hex"), "ACTIVE", g.name, 0, now(), origin],
+    );
+    out.push({ id, label: g.name });
+  }
+  return out;
 }
 
 export interface DisplayPass {
@@ -101,7 +124,12 @@ export function displayFor(rightId: string): DisplayPass | null {
 
 export function revokeRight(rightId: string, reason: string): boolean {
   const right = db.query("SELECT id, status FROM admission_rights WHERE id = ?").get(rightId) as { id: string; status: string } | undefined;
-  if (!right || right.status !== "ACTIVE") return false;
+  // S7: CONSUMED rights are revocable too — a refunded ticket whose holder
+  // already passed the door dies as a credential (the admission stands in the
+  // append-only scan log; the door list shows the revocation honestly).
+  // Found by the S7 drill: scanned-then-refunded left a live-looking CONSUMED
+  // right on a REVERSED order, breaking "full refund → all rights revoked".
+  if (!right || (right.status !== "ACTIVE" && right.status !== "CONSUMED")) return false;
   db.run("UPDATE admission_rights SET status = 'REVOKED' WHERE id = ?", [rightId]);
   db.run("INSERT OR REPLACE INTO revocations (right_id, reason, revoked_at) VALUES (?,?,?)", [rightId, reason, now()]);
   return true;

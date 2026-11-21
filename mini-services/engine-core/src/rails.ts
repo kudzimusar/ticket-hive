@@ -555,15 +555,20 @@ export function refundInTx(req: RefundRequest): RefundResult {
     [refundId, req.payment_id, cap.order_id, cap.rail, cap.ccy, requested, partial, req.reason, req.source, settled ? "SETTLED" : "ISSUED", req.provider_event_id ?? null, 1, ts, settled ? ts : null],
   );
   if (cap.order_id) {
-    const active = db
-      .query("SELECT id FROM admission_rights WHERE order_id = ? AND status = 'ACTIVE' ORDER BY issued_at, id")
+    // S7: the refund revokes EVERY non-revoked right of the order — including
+    // a right whose holder already passed the door (CONSUMED): the admission
+    // stands in the append-only scan log, but the credential dies and the
+    // door list shows the revocation honestly (S5's "all rights revoked"
+    // contract, closed on the scanned-then-refunded case by the S7 drill).
+    const revocable = db
+      .query("SELECT id FROM admission_rights WHERE order_id = ? AND status IN ('ACTIVE','CONSUMED') ORDER BY issued_at, id")
       .all(cap.order_id) as { id: string }[];
-    const wantRevoke = Math.min(Math.floor((cap.qty * requested) / cap.amount), active.length);
+    const wantRevoke = Math.min(Math.floor((cap.qty * requested) / cap.amount), revocable.length);
     for (let i = 0; i < wantRevoke; i++) {
-      revokeRight(active[i].id, `order refunded (${req.source.toLowerCase()})`);
+      revokeRight(revocable[i].id, `order refunded (${req.source.toLowerCase()})`);
       revoked++;
     }
-    nextState = active.length - wantRevoke === 0 || cap.order_state === "EXPIRED" ? "REVERSED" : cap.order_state;
+    nextState = revocable.length - wantRevoke === 0 || cap.order_state === "EXPIRED" ? "REVERSED" : cap.order_state;
     db.run("UPDATE orders SET state = ?, updated_at = ? WHERE id = ?", [nextState, ts, cap.order_id]);
   }
   // money-out settlement rows (the third recon leg): PSP returns gross to

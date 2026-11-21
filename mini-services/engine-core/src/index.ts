@@ -21,6 +21,8 @@ import {
   displayCode, displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
 import { adjudicateException, fieldBootstrap, fieldCloseout, fieldSync, FieldSyncError, verifyDeviceChain } from "./field";
+import { CompsError, decideComp, doorList, listCompRequests, promoterPulse, requestComps } from "./comps";
+import { SettlementError, settlementExactness, settlementSheet } from "./settlement";
 import { DRILL_CATALOG, runDrill } from "./drills";
 
 const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
@@ -633,14 +635,15 @@ route("GET", "/api/promoter/events", ({ user }) => {
   const events = rows.map((row) => {
     const tiers = db.query("SELECT id, name, price_minor, remaining FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];
     const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED'").get(row.id) as { c: number }).c;
-    const allocated = (db.query("SELECT COALESCE(SUM(qty - released),0) AS a FROM allocations WHERE event_id = ?").get(row.id) as { a: number }).a;
-    const capacity = tiers.reduce((s, t) => s + t.remaining, 0) + sold + allocated;
+    const allocated = (db.query("SELECT COALESCE(SUM(qty - released - issued),0) AS a FROM allocations WHERE event_id = ?").get(row.id) as { a: number }).a;
+    const compIssued = (db.query("SELECT COALESCE(SUM(issued),0) AS c FROM allocations WHERE event_id = ?").get(row.id) as { c: number }).c;
+    const capacity = tiers.reduce((s, t) => s + t.remaining, 0) + sold + allocated + compIssued;
     return {
       id: row.id, slug: row.slug, title: row.title, category: row.category, city: row.city,
       country: row.country, market: row.market, venue: row.venue, starts_at: row.starts_at,
       status: row.status, organizer: row.organizer, currency: row.currency, cover: row.cover,
       tier_count: tiers.length, inventory_remaining: tiers.reduce((s, t) => s + t.remaining, 0),
-      tickets_sold: sold, capacity, allocated, from_price_minor: tiers[0]?.price_minor ?? null,
+      tickets_sold: sold, capacity, allocated, comp_issued: compIssued, from_price_minor: tiers[0]?.price_minor ?? null,
     };
   });
   return json({ events });
@@ -713,8 +716,8 @@ function tierPool(tierId: string) {
   const t = db.query("SELECT * FROM tiers WHERE id = ?").get(tierId) as any;
   if (!t) return null;
   const allocated = (db
-    .query("SELECT COALESCE(SUM(qty - released),0) AS a FROM allocations WHERE tier_id = ?")
-    .get(tierId) as { a: number }).a;
+    .query("SELECT COALESCE(SUM(qty - released - issued),0) AS a, COALESCE(SUM(issued),0) AS ci FROM allocations WHERE tier_id = ?")
+    .get(tierId) as { a: number; ci: number });
   const sold = (db
     .query("SELECT COALESCE(SUM(qty),0) AS s FROM holds WHERE tier_id = ? AND state = 'CONSUMED'")
     .get(tierId) as { s: number }).s;
@@ -723,8 +726,8 @@ function tierPool(tierId: string) {
     .get(tierId) as { h: number }).h;
   return {
     tier_id: t.id, name: t.name, capacity: t.capacity ?? t.remaining + sold,
-    saleable: t.remaining, allocated, sold, held,
-    allocated_pct_of_house: t.capacity ? Math.round((allocated / t.capacity) * 1000) / 10 : 0,
+    saleable: t.remaining, allocated: allocated.a, comp_issued: allocated.ci, sold, held,
+    allocated_pct_of_house: t.capacity ? Math.round((allocated.a / t.capacity) * 1000) / 10 : 0,
   };
 }
 
@@ -755,7 +758,8 @@ route("GET", "/api/promoter/allocations", ({ url, user }) => {
   return json({
     allocations: rows.map((r) => ({
       id: r.id, event_id: r.event_id, tier_id: r.tier_id, kind: r.kind,
-      qty: r.qty, released: r.released, live: r.qty - r.released,
+      qty: r.qty, released: r.released, issued: r.issued ?? 0,
+      live: r.qty - r.released - (r.issued ?? 0),
       note: r.note, created_by: r.created_by, created_at: r.created_at,
     })),
     summaries,
@@ -788,7 +792,7 @@ route("POST", "/api/promoter/allocations", ({ body, user }) => {
 route("POST", "/api/promoter/allocations/:id/release", ({ params, body }) => {
   const row = db.query("SELECT * FROM allocations WHERE id = ?").get(params.id) as any;
   if (!row) return err("NOT_FOUND", "allocation not found", 404);
-  const live = row.qty - row.released;
+  const live = row.qty - row.released - (row.issued ?? 0);
   const n = Math.min(Math.floor(Number(body?.qty ?? live)), live);
   if (!Number.isInteger(n) || n < 1) return err("VALIDATION", `release qty must be between 1 and ${live}`, 400);
   const tx = db.transaction(() => {
@@ -797,6 +801,78 @@ route("POST", "/api/promoter/allocations/:id/release", ({ params, body }) => {
   });
   tx();
   return json({ released: n, tier_pool: tierPool(row.tier_id) });
+});
+
+/* -- S7: door lists + dual-control comps (Phase 1 plan view 8; floor views
+ * 29–30). Comp issuance exists ONLY behind two distinct authorizers; the
+ * door list reconciles check-ins against scans; settlement sheets equal the
+ * ledger to the cent. All promoter+ routes (normalizePath maps /api/promoter/*
+ * to the promoter guard — fan 403s, view 14 RBAC matrix). -- */
+
+route("GET", "/api/promoter/comps", ({ url }) => {
+  const eventId = url.searchParams.get("event_id") ?? undefined;
+  return json({ requests: listCompRequests(eventId) });
+});
+
+route("POST", "/api/promoter/comps", ({ body, user }) => {
+  if (!user) return err("FORBIDDEN", "promoter required", 403);
+  try {
+    const { request, pool } = requestComps(body ?? {}, user);
+    return json({ request, pool }, 201);
+  } catch (e) {
+    if (e instanceof CompsError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+function decideRoute(decision: "authorize" | "deny" | "cancel") {
+  return ({ params, user }: Ctx): Response => {
+    if (!user) return err("FORBIDDEN", "promoter required", 403);
+    try {
+      const out = decideComp(params.id, decision, user);
+      return json(out);
+    } catch (e) {
+      if (e instanceof CompsError) return err(e.code, e.message, e.status);
+      throw e;
+    }
+  };
+}
+
+route("POST", "/api/promoter/comps/:id/authorize", decideRoute("authorize"));
+route("POST", "/api/promoter/comps/:id/deny", decideRoute("deny"));
+route("POST", "/api/promoter/comps/:id/cancel", decideRoute("cancel"));
+
+route("GET", "/api/promoter/door-list", ({ url }) => {
+  const eventId = url.searchParams.get("event_id");
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  try {
+    return json(doorList(eventId));
+  } catch (e) {
+    if (e instanceof CompsError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/promoter/settlement", ({ url }) => {
+  const eventId = url.searchParams.get("event_id");
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  try {
+    return json(settlementSheet(eventId));
+  } catch (e) {
+    if (e instanceof SettlementError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/promoter/pulse", ({ url }) => {
+  const eventId = url.searchParams.get("event_id");
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  try {
+    return json(promoterPulse(eventId));
+  } catch (e) {
+    if (e instanceof CompsError) return err(e.code, e.message, e.status);
+    throw e;
+  }
 });
 
 /* -- ops & ledger (admin) -- */
@@ -1065,6 +1141,84 @@ route("GET", "/api/admin/pass-metrics", () => {
   });
 });
 
+/* -- S7 promoter-ops metrics (admin; the sprint evidence endpoint) -- */
+
+route("GET", "/api/admin/promoter-metrics", () => {
+  const reqByStatus: Record<string, number> = {};
+  for (const r of db.query("SELECT status, COUNT(*) AS c FROM comp_requests GROUP BY status").all() as any[]) reqByStatus[r.status] = r.c;
+  // dual-control enforcement proof: no ISSUED request exists where the two
+  // authorizers are the same user (the engine 409s the attempt — this counts
+  // what actually landed)
+  const singleAuthorizerIssued = (db
+    .query("SELECT COUNT(*) AS c FROM comp_requests WHERE status = 'ISSUED' AND decided_by = requested_by")
+    .get() as { c: number }).c;
+  const issuedRequests = (db.query("SELECT COUNT(*) AS c FROM comp_requests WHERE status = 'ISSUED'").get() as { c: number }).c;
+  const guestsIssued = (db.query("SELECT COUNT(*) AS c FROM door_list_entries").get() as { c: number }).c;
+  const compRights = (db.query("SELECT status, COUNT(*) AS c FROM admission_rights WHERE origin != 'ORDER' GROUP BY status").all() as any[]);
+
+  // door-list reconciliation across every event with a door list
+  const doorEvents = [...new Set((db.query("SELECT DISTINCT event_id AS e FROM door_list_entries").all() as { e: string }[]).map((r) => r.e))];
+  const doorLists = doorEvents.map((eid) => {
+    const dl = doorList(eid);
+    return {
+      event_id: eid,
+      title: dl.event.title,
+      entries: dl.counts.total,
+      checked_in: dl.counts.checked_in,
+      expected: dl.counts.expected,
+      revoked: dl.counts.revoked,
+      tie_out: dl.reconciliation.tie_out,
+    };
+  });
+
+  // settlement exactness across every event with captures
+  const settlement = settlementExactness();
+
+  // live pulse cost (the <5s tick's server side)
+  const t0 = performance.now();
+  const pulseEvent = db
+    .query("SELECT o.event_id AS id FROM orders o JOIN intents i ON i.order_id = o.id WHERE i.state = 'CAPTURED' LIMIT 1")
+    .get() as { id: string } | undefined;
+  if (pulseEvent) promoterPulse(pulseEvent.id);
+  const pulseLatencyMs = Math.round(performance.now() - t0);
+
+  const inventory = inventoryIntegrity();
+  const s7Run = db.query("SELECT run_id, verdict, started_at, duration_ms, summary FROM drill_runs WHERE drill_id = 'S7' ORDER BY started_at DESC LIMIT 1").get() as any;
+
+  return json({
+    dual_control: {
+      requests_by_status: reqByStatus,
+      issued: issuedRequests,
+      single_authorizer_issued: singleAuthorizerIssued, // must be 0 — two DISTINCT authorizers on every issuance
+      guests_issued: guestsIssued,
+      comp_rights_by_status: Object.fromEntries(compRights.map((r) => [r.status, r.c])),
+    },
+    door_lists: {
+      events: doorLists.length,
+      tie_out_all: doorLists.every((d) => d.tie_out),
+      lists: doorLists,
+    },
+    settlement: {
+      events_checked: settlement.events_checked,
+      exact: settlement.exact,
+      identity_ok: settlement.identity_ok,
+      all_exact: settlement.events_checked > 0 && settlement.exact === settlement.events_checked && settlement.identity_ok === settlement.events_checked,
+      drift: settlement.drift,
+    },
+    tick: {
+      pulse_latency_ms: pulseLatencyMs,
+      dashboard_poll_interval_ms: 3000,
+      budget_ms: 5000, // view 8: live sales tick <5s (poll 3s + pulse latency)
+    },
+    inventory: {
+      tiers_checked: inventory.tiers_checked,
+      violations: inventory.violations.length,
+      capacity_consistent: inventory.violations.length === 0,
+    },
+    s7_drill: s7Run ? { run_id: s7Run.run_id, verdict: s7Run.verdict, started_at: s7Run.started_at, duration_ms: s7Run.duration_ms, summary: s7Run.summary } : null,
+  });
+});
+
 /* -- G7 operations drills (admin; runbook-determined, view 24 gate 7) -- */
 
 route("GET", "/api/ops/drills", () => {
@@ -1090,7 +1244,7 @@ route("GET", "/api/ops/drills", () => {
 
 route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
   const id = params.id.toUpperCase();
-  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1, FD1, S6)`, 404);
+  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1, FD1, S6, S7)`, 404);
   const report = await runDrill(id);
   return json({ report }, report.verdict === "PASS" ? 201 : 200);
 });

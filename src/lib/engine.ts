@@ -219,6 +219,125 @@ export interface ReleaseAllocationResponse {
   tier_pool: TierPool;
 }
 
+/* ---- S7: live promoter dashboard · door lists + dual-control comps · settlement sheets ---- */
+
+export interface CompRequestView {
+  id: string;
+  event_id: string;
+  tier_id: string;
+  allocation_id: string;
+  kind: AllocationKind;
+  qty: number;
+  guests: { name: string; note?: string }[];
+  reason: string;
+  status: "PENDING" | "ISSUED" | "DENIED" | "CANCELLED";
+  requested_by: string;
+  requested_by_name: string;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface CompPool {
+  id: string;
+  event_id: string;
+  tier_id: string;
+  kind: AllocationKind;
+  qty: number;
+  released: number;
+  issued: number;
+  live: number; // qty - released - issued
+  note: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface RequestCompsResponse {
+  request: CompRequestView;
+  pool: CompPool;
+}
+
+export interface DecideCompResponse {
+  request: CompRequestView;
+  issued?: { right_id: string; guest: string }[];
+  pool?: CompPool;
+}
+
+export type DoorStatus = "EXPECTED" | "CHECKED_IN" | "REVOKED";
+
+export interface DoorEntry {
+  entry_id: string;
+  right_id: string;
+  source: "SALE" | AllocationKind;
+  guest_name: string;
+  note: string;
+  tier_id: string;
+  tier_name: string;
+  status: DoorStatus;
+  scan: { result: string; lane: string; scanned_at: string } | null;
+  issued_at: string;
+}
+
+export interface DoorListResponse {
+  event: { id: string; slug: string; title: string; venue: string; city: string; starts_at: string; currency: string };
+  entries: DoorEntry[];
+  counts: { total: number; expected: number; checked_in: number; revoked: number; paid: number; comps: number };
+  reconciliation: {
+    rights_consumed: number;
+    admitted_scans: number;
+    checked_in_entries: number;
+    unmatched_scan_rights: string[];
+    tie_out: boolean;
+  };
+}
+
+export interface SettlementResponse {
+  event: { id: string; slug: string; title: string; venue: string; city: string; market: string; currency: string; starts_at: string };
+  payments: { captured: number; refunded: number };
+  sheet: {
+    gross_captured_minor: number;
+    refunds_minor: number;
+    net_sales_minor: number;
+    fan_fees_minor: number;
+    client_fees_minor: number;
+    payments_margin_minor: number;
+    platform_fees_minor: number;
+    rail_fees_minor: number;
+    vat_minor: number;
+    wht_minor: number;
+    artist_payable_minor: number;
+    venue_payable_minor: number;
+    promoter_payable_minor: number;
+    identity_diff_minor: number;
+  };
+  ledger_check: {
+    by_account: { account: string; net_minor: number }[];
+    sheet_promoter_payable_minor: number;
+    ledger_promoter_payable_minor: number;
+    diff_minor: number;
+    equals_ledger_to_cent: boolean;
+  };
+  comps: { count: number; face_value_minor: number; note: string };
+  tickets: { sold_qty: number; refunded_qty: number };
+  generated_at: string;
+}
+
+export interface PromoterPulse {
+  event_id: string;
+  slug: string;
+  title: string;
+  currency: string;
+  server_time: string;
+  sold_qty: number;
+  revenue_minor: number;
+  attendance: number;
+  comps: number;
+  remaining: number;
+  held: number;
+  recent: { at: string; kind: "SALE" | "COMP" | "SCAN" | "REFUND"; label: string; amount_minor?: number }[];
+}
+
 export function fmtMinor(minor: number | null | undefined, ccy?: string): string {
   if (minor === null || minor === undefined) return "—";
   const currency = ccy ?? "USD";

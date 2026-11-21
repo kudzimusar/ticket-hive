@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { S7PromoterOps } from "@/components/promoter/s7-promoter-ops";
 import {
   engineFetch,
   fmtDate,
@@ -821,6 +822,11 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
           </CardContent>
         </Card>
       </section>
+
+      {/* S7: live promoter dashboard · door lists + dual-control comps · settlement sheets */}
+      <S7PromoterOps
+        events={(events ?? []).map((e) => ({ id: e.id, slug: e.slug, title: e.title, city: e.city, currency: e.currency }))}
+      />
     </div>
   );
 }

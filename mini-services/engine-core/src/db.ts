@@ -119,16 +119,21 @@ CREATE TABLE IF NOT EXISTS ledger_postings (
   cr INTEGER NOT NULL DEFAULT 0
 );
 
+/* S7 (floor views 29/30): comp rights are REAL admission rights — one
+ * rotating-code credential per guest, scannable at every lane, reconcilable
+ * against scans — they simply have no sale behind them (order_id NULL,
+ * origin names the pool kind). Paid tickets keep origin 'ORDER'. */
 CREATE TABLE IF NOT EXISTS admission_rights (
   id TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL REFERENCES orders(id),
+  order_id TEXT REFERENCES orders(id),
   event_id TEXT NOT NULL,
   tier_id TEXT NOT NULL,
   holder_seed TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('ACTIVE','REVOKED','CONSUMED','TRANSFERRED')),
   holder_label TEXT NOT NULL,
   chain_count INTEGER NOT NULL DEFAULT 0,
-  issued_at TEXT NOT NULL
+  issued_at TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'ORDER' CHECK (origin IN ('ORDER','COMP','ARTIST','PROMO','HOLDBACK'))
 );
 
 CREATE TABLE IF NOT EXISTS revocations (
@@ -173,9 +178,9 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
 
 /* S3 (floor view 28, row "Holds, allocations & comp blocks"): promoter/artist
  * holdback pools, removed from the saleable inventory by a guarded move.
- * A row's live pool is qty - released (releases return seats to saleable).
- * Comp ISSUANCE from these pools is S7 (door lists + comps); S3 delivers the
- * inventory-side model + the conservation invariant it must satisfy. */
+ * A row's live pool is qty - released - issued (releases return seats to
+ * saleable; "issued" counts seats that left the pool as issued comp rights —
+ * S7 door lists). Comp ISSUANCE from these pools is dual-control (S7). */
 CREATE TABLE IF NOT EXISTS allocations (
   id TEXT PRIMARY KEY,
   event_id TEXT NOT NULL REFERENCES events(id),
@@ -186,6 +191,49 @@ CREATE TABLE IF NOT EXISTS allocations (
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+/* ---- S7 (schema v1.6 — promoter console: door lists, dual-control comps,
+ * settlement sheets; Phase 1 plan view 8 / floor views 29–30) ----
+ *
+ * comp_requests: the dual-control state machine. A promoter+ user REQUESTS
+ * (authorizer A: guests + written reason, drawn from a named allocation
+ * pool); a DISTINCT user decides (authorizer B) — the requester can never
+ * authorize their own request (409 DUAL_CONTROL_REQUIRED). Only the B-side
+ * authorization issues rights: nothing moves at request time.
+ * guests_json: [{name, note}] — the door-list rows this request will mint. */
+CREATE TABLE IF NOT EXISTS comp_requests (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL REFERENCES tiers(id),
+  allocation_id TEXT NOT NULL REFERENCES allocations(id),
+  kind TEXT NOT NULL CHECK (kind IN ('COMP','ARTIST','PROMO','HOLDBACK')),
+  qty INTEGER NOT NULL,
+  guests_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('PENDING','ISSUED','DENIED','CANCELLED')),
+  requested_by TEXT NOT NULL,
+  decided_by TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+/* door_list_entries: one row per issued comp guest (the named-entry ledger
+ * for the door). right_id links the minted admission right; check-in state
+ * is derived from the right's scan history (never stored twice — the scans
+ * table is the authority, the door list reconciles AGAINST it). */
+CREATE TABLE IF NOT EXISTS door_list_entries (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL,
+  comp_request_id TEXT,
+  right_id TEXT,
+  source TEXT NOT NULL CHECK (source IN ('COMP','ARTIST','PROMO','HOLDBACK')),
+  guest_name TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  requested_by TEXT NOT NULL,
+  decided_by TEXT,
+  issued_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS psp_report (
@@ -533,27 +581,77 @@ if (!bankCols.includes("kind")) {
   }
 }
 
-/** Standing inventory-conservation invariant (S3): for every tier,
- * capacity == remaining (saleable) + allocated (live comp/holdback pools)
- * + sold (holds CONSUMED by completed sales) + held (ACTIVE holds — seats
- * taken from saleable but not yet paid) — EXACTLY, or drift exists. */
+/* ---- additive migrations (schema v1.6 — S7: door lists + dual-control comps) ----
+ * allocations.issued: seats that left the pool as issued comp rights. Live
+ * pool becomes qty - released - issued; conservation extends to
+ * capacity == remaining + allocated_live + sold + held + comp_issued.
+ * admission_rights: order_id relaxes to NULLABLE + gains `origin` — comp
+ * guests hold the same rotating-code credentials as paid fans, with no sale
+ * behind them. Existing rows backfill to origin 'ORDER'. The parent rebuild
+ * runs with FKs off (no in-flight requests at module load) and is followed
+ * by an explicit foreign_key_check. */
+{
+  const allocCols = (db.query("PRAGMA table_info(allocations)").all() as { name: string }[]).map((c) => c.name);
+  if (!allocCols.includes("issued")) {
+    db.exec("ALTER TABLE allocations ADD COLUMN issued INTEGER NOT NULL DEFAULT 0");
+    console.log("[migrate] allocations.issued added (schema v1.6 — S7 comp issuance)");
+  }
+  const rightCols = (db.query("PRAGMA table_info(admission_rights)").all() as { name: string }[]).map((c) => c.name);
+  if (!rightCols.includes("origin")) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    const rebuild = db.transaction(() => {
+      db.exec(`CREATE TABLE admission_rights_s7 (
+        id TEXT PRIMARY KEY,
+        order_id TEXT REFERENCES orders(id),
+        event_id TEXT NOT NULL,
+        tier_id TEXT NOT NULL,
+        holder_seed TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('ACTIVE','REVOKED','CONSUMED','TRANSFERRED')),
+        holder_label TEXT NOT NULL,
+        chain_count INTEGER NOT NULL DEFAULT 0,
+        issued_at TEXT NOT NULL,
+        origin TEXT NOT NULL DEFAULT 'ORDER' CHECK (origin IN ('ORDER','COMP','ARTIST','PROMO','HOLDBACK'))
+      )`);
+      db.exec(`INSERT INTO admission_rights_s7 (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin)
+               SELECT id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, 'ORDER' FROM admission_rights`);
+      db.exec("DROP TABLE admission_rights");
+      db.exec("ALTER TABLE admission_rights_s7 RENAME TO admission_rights");
+    });
+    rebuild();
+    db.exec("PRAGMA foreign_keys = ON");
+    const fkIssues = db.query("PRAGMA foreign_key_check").all() as unknown[];
+    if (fkIssues.length) console.warn("[migrate] foreign_key_check reported", fkIssues.length, "issue(s)");
+    console.log("[migrate] admission_rights: order_id nullable + origin column (schema v1.6 — comps mint rights without orders)");
+  }
+}
+
+/** Standing inventory-conservation invariant (S3, extended S7): for every
+ * tier, capacity == remaining (saleable) + allocated (live comp/holdback
+ * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)
+ * + comp_issued (seats that left the pools as issued comp rights) —
+ * EXACTLY, or drift exists. */
 export function inventoryIntegrity(): {
   tiers_checked: number;
-  violations: { tier_id: string; name: string; capacity: number; expected: number; remaining: number; allocated: number; sold: number; held: number }[];
+  violations: { tier_id: string; name: string; capacity: number; expected: number; remaining: number; allocated: number; sold: number; held: number; comp_issued: number }[];
 } {
   const soldByTier = new Map<string, number>();
   for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'CONSUMED' GROUP BY tier_id").all() as { tier_id: string; q: number }[]) soldByTier.set(r.tier_id, r.q);
   const heldByTier = new Map<string, number>();
   for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'ACTIVE' GROUP BY tier_id").all() as { tier_id: string; q: number }[]) heldByTier.set(r.tier_id, r.q);
   const allocByTier = new Map<string, number>();
-  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty - released),0) AS q FROM allocations GROUP BY tier_id").all() as { tier_id: string; q: number }[]) allocByTier.set(r.tier_id, r.q);
+  const compIssuedByTier = new Map<string, number>();
+  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty - released - issued),0) AS q, COALESCE(SUM(issued),0) AS c FROM allocations GROUP BY tier_id").all() as { tier_id: string; q: number; c: number }[]) {
+    allocByTier.set(r.tier_id, r.q);
+    compIssuedByTier.set(r.tier_id, r.c);
+  }
   const tiers = db.query("SELECT id, name, remaining, capacity FROM tiers").all() as { id: string; name: string; remaining: number; capacity: number | null }[];
   const violations = tiers
-    .filter((t) => t.capacity == null || t.capacity !== t.remaining + (allocByTier.get(t.id) ?? 0) + (soldByTier.get(t.id) ?? 0) + (heldByTier.get(t.id) ?? 0))
+    .filter((t) => t.capacity == null || t.capacity !== t.remaining + (allocByTier.get(t.id) ?? 0) + (compIssuedByTier.get(t.id) ?? 0) + (soldByTier.get(t.id) ?? 0) + (heldByTier.get(t.id) ?? 0))
     .map((t) => ({
       tier_id: t.id, name: t.name, capacity: t.capacity ?? -1,
-      expected: t.remaining + (allocByTier.get(t.id) ?? 0) + (soldByTier.get(t.id) ?? 0) + (heldByTier.get(t.id) ?? 0),
+      expected: t.remaining + (allocByTier.get(t.id) ?? 0) + (compIssuedByTier.get(t.id) ?? 0) + (soldByTier.get(t.id) ?? 0) + (heldByTier.get(t.id) ?? 0),
       remaining: t.remaining, allocated: allocByTier.get(t.id) ?? 0, sold: soldByTier.get(t.id) ?? 0, held: heldByTier.get(t.id) ?? 0,
+      comp_issued: compIssuedByTier.get(t.id) ?? 0,
     }));
   return { tiers_checked: tiers.length, violations };
 }

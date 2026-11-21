@@ -175,9 +175,43 @@
       lint + 3×tsc clean; S6 smoke re-passed
 - Report: `ops/reports/sprint-s6-2026-11-21.md` (2 defects found and fixed — honestly listed)
 
-**S7 — OPEN (pull-forward rule fired on S6's clear):**
-- Promoter dashboard; door lists + comps; settlement sheets
-  (<5s tick; dual-control comps; sheet = ledger to the cent)
+**S7 — CLEARED 2026-11-21 (pull-forward rule; 184 days ahead of the May 24 calendar):**
+- [x] Live sales tick <5s — **PASS**: the promoter dashboard polls the engine pulse every 3s (live tick-age indicator);
+      the drill measures **capture → pulse reflects the sale at 255ms** engine-side (budget 5000ms); browser-verified —
+      a purchase made while the dashboard was open hit the live feed + tiles (sold 4→6) within one poll tick (~3.3s)
+- [x] Dual-control comps — **PASS, engine-enforced**: promoter+ requests (named guests + written reason ≥8 chars, named
+      allocation pool — mints NOTHING at request time); a DISTINCT user authorizes — self-authorization 409
+      DUAL_CONTROL_REQUIRED (drill-asserted + UI probe, browser-verified); over-draw guarded at BOTH request and
+      authorize time (two racing requests cannot over-issue the pool); deny + requester-cancel live; fan 403 (RBAC);
+      comp guests hold REAL rotating-code rights (order_id NULL, origin = pool kind — one credential system, every
+      lane/scanner/manifest identical); `single_authorizer_issued = 0` across all history
+- [x] Door-list QR check-in reconciles against scans — **PASS, TIE-OUT**: one list (paid + comps), check-in DERIVED from
+      the scans table (the authority); reconciliation asserts consumed rights == admitted scans == checked-in entries ==
+      no unlisted admissions, per event; comp revocation fail-closed at the door (REJECTED_REVOKED), list honest, tie-out
+      intact; browser-verified on a real event (10 entries · 6 paid + 4 comps · TIE-OUT)
+- [x] Settlement sheet == ledger to the cent — **PASS on two equalities, refund-recomputed**: derived live from posted
+      journal facts (payment_captured → fees_and_splits_accrued → refund_issued → fees_and_splits_reversed, event-scoped
+      payment→intent→order→event); sheet promoter payable == event Promoter.Payable posting balance (diff 0) AND split
+      identity net − platform − rail − VAT − WHT − artist − venue == promoter payable (diff 0); a full refund lands and
+      the sheet recomputes STILL exact; comps = face-value memo only (R3: journal stays financial); 8/8 captured events
+      exact at rest
+- [x] Conservation extended (schema v1.6) — **PASS**: capacity == saleable + allocated_live + sold + held + comp_issued
+      (allocations.issued; live pool qty − released − issued) — 205 tiers, 0 violations
+- [x] Drill S7 — **PASS, report FILED**: 13/13 steps, run `run_c240d0e686f6` in drill_runs (immutable) + sprint report
+      + runbook `platform/ops/runbooks/promoter-ops-runbook.md`
+- [x] Honest find fixed (R7): **refunds left a scanned-in (CONSUMED) right alive on a REVERSED order** — the refund path
+      revoked only ACTIVE rights, breaking S5's "all rights revoked" in the scanned-then-refunded case (found by the
+      drill's refund step; the failing first run stays in the vault). Fixed: refunds revoke every non-revoked right;
+      the admission fact stands in the append-only scan log, the credential dies, the door list reports it honestly —
+      now a standing drill assertion
+- [x] Regression: D1–D4 + CD1 + FD1 + S6 + S7 all PASS post-change · lint + 2×tsc clean · offline-safe font stacks
+      replace the Google-fonts import (SSR 500 gone)
+- Report: `ops/reports/sprint-s7-2026-11-21.md` (1 engine defect found and fixed — honestly listed)
+
+**S8 — OPEN (pull-forward rule fired on S7's clear):**
+- POS + ESC/POS; T+3 payout dry run; fraud v1; 10k burst → **MVP CUT**
+  (offline POS sync; payout dry run matches the settlement sheet; bot blocked;
+  burst zero-oversell — the release gate)
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
@@ -189,6 +223,11 @@
 - [x] Sprint demo script S6 (fan journey → Gate ops tab: provision → grab live code → airplane-mode scan ADMITTED →
       replay DUPLICATE → junk REJECTED → cash sale on the float → reconnect: signed-batch upload with classification counts →
       closeout GREEN; Track A S6 panel + clearance ticker; harness `bun platform/ops/loadtest/pass-e2e-s6.ts --smoke`)
+- [x] Sprint demo script S7 (Promoter tab → S7 console on "Amapiano Heights — Joburg": live dashboard ticking →
+      block COMP seats (S3 console) → authorizer A requests comps → self-authorize probe shows the honest 409 →
+      authorizer B issues → door list gains the guests → scan a comp at Gate ops → CHECKED_IN + TIE-OUT →
+      settlement SHEET = LEDGER · TO THE CENT (VAT/WHT live) → buy a ticket in Discover → the tick lands <5s;
+      Track A S7 panel + sprint-drills row + clearance ticker; drill `POST /api/ops/drills/S7/run`)
 - [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
 ## Exit review — Phase 1 is done when (Sep 28–30, 2027)

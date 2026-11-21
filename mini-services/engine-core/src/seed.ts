@@ -331,6 +331,9 @@ export function seed() {
   const all = [...EVENTS, ...GEN];
   const tx = db.transaction(() => {
     for (const table of [
+      // S7 door-list/comps state (children first — they reference events,
+      // tiers and allocations, which are reset below)
+      "door_list_entries", "comp_requests",
       "scan_keys", "scans", "revocations", "admission_rights", "ledger_postings", "ledger_events",
       "webhook_receipts", "intents", "holds", "orders", "queue_tickets", "captcha",
       "allocations", // S3 comp/holdback pools belong to the reset

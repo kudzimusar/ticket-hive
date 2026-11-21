@@ -85,9 +85,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "S7",
+    name: "Sprint 7 promoter drill — dual-control comps, door lists, settlement at sprint depth",
+    runbook: "platform/ops/runbooks/promoter-ops-runbook.md",
+    description:
+      "COMP pool allocated → dual-control battery (request → self-authorize 409 → distinct authorizer issues · request-guard + authorize-guard over-draw 409 · deny · fan 403) → real paid sales with the <5s live tick measured (capture → pulse reflects) → door list (paid + comps) → QR check-in via gate scan → reconciliation tie-out against scans → comp revocation fail-closed at the door → live settlement sheet equal to the ledger to the cent (identity + posting balance) → full refund lands, sheet recomputes, STILL exact → invariants + inventory conservation green at rest",
+    gate: "G7",
+    cadence: "sprint",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7";
 
 export interface DrillStep {
   name: string;
@@ -110,8 +119,8 @@ export interface DrillReport {
 
 /* ---------------- plumbing ---------------- */
 
-type Actor = "drill" | "staff" | "admin";
-const TOKENS: Record<Actor, string> = { drill: "demo-drill", staff: "demo-staff", admin: "demo-admin" };
+type Actor = "drill" | "staff" | "admin" | "promoter" | "fan";
+const TOKENS: Record<Actor, string> = { drill: "demo-drill", staff: "demo-staff", admin: "demo-admin", promoter: "demo-promoter", fan: "demo-fan" };
 
 /** Fire a real HTTP request at the live service (end-to-end through RBAC). */
 async function call(
@@ -1333,6 +1342,276 @@ async function drillS6(rec: Recorder, runId: string): Promise<string> {
   return "airplane-mode admits + rejects across 3 lanes ∥ rotation proven (boundary · tolerance · stale) ∥ revocation fail-closed ∥ partitioned double-admit adjudicated in writing ∥ causal upload in causal order ∥ tamper evidence 5/5 ∥ closeout GREEN";
 }
 
+/* ---------------- S7 — sprint 7 promoter drill (dual-control comps, door
+ * lists, settlement sheets, <5s tick; Phase 1 plan view 8 acceptance) ----- */
+
+async function drillS7(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  // ZA fixture so VAT (15% on the fan fee) and WHT (10% on artist royalty)
+  // are live in the settlement math; artist/venue shares set so every split
+  // line is non-zero (the auditor sets fixture shares directly)
+  const fx = createDrillEvent("s7", "ZA", [{ id: "t_drill_s7", name: "GA", price: 50000, cap: 40 }]);
+  db.run("UPDATE events SET artist_share_bps = 1500, venue_share_bps = 500 WHERE id = ?", [fx.eventId]);
+  let allocationId = "";
+  let compRights: string[] = [];
+  let paidOrderIds: string[] = [];
+  let tickMs = 0;
+
+  await rec.step("Allocation — COMP pool carved from saleable inventory (guarded move)", async () => {
+    const r = await call("POST", "/api/promoter/allocations", {
+      body: { event_id: fx.eventId, tier_id: fx.tiers[0], kind: "COMP", qty: 6, note: "S7 drill — guest list pool" },
+      actor: "promoter",
+    });
+    assert(r.status === 201, `allocation failed: ${r.status} ${r.data?.message}`);
+    allocationId = r.data.allocation.id as string;
+    const pool = r.data.tier_pool;
+    return assert(
+      pool.saleable === 34 && pool.allocated === 6,
+      `pool math wrong: ${JSON.stringify(pool)}`,
+      "COMP pool 6 carved out: saleable 34 · allocated 6 · conservation holds",
+    );
+  });
+  if (rec.failCount) return "aborted at allocation";
+
+  await rec.step("Dual control — request mints NOTHING until a second, distinct authorizer acts", async () => {
+    const before = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE origin != 'ORDER'").get() as { c: number }).c;
+    const req = await call("POST", "/api/promoter/comps", {
+      body: {
+        event_id: fx.eventId, allocation_id: allocationId,
+        guests: [{ name: "Mai Chipo" }, { name: "Baba Temba" }],
+        reason: "Artist guest list — family + choir guests (S7 drill)",
+      },
+      actor: "promoter",
+    });
+    assert(req.status === 201 && req.data.request.status === "PENDING", `request failed: ${req.status} ${req.data?.message}`);
+    const after = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE origin != 'ORDER'").get() as { c: number }).c;
+    const entries = (db.query("SELECT COUNT(*) AS c FROM door_list_entries").get() as { c: number }).c;
+    const pool = req.data.pool;
+    return assert(
+      after === before && entries === 0 && pool.live === 6 && pool.issued === 0,
+      `request leaked state: rights ${before}→${after}, entries ${entries}, pool ${JSON.stringify(pool)}`,
+      `request PENDING — zero rights, zero door-list entries, pool untouched (live 6); only the second authorizer can issue`,
+    );
+  });
+  if (rec.failCount) return "aborted at request";
+
+  await rec.step("Dual control — the requester can NEVER authorize their own request (409)", async () => {
+    const pending = (db.query("SELECT id FROM comp_requests WHERE status = 'PENDING' ORDER BY created_at LIMIT 1").get() as { id: string }).id;
+    const self = await call("POST", `/api/promoter/comps/${pending}/authorize`, { body: {}, actor: "promoter" });
+    const still = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE origin != 'ORDER'").get() as { c: number }).c;
+    return assert(
+      self.status === 409 && self.data?.error === "DUAL_CONTROL_REQUIRED" && still === 0,
+      `self-authorize got ${self.status}: ${self.data?.message}`,
+      "same user authorizing their own request → 409 DUAL_CONTROL_REQUIRED, zero issuance — the engine enforces it, not the UI",
+    );
+  });
+
+  await rec.step("Dual control — DISTINCT authorizer issues: 2 comp rights + 2 door-list entries, pool decremented", async () => {
+    const pending = (db.query("SELECT id FROM comp_requests WHERE status = 'PENDING' ORDER BY created_at LIMIT 1").get() as { id: string }).id;
+    const ok = await call("POST", `/api/promoter/comps/${pending}/authorize`, { body: {}, actor: "admin" });
+    assert(ok.status === 200 && ok.data.request.status === "ISSUED", `authorize failed: ${ok.status} ${ok.data?.message}`);
+    assert(ok.data.issued.length === 2, `issued ${ok.data.issued?.length}`);
+    compRights = (ok.data.issued as { right_id: string }[]).map((i) => i.right_id);
+    const pool = ok.data.pool;
+    const entries = (db.query("SELECT COUNT(*) AS c FROM door_list_entries WHERE event_id = ?").get(fx.eventId) as { c: number }).c;
+    const origins = db.query("SELECT origin, COUNT(*) AS c FROM admission_rights WHERE event_id = ? GROUP BY origin").all(fx.eventId) as any[];
+    const compRow = origins.find((o) => o.origin === "COMP");
+    const integrity = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE order_id IS NOT NULL AND origin = 'COMP'").get() as { c: number }).c;
+    return assert(
+      pool.live === 4 && pool.issued === 2 && entries === 2 && compRow?.c === 2 && integrity === 0,
+      `pool=${JSON.stringify(pool)} entries=${entries} origins=${JSON.stringify(origins)}`,
+      "admin (distinct user) authorizes → 2 COMP-origin rights minted with NO order behind them · 2 named door-list entries · pool live 6→4 · conservation holds",
+    );
+  });
+  if (rec.failCount) return "aborted at authorize";
+
+  await rec.step("Over-draw guards — request-time AND authorize-time (two requests race one pool)", async () => {
+    // live pool is 4: request X (4 guests) and Y (4 guests) both pass the
+    // request-time check (nothing is reserved at request); authorizing X
+    // drains the pool; authorizing Y must hit the authorize-time guard
+    const mk = async (names: string[]) => {
+      const r = await call("POST", "/api/promoter/comps", {
+        body: { event_id: fx.eventId, allocation_id: allocationId, guests: names.map((name) => ({ name })), reason: `S7 drill over-draw probe — ${names[0]}` },
+        actor: "promoter",
+      });
+      return r;
+    };
+    const tooBig = await call("POST", "/api/promoter/comps", {
+      body: { event_id: fx.eventId, allocation_id: allocationId, guests: [{ name: "A" }, { name: "B" }, { name: "C" }, { name: "D" }, { name: "E" }], reason: "S7 drill — request-time over-draw" },
+      actor: "promoter",
+    });
+    const x = await mk(["Radio DJ Zanele", "Press Thulisile", "Sponsor Rep Kwame", "Crew Lindiwe"]);
+    const y = await mk(["Volunteer Anele", "Volunteer Bongani", "Volunteer Chipo", "Volunteer Dumi"]);
+    assert(tooBig.status === 409 && tooBig.data?.error === "INSUFFICIENT_POOL", `request-time guard got ${tooBig.status}`);
+    assert(x.status === 201 && y.status === 201, `X/Y requests failed: ${x.status}/${y.status}`);
+    const authX = await call("POST", `/api/promoter/comps/${x.data.request.id}/authorize`, { body: {}, actor: "admin" });
+    assert(authX.status === 200 && authX.data.request.status === "ISSUED", `authorize X failed: ${authX.status}`);
+    compRights = [...compRights, ...(authX.data.issued as { right_id: string }[]).map((i) => i.right_id)];
+    const authY = await call("POST", `/api/promoter/comps/${y.data.request.id}/authorize`, { body: {}, actor: "admin" });
+    const yStill = (db.query("SELECT status FROM comp_requests WHERE id = ?").get(y.data.request.id) as { status: string }).status;
+    const denyY = await call("POST", `/api/promoter/comps/${y.data.request.id}/deny`, { body: {}, actor: "admin" });
+    const issuedTotal = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE origin = 'COMP' AND event_id = ?").get(fx.eventId) as { c: number }).c;
+    return assert(
+      authY.status === 409 && authY.data?.error === "INSUFFICIENT_POOL" && yStill === "PENDING" && denyY.status === 200 && denyY.data.request.status === "DENIED" && issuedTotal === 6,
+      `authY=${authY.status}/${authY.data?.error} yStill=${yStill} deny=${denyY.status} issued=${issuedTotal}`,
+      "request-time 409 on 5-vs-4 · two PENDING requests race the pool: X issues 4 (live 4→0), Y's authorization hits the GUARDED draw 409 and stays PENDING, then is DENIED in writing · pool never over-issues (6 = exactly the allocation)",
+    );
+  });
+
+  await rec.step("RBAC — fan 403 on the comp routes (view 14 matrix)", async () => {
+    const r = await call("POST", "/api/promoter/comps", {
+      body: { event_id: fx.eventId, allocation_id: allocationId, guests: [{ name: "Fan Fake" }], reason: "should 403 anyway" },
+      actor: "fan",
+    });
+    return assert(r.status === 403, `fan got ${r.status}`, `fan → 403 on POST /api/promoter/comps (promoter+ required)`);
+  });
+  if (rec.failCount) return "aborted at dual-control battery";
+
+  await rec.step("Real sales + <5s LIVE TICK — capture → promoter pulse reflects the sale", async () => {
+    const baseline = (await call("GET", `/api/promoter/pulse?event_id=${fx.eventId}`, { actor: "promoter" })).data;
+    const baseSold = baseline.sold_qty as number;
+    for (let i = 0; i < 2; i++) {
+      paidOrderIds.push(await orderAndHold(fx.slug, fx.tiers[0], 2, `s7-${runId}-fan-${i}`));
+    }
+    const intents = await Promise.all(
+      paidOrderIds.map(async (o) => {
+        const i = await call("POST", "/api/payments/intents", { body: { order_id: o, rail: "paystack" } });
+        assert(i.status === 201, `intent failed: ${i.status}`);
+        return i.data.intent.intent_id as string;
+      }),
+    );
+    const t0 = Date.now();
+    const pays = await Promise.all(intents.map((iid) => call("POST", "/api/sandbox/pay", { body: { intent_id: iid, outcome: "approve" } })));
+    assert(pays.every((p) => p.status === 200), `pay failed: ${pays.map((p) => p.status).join("/")}`);
+    let seen = false;
+    while (Date.now() - t0 < 15000) {
+      await sleep(250);
+      const pulse = await call("GET", `/api/promoter/pulse?event_id=${fx.eventId}`, { actor: "promoter" });
+      if ((pulse.data.sold_qty as number) >= baseSold + 4) {
+        seen = true;
+        break;
+      }
+    }
+    tickMs = Date.now() - t0;
+    const states = await Promise.all(paidOrderIds.map((o) => call("GET", `/api/orders/${o}`)));
+    const allPaid = states.every((s) => s.data?.order?.state === "PAID_ISSUED");
+    return assert(
+      seen && tickMs < 5000 && allPaid,
+      `tick not observed within budget: seen=${seen} tick=${tickMs}ms allPaid=${allPaid}`,
+      `2 paid orders (4 tickets, Paystack) captured → the promoter pulse reflects the sale in ${tickMs}ms (budget 5000ms) — the <5s live tick, engine-measured`,
+    );
+  });
+  if (rec.failCount) return "aborted at live tick";
+
+  await rec.step("Door list — paid holders + comp guests, one list, check-in state derived from scans", async () => {
+    const dl = await call("GET", `/api/promoter/door-list?event_id=${fx.eventId}`, { actor: "promoter" });
+    assert(dl.status === 200, `door list failed: ${dl.status}`);
+    const c = dl.data.counts;
+    return assert(
+      c.total === 10 && c.paid === 4 && c.comps === 6 && c.expected === 10 && c.checked_in === 0,
+      `counts wrong: ${JSON.stringify(c)}`,
+      "door list: 10 entries — 4 paid ticket holders + 6 comp guests, all EXPECTED, zero checked in",
+    );
+  });
+
+  await rec.step("QR check-in — comp guest + paid fan scan at the gate, door list follows the scans", async () => {
+    const compDisp = await call("GET", `/api/passes/${compRights[0]}/display`);
+    const paidRight = (db.query("SELECT id FROM admission_rights WHERE event_id = ? AND origin = 'ORDER' LIMIT 1").get(fx.eventId) as { id: string }).id;
+    const paidDisp = await call("GET", `/api/passes/${paidRight}/display`);
+    const lane = `s7-door-${stamp}`;
+    const s1 = await call("POST", "/api/gate/scan", { body: { code: compDisp.data.code, lane, steward_id: `s7-${stamp}-steward` }, actor: "staff" });
+    const s2 = await call("POST", "/api/gate/scan", { body: { code: paidDisp.data.code, lane, steward_id: `s7-${stamp}-steward` }, actor: "staff" });
+    const dl = await call("GET", `/api/promoter/door-list?event_id=${fx.eventId}`, { actor: "promoter" });
+    const c = dl.data.counts;
+    const recon = dl.data.reconciliation;
+    const compEntry = (dl.data.entries as any[]).find((e: any) => e.right_id === compRights[0]);
+    return assert(
+      s1.data.result === "ADMITTED" && s2.data.result === "ADMITTED" &&
+        c.checked_in === 2 && recon.tie_out === true && recon.rights_consumed === 2 && recon.admitted_scans === 2 &&
+        compEntry && compEntry.scan?.lane === lane,
+      `scans ${s1.data.result}/${s2.data.result} counts ${JSON.stringify(c)} recon ${JSON.stringify(recon)}`,
+      `comp guest + paid fan ADMITTED at ${lane} → door list shows both CHECKED_IN with lane + time · reconciliation TIE-OUT: consumed rights 2 == admitted scans 2 == checked-in entries 2`,
+    );
+  });
+  if (rec.failCount) return "aborted at check-in";
+
+  await rec.step("Comp revocation — fail-closed at the door, list honest, tie-out intact", async () => {
+    const rv = await call("POST", `/api/passes/${compRights[1]}/revoke`, { body: { reason: "S7 drill: guest removed from list" }, actor: "admin" });
+    assert(rv.status === 200, `revoke failed: ${rv.status}`);
+    const disp = await call("GET", `/api/passes/${compRights[1]}/display`);
+    const scan = await call("POST", "/api/gate/scan", { body: { code: disp.data.code, lane: `s7-door-${stamp}`, steward_id: `s7-${stamp}-steward` }, actor: "staff" });
+    const dl = await call("GET", `/api/promoter/door-list?event_id=${fx.eventId}`, { actor: "promoter" });
+    const revokedEntry = (dl.data.entries as any[]).find((e: any) => e.right_id === compRights[1]);
+    return assert(
+      scan.data.result === "REJECTED_REVOKED" && revokedEntry?.status === "REVOKED" && dl.data.reconciliation.tie_out === true,
+      `scan=${scan.data.result} entry=${revokedEntry?.status} tie=${dl.data.reconciliation.tie_out}`,
+      "revoked comp fails CLOSED at the gate · door list marks it REVOKED · reconciliation still ties out (revocations never double-count)",
+    );
+  });
+
+  await rec.step("Settlement sheet — equals the ledger TO THE CENT (gross − fees − WHT − VAT = promoter payable)", async () => {
+    const s = await call("GET", `/api/promoter/settlement?event_id=${fx.eventId}`, { actor: "promoter" });
+    assert(s.status === 200, `settlement failed: ${s.status}`);
+    const sheet = s.data.sheet;
+    const check = s.data.ledger_check;
+    // auditor re-derivation straight from the journal
+    const journalGross = (db
+      .query(`SELECT COALESCE(SUM(json_extract(payload_json, '$.amount')),0) AS a FROM ledger_events
+              WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') IN
+                (SELECT id FROM intents WHERE order_id IN (SELECT id FROM orders WHERE event_id = ?))`)
+      .get(fx.eventId) as { a: number }).a;
+    return assert(
+      sheet.gross_captured_minor === journalGross && sheet.refunds_minor === 0 &&
+        check.equals_ledger_to_cent === true && check.diff_minor === 0 && sheet.identity_diff_minor === 0 &&
+        sheet.vat_minor > 0 && sheet.wht_minor > 0 && sheet.artist_payable_minor > 0,
+      `gross ${sheet.gross_captured_minor} vs journal ${journalGross} · diff ${check.diff_minor} · identity ${sheet.identity_diff_minor} · vat ${sheet.vat_minor} wht ${sheet.wht_minor}`,
+      `sheet gross ${journalGross} == journal exactly · promoter payable ${check.ledger_promoter_payable_minor} == ledger posting balance (diff 0) · split identity exact · ZA VAT ${sheet.vat_minor} + WHT ${sheet.wht_minor} + artist ${sheet.artist_payable_minor} all live on the sheet · comps memo ${s.data.comps.count} @ face ${s.data.comps.face_value_minor}`,
+    );
+  });
+  if (rec.failCount) return "aborted at settlement";
+
+  await rec.step("Refund lands — sheet recomputes, STILL equals the ledger to the cent; scanned-then-refunded rights die too", async () => {
+    const intentId = (db.query("SELECT id FROM intents WHERE order_id = ? AND state = 'CAPTURED'").get(paidOrderIds[0]) as { id: string }).id;
+    const paymentId = paymentIdForIntent(intentId);
+    const refund = await call("POST", "/api/admin/refund", { body: { payment_id: paymentId, reason: "S7 drill: full refund — sheet must stay exact" }, actor: "admin" });
+    assert(refund.status === 200, `refund failed: ${refund.status} ${refund.data?.message}`);
+    const s = await call("GET", `/api/promoter/settlement?event_id=${fx.eventId}`, { actor: "promoter" });
+    const sheet = s.data.sheet;
+    const check = s.data.ledger_check;
+    const order1 = await call("GET", `/api/orders/${paidOrderIds[0]}`);
+    const rights1 = (order1.data.order.passes as any[]).map((p: any) => p.right_id);
+    const allRevoked = rights1.every((rid: string) =>
+      (db.query("SELECT status FROM admission_rights WHERE id = ?").get(rid) as { status: string }).status === "REVOKED");
+    // door-list honesty: the refunded order's rows turn REVOKED (including
+    // the one whose holder was already admitted — the scan fact stands, the
+    // credential dies), and the reconciliation still ties out against scans
+    const dl = await call("GET", `/api/promoter/door-list?event_id=${fx.eventId}`, { actor: "promoter" });
+    const refundedRows = (dl.data.entries as any[]).filter((e: any) => rights1.includes(e.right_id));
+    return assert(
+      sheet.refunds_minor === refund.data.amount && sheet.net_sales_minor === sheet.gross_captured_minor - sheet.refunds_minor &&
+        check.equals_ledger_to_cent === true && sheet.identity_diff_minor === 0 && allRevoked &&
+        refundedRows.length === 2 && refundedRows.every((e: any) => e.status === "REVOKED") && dl.data.reconciliation.tie_out === true,
+      `refunds ${sheet.refunds_minor} vs ${refund.data.amount} · diff ${check.diff_minor} · identity ${sheet.identity_diff_minor} · revoked ${allRevoked} · rows ${JSON.stringify(refundedRows.map((e: any) => e.status))} · tie ${dl.data.reconciliation.tie_out}`,
+      `full refund ${refund.data.amount} lands → sheet net recomputes, STILL equals the ledger to the cent (diff 0) · BOTH rights of the refunded order revoked (the scanned-then-refunded one included — admission fact stands in the scan log, credential dies) · door rows REVOKED · reconciliation still ties out`,
+    );
+  });
+
+  await rec.step("At rest — ledger invariants · inventory conservation (with comp_issued) · three-way recon", () => {
+    const inv = checkInvariants();
+    const integrity = (db.query("SELECT COUNT(*) AS c FROM (SELECT 1 FROM tiers WHERE id = ? AND capacity != remaining + (SELECT COALESCE(SUM(qty - released - issued),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(issued),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'CONSUMED') + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'ACTIVE'))").get(fx.tiers[0]) as { c: number }).c;
+    const recon = reconcile();
+    const drain = (db.query("SELECT COUNT(*) AS c FROM comp_requests WHERE status = 'PENDING' AND event_id = ?").get(fx.eventId) as { c: number }).c;
+    return assert(
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+        integrity === 0 && recon.ok && drain === 0,
+      `inv=${JSON.stringify(inv)} integrity=${integrity} recon=${recon.ok} pending=${drain}`,
+      "all four ledger invariants green · capacity == saleable + allocated_live + sold + held + comp_issued EXACTLY (40 = 30 + 0 + 4 + 0 + 6) · three-way recon ok · no comp requests left PENDING",
+    );
+  });
+
+  return "dual-control comps (request→409 self→distinct authorizer issues · over-draw guarded at request AND authorize · deny · fan 403) ∥ door list: paid + comps on one list, check-in derived from scans, QR tie-out ∥ comp revocation fail-closed ∥ settlement sheet == ledger to the cent (identity + posting balance, refund-recomputed) ∥ live tick " + tickMs + "ms < 5000ms budget ∥ invariants + conservation green at rest";
+}
+
 /** Read a device's stored batch row (for the retry-replay probe). */
 async function lastBatch(deviceId: string): Promise<{ prev_hash: string; state_digest: string; signature: string }> {
   const row = db.query("SELECT prev_hash, state_digest, signature FROM field_batches WHERE device_id = ? ORDER BY seq DESC LIMIT 1").get(deviceId) as
@@ -1359,6 +1638,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "CD1") summary = await drillChaosDay(rec, runId);
     else if (drillId === "FD1") summary = await drillField(rec, runId);
     else if (drillId === "S6") summary = await drillS6(rec, runId);
+    else if (drillId === "S7") summary = await drillS7(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

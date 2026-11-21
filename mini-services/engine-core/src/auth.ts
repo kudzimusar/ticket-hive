@@ -50,6 +50,8 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/admin/loadtest-event": "admin",
   "GET /api/admin/loadtest-event": "admin",
   "GET /api/admin/pay-metrics": "admin",
+  "GET /api/admin/pass-metrics": "admin",
+  "GET /api/admin/promoter-metrics": "admin",
   "GET /api/admin/recon": "admin",
   "POST /api/admin/recon/run": "admin",
   "POST /api/admin/recon-plant": "admin",
