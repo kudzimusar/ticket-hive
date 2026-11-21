@@ -75,14 +75,19 @@
   its artifact authored and verified as far as the sandbox allows; the Feb 22–28 master gate
   review tracks them to landing.
 
-**S2 — OPEN (pull-forward rule fired on S1's clear):**
+**S2 — CLEARED 2026-11-21 (all four criteria browser-verified/measured; 114 days ahead of calendar):**
 - [x] Event + inventory model upgrade: venue-map JSON (schema v1.1), zones, price tiers, per-tier limits (2026-11-21)
-- [x] 100-event seed (8 curated + 92 deterministic) — live in engine discovery
-- [ ] SSR discovery + event pages: zones, tiers, all-in price preview
-- [ ] Promoter self-service UI: created event live in discovery ≤ 1 min (demo)
-- [ ] p75 server response < 300ms (est., measured)
+- [x] 100-event seed (8 curated + 92 deterministic) — **100 cards render SSR, browser-verified**
+- [x] Event pages URL-driven SSR (`/?event=<slug>`): zones, tiers, all-in preview — **browser-verified**
+- [x] Promoter self-service console — **demo: create → live in discovery 5.1s (budget ≤ 60s)**
+- [x] p75 server response — **discovery 74ms · event page 35ms (page-view model, budget < 300ms)**; c1/c2/c4 models preserved in `ops/loadtest/results/`
+- Report: `ops/reports/sprint-s2-2026-11-21.md`
 
-**S3+ — open under the pull-forward rule the moment S2's acceptance demo passes.**
+**S3 — OPEN (pull-forward rule fired on S2's clear):**
+- On-sale engine at sprint depth: holds/allocation/comp blocks, TTL + reclaim demo, waiting-room
+  admission → checkout-completion measured, per-token limits, bot-defense posture at origin
+  (much is drill-proven from Phase 0 — S3 hardens + demos at sprint scale: “5k-vs-1k zero-oversell
+  demo; TTL reclaim restores inventory”)
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)

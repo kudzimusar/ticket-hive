@@ -83,8 +83,24 @@ export interface EventSummary {
   from_price: { total_minor: number; rail: string; ccy: string } | null;
 }
 
+export interface VenueMapSection {
+  id: string;
+  name: string;
+  kind: string;
+  rows?: number;
+  seats_per_row?: number;
+  zone: string;
+}
+
+export interface VenueMap {
+  version: number;
+  kind: string;
+  sections: VenueMapSection[];
+}
+
 export interface EventDetail extends EventSummary {
   zones: { id: string; name: string }[];
+  venue_map: VenueMap | null;
   rails: { id: string; label: string; method: string; capture: string }[];
 }
 

@@ -20,9 +20,9 @@ const outfit = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: "TicketHive — Where Africa Gathers | Phase 0 Live",
+  title: "TicketHive — Where Africa Gathers | Phase 1 Long Run",
   description:
-    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 0 Track A platform skeleton, live.",
+    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 long run: sprints S1–S8 toward the MVP cut.",
   keywords: [
     "TicketHive",
     "ticketing",
@@ -41,14 +41,14 @@ export const metadata: Metadata = {
   openGraph: {
     title: "TicketHive — Where Africa Gathers",
     description:
-      "Discovery to rotating pass in one honest flow. Phase 0 Track A: the Rust + TrailBase platform skeleton, live.",
+      "Discovery to rotating pass in one honest flow. Phase 1: SSR discovery, metered on-sales, promoter self-service — live.",
     siteName: "TicketHive",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
     title: "TicketHive — Where Africa Gathers",
-    description: "Africa's live-events operating system — Phase 0 Track A live build.",
+    description: "Africa's live-events operating system — Phase 1 long run, live.",
   },
 };
 

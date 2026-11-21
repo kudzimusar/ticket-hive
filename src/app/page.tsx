@@ -1,175 +1,57 @@
-"use client";
-
 /**
- * TicketHive — Phase 0 Track A live build (approved execution baseline,
- * master plan view 1). The web/PWA fan journey (Rule R4) running against
- * the engine-core reference service (Rust domain rules on a TrailBase-style
- * SQLite projection), plus the gate ops console and the Track A evidence
- * console. One route: everything the founder approved, executable.
+ * TicketHive — the app root (server component, S2: SSR discovery + event
+ * pages). The 100-event catalog renders server-side; event pages are
+ * URL-driven (`/?event=<slug>`) with server-fetched detail + all-in price
+ * preview. Interactive layers (tabs, checkout, consoles) live in the AppShell
+ * client component. One route, per the operating baseline.
  */
 
-import { useCallback, useState } from "react";
-import { Hexagon, QrCode, ScanLine, Search, Sparkles } from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import { engineServer } from "@/lib/engine-server";
+import type { EventDetail, EventSummary, PriceQuote } from "@/lib/engine";
 
-import { TicketHiveLogo } from "@/components/brand/logo";
-import { PwaRegister } from "@/components/pwa-register";
-import { Checkout, Confirmation, Discover, EventScreen } from "@/components/fan/fan-journey";
-import { PassesView } from "@/components/fan/passes-view";
-import { GateConsole } from "@/components/ops/gate-console";
-import { TrackAConsole } from "@/components/ops/track-a-console";
-import type { EventDetail, OrderView, Tier } from "@/lib/engine";
+// on-sale state must never be served stale
+export const dynamic = "force-dynamic";
 
-type Tab = "discover" | "passes" | "gate" | "console";
-type Journey =
-  | { screen: "discover" }
-  | { screen: "event"; slug: string }
-  | { screen: "checkout"; event: EventDetail; tier: Tier; qty: number }
-  | { screen: "confirmation"; order: OrderView };
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ event?: string }>;
+}) {
+  const params = await searchParams;
+  const slug = params.event?.trim() || null;
 
-const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  { id: "discover", label: "Discover", icon: <Search className="h-4 w-4" aria-hidden /> },
-  { id: "passes", label: "My passes", icon: <QrCode className="h-4 w-4" aria-hidden /> },
-  { id: "gate", label: "Gate ops", icon: <ScanLine className="h-4 w-4" aria-hidden /> },
-  { id: "console", label: "Track A console", icon: <Hexagon className="h-4 w-4" aria-hidden /> },
-];
+  let initialEvents: EventSummary[] | null = null;
+  let initialEvent: EventDetail | null = null;
+  let initialPreview: PriceQuote | null = null;
 
-export default function Home() {
-  const [tab, setTab] = useState<Tab>("discover");
-  const [journey, setJourney] = useState<Journey>({ screen: "discover" });
-  const [passesKey, setPassesKey] = useState(0);
-
-  const openEvent = useCallback((slug: string) => {
-    setJourney({ screen: "event", slug });
-    setTab("discover");
-    window.scrollTo({ top: 0 });
-  }, []);
-
-  const startCheckout = useCallback((event: EventDetail, tier: Tier, qty: number) => {
-    setJourney({ screen: "checkout", event, tier, qty });
-  }, []);
-
-  const goDiscover = useCallback(() => {
-    setJourney({ screen: "discover" });
-  }, []);
-
-  const openPasses = useCallback(() => {
-    setPassesKey((k) => k + 1);
-    setTab("passes");
-    window.scrollTo({ top: 0 });
-  }, []);
+  try {
+    if (slug) {
+      initialEvent = await engineServer<EventDetail>(`/api/events/${encodeURIComponent(slug)}`);
+      const tier = initialEvent.tiers[0];
+      if (tier) {
+        const q = await engineServer<{ quote: PriceQuote }>("/api/pricing/preview", {
+          method: "POST",
+          body: { slug: initialEvent.slug, tier_id: tier.id, qty: 2, rail: initialEvent.rails[0]?.id },
+        });
+        initialPreview = q.quote;
+      }
+    } else {
+      const data = await engineServer<{ events: EventSummary[] }>("/api/events");
+      initialEvents = data.events;
+    }
+  } catch {
+    // the shell falls back to client-side loading states
+    initialEvents = slug ? null : initialEvents;
+    initialEvent = null;
+  }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#221A12] text-[#FAF5EC]">
-      <PwaRegister />
-
-      {/* header */}
-      <header className="sticky top-0 z-40 border-b border-[#3A2E1E] bg-[#221A12]/95 backdrop-blur supports-[backdrop-filter]:bg-[#221A12]/85">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="flex h-16 items-center justify-between gap-3">
-            <button
-              onClick={() => { setTab("discover"); setJourney({ screen: "discover" }); }}
-              className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6C453] rounded-lg"
-              aria-label="TicketHive home"
-            >
-              <TicketHiveLogo variant="dark" />
-            </button>
-            <nav aria-label="Primary" className="flex items-center gap-1 overflow-x-auto">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => {
-                    setTab(t.id);
-                    if (t.id === "discover" && journey.screen !== "event" && journey.screen !== "checkout" && journey.screen !== "confirmation") {
-                      setJourney({ screen: "discover" });
-                    }
-                    if (t.id === "passes") setPassesKey((k) => k + 1);
-                  }}
-                  aria-current={tab === t.id ? "page" : undefined}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm transition-colors ${
-                    tab === t.id
-                      ? "bg-[#F6C453] text-[#221A12] font-semibold"
-                      : "text-[#C9B896] hover:text-[#FAF5EC] hover:bg-[#2A2117]"
-                  }`}
-                >
-                  {t.icon}
-                  <span className="hidden sm:inline">{t.label}</span>
-                </button>
-              ))}
-            </nav>
-          </div>
-        </div>
-      </header>
-
-      {/* main */}
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8">
-        {tab === "discover" && journey.screen === "discover" && (
-          <>
-            <section className="mb-7">
-              <div className="flex items-start gap-2 mb-2">
-                <Sparkles className="h-4 w-4 text-[#F6C453] mt-1 shrink-0" aria-hidden />
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">
-                  Phase 0 · Track A live — Zimbabwe + South Africa, 2027
-                </p>
-              </div>
-              <h1 className="font-outfit text-3xl sm:text-4xl font-bold leading-tight">
-                Where Africa gathers.
-                <span className="text-[#F6C453]"> All-in, from the first tap.</span>
-              </h1>
-              <p className="mt-2 text-[#A89878] max-w-2xl text-sm sm:text-base">
-                Discovery to rotating pass in one honest flow: itemized all-in pricing, server-authoritative
-                holds, mobile money to cards, and offline-tolerant gates. The global standard for ticketing,
-                re-expressed for African realities.
-              </p>
-            </section>
-            <Discover onOpenEvent={openEvent} />
-          </>
-        )}
-
-        {tab === "discover" && journey.screen === "event" && (
-          <EventScreen slug={journey.slug} onBack={goDiscover} onStartCheckout={startCheckout} />
-        )}
-
-        {tab === "discover" && journey.screen === "checkout" && (
-          <Checkout
-            event={journey.event}
-            tier={journey.tier}
-            initialQty={journey.qty}
-            onDone={(order) => setJourney({ screen: "confirmation", order })}
-            onCancel={goDiscover}
-            onOrderUpdated={() => setPassesKey((k) => k + 1)}
-          />
-        )}
-
-        {tab === "discover" && journey.screen === "confirmation" && (
-          <Confirmation order={journey.order} onViewPasses={openPasses} />
-        )}
-
-        {tab === "passes" && <PassesView refreshKey={passesKey} />}
-        {tab === "gate" && <GateConsole />}
-        {tab === "console" && <TrackAConsole />}
-      </main>
-
-      {/* footer — sticky to bottom on short pages, pushed naturally on long ones */}
-      <footer className="mt-auto border-t border-[#3A2E1E] bg-[#1A140D] pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-[#8A7A5C]">
-            <span className="text-[#F6C453] font-semibold">TicketHive</span> — Phase 0 execution · Track A:
-            Rust + TrailBase platform skeleton · Rule R3: SQLite projects, PostgreSQL rules.
-          </p>
-          <div className="flex items-center gap-4 text-xs text-[#6E6148]">
-            <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">
-              Master plan
-            </a>
-            <a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">
-              Phase 1 plan
-            </a>
-            <a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">
-              Blueprint
-            </a>
-            <span className="font-mono">ZW · ZA — 2027</span>
-          </div>
-        </div>
-      </footer>
-    </div>
+    <AppShell
+      initialEvents={initialEvents}
+      initialEvent={initialEvent}
+      initialPreview={initialPreview}
+      eventSlug={slug}
+    />
   );
 }

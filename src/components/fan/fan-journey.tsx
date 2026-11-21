@@ -71,11 +71,9 @@ function deviceToken(): string {
 
 function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void }) {
   return (
-    <motion.button
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
+    <button
       onClick={onOpen}
-      className="group text-left rounded-2xl overflow-hidden border border-[#3A2E1E] bg-[#2A2117] hover:border-[#F6C453]/60 transition-colors focus-visible:ring-2 focus-visible:ring-[#F6C453] focus-visible:outline-none"
+      className="group text-left rounded-2xl overflow-hidden border border-[#3A2E1E] bg-[#2A2117] hover:border-[#F6C453]/60 hover:-translate-y-0.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#F6C453] focus-visible:outline-none"
     >
       <div className="relative aspect-[16/9] overflow-hidden bg-[#1A140D]">
         <img
@@ -85,12 +83,12 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
         <div className="absolute top-3 left-3 flex gap-2">
-          <Badge className="bg-[#221A12]/85 text-[#F6C453] border-[#F6C453]/40 hover:bg-[#221A12]/85 capitalize">
+          <span className="capitalize inline-flex items-center rounded-full border border-[#F6C453]/40 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-[#F6C453]">
             {event.category}
-          </Badge>
-          <Badge className="bg-[#221A12]/85 text-[#FAF5EC] border-[#FAF5EC]/25 hover:bg-[#221A12]/85">
+          </span>
+          <span className="inline-flex items-center rounded-full border border-[#FAF5EC]/25 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-[#FAF5EC]">
             {event.country}
-          </Badge>
+          </span>
         </div>
       </div>
       <div className="p-4">
@@ -111,12 +109,19 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
           <span className="text-xs text-[#A89878]">{event.tiers.length} price tier{event.tiers.length > 1 ? "s" : ""}</span>
         </div>
       </div>
-    </motion.button>
+    </button>
   );
 }
 
-export function Discover({ onOpenEvent }: { onOpenEvent: (slug: string) => void }) {
-  const [events, setEvents] = useState<EventSummary[] | null>(null);
+export function Discover({
+  onOpenEvent,
+  initialEvents = null,
+}: {
+  onOpenEvent: (slug: string) => void;
+  /** SSR: server-fetched catalog — the grid paints server-side (S2 acceptance) */
+  initialEvents?: EventSummary[] | null;
+}) {
+  const [events, setEvents] = useState<EventSummary[] | null>(initialEvents);
   const [city, setCity] = useState("All");
   const [category, setCategory] = useState("All");
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +142,9 @@ export function Discover({ onOpenEvent }: { onOpenEvent: (slug: string) => void 
   }, [city, category]);
 
   useEffect(() => {
-    // fetch-on-mount of server state; setState lands in the promise callback
+    // fetch-on-mount of server state; setState lands in the promise callback.
+    // With SSR initialEvents this is a background refresh — the grid is
+    // already painted from the server render.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
@@ -237,18 +244,25 @@ export function EventScreen({
   slug,
   onBack,
   onStartCheckout,
+  initialEvent = null,
+  initialPreview = null,
 }: {
   slug: string;
   onBack: () => void;
   onStartCheckout: (event: EventDetail, tier: Tier, qty: number) => void;
+  /** SSR: server-fetched event — the page paints server-side (S2 acceptance) */
+  initialEvent?: EventDetail | null;
+  /** SSR: server-fetched all-in preview for the first tier / default rail / qty 1 */
+  initialPreview?: PriceQuote | null;
 }) {
-  const [event, setEvent] = useState<EventDetail | null>(null);
-  const [tierId, setTierId] = useState<string | null>(null);
+  const [event, setEvent] = useState<EventDetail | null>(initialEvent);
+  const [tierId, setTierId] = useState<string | null>(initialEvent?.tiers[0]?.id ?? null);
   const [qty, setQty] = useState(2);
-  const [preview, setPreview] = useState<PriceQuote | null>(null);
-  const [railId, setRailId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PriceQuote | null>(initialEvent ? initialPreview : null);
+  const [railId, setRailId] = useState<string | null>(initialEvent?.rails[0]?.id ?? null);
 
   useEffect(() => {
+    if (initialEvent && initialEvent.slug === slug) return; // SSR data already on screen
     let cancelled = false;
     (async () => {
       try {
@@ -262,7 +276,7 @@ export function EventScreen({
       }
     })();
     return () => { cancelled = true; };
-  }, [slug]);
+  }, [slug, initialEvent]);
 
   useEffect(() => {
     if (!event || !tierId) return;
@@ -324,6 +338,42 @@ export function EventScreen({
             <span className="inline-flex items-center gap-1.5"><User className="h-4 w-4 text-[#F6C453]" aria-hidden /> {event.organizer}</span>
           </div>
           <p className="text-[#A89878] leading-relaxed max-w-2xl">{event.description}</p>
+
+          {/* Venue zones + map (S2: the event page shows zones, tiers and the
+              all-in preview — floor I rows 2–3: interactive seat maps are the
+              TM-parity floor; the clean venue-map JSON is the day-one format) */}
+          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-[#FAF5EC]">Venue zones</h2>
+          <div className="rounded-xl border border-[#3A2E1E] bg-[#2A2117] p-4">
+            <div className="flex flex-wrap gap-2 mb-3">
+              {event.zones.map((z) => (
+                <span key={z.id} className="rounded-full border border-[#F6C453]/40 bg-[#F6C453]/10 px-3 py-1 text-xs text-[#F6C453]">
+                  {z.name}
+                </span>
+              ))}
+            </div>
+            {event.venue_map ? (
+              <div className="text-xs text-[#A89878] space-y-1">
+                <p>
+                  {event.venue_map.kind === "seated" ? "Seated house" : "General admission"} ·
+                  venue map v{event.venue_map.version} · {event.venue_map.sections.length} section
+                  {event.venue_map.sections.length > 1 ? "s" : ""}
+                </p>
+                <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1">
+                  {event.venue_map.sections.map((s) => (
+                    <span key={s.id}>
+                      <span className="text-[#C9B896]">{s.name}</span>
+                      {s.kind === "seated" && s.rows && s.seats_per_row
+                        ? ` — ${s.rows} rows × ${s.seats_per_row} seats`
+                        : " — standing"}
+                    </span>
+                  ))
+                  }
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#8A7A5C]">No venue map published.</p>
+            )}
+          </div>
 
           <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-[#FAF5EC]">Price tiers</h2>
           <div className="space-y-2.5">

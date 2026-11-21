@@ -1,0 +1,25 @@
+{
+ "date": "2026-11-21T07:55:35.749Z",
+ "mode": "next dev (sandbox) — production build measured in CI (ci.yml)",
+ "n": 60,
+ "concurrency": 4,
+ "discovery": {
+  "samples": 60,
+  "p50_ms": 269,
+  "p75_ms": 326,
+  "p95_ms": 465,
+  "max_ms": 507,
+  "budget_p75_ms": 300,
+  "pass": false
+ },
+ "event_page": {
+  "slug": "harare-praise-night",
+  "samples": 60,
+  "p50_ms": 122,
+  "p75_ms": 144,
+  "p95_ms": 288,
+  "max_ms": 308,
+  "budget_p75_ms": 300,
+  "pass": true
+ }
+}
