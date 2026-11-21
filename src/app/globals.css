@@ -121,3 +121,24 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* TicketHive ops console — thin amber scrollbars for ticker strips and
+   evidence panels (kept subtle on the dark console palette). */
+.thin-scrollbar::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: #6e6148;
+  border-radius: 3px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #8a7a5c;
+}
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #6e6148 transparent;
+}

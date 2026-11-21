@@ -10,7 +10,7 @@
       "owner": "Counsel",
       "due": "Week 6",
       "status": "scheduled",
-      "note": "Counsel retained; clean-room program (repo hygiene audit PASS 2026-11-20, ops/clean-room/); teardown matrix sign-off; Pass FTO memo"
+      "note": "Counsel retained; clean-room program (repo hygiene audit PASS 2026-11-20); G1 handoff bundle staged 2026-11-21 (ops/clean-room/g1-counsel-handoff.md: audit + teardown target matrix draft + Pass FTO scope) — ready for kickoff W1-2; teardown matrix sign-off; Pass FTO memo"
     },
     {
       "id": "G2",

@@ -50,6 +50,14 @@ Channel order: **web/PWA (Next.js) → offline box office/scanners → WhatsApp/
 
 One word, no extra "s". The display layer across the blueprint, the web app and all assets is normalized to **TicketHive**. Legacy "TicketsHive" wording remains only inside the preserved evidence archive (audit integrity).
 
+## R7 — The plan is the guide and the floor; proof or it didn't happen
+
+*Added 21 November 2026 by founder directive.*
+
+- The **Venture Blueprint (51 views)**, the **Phase 0 Execution Master Plan (25 views)** and the **Ticketmaster teardown re-expression (R5)** together are the governing guide **and the minimum standard** for this project. Every build action maps to a named view; every deliverable meets or exceeds the capability floor (views 27–31). Substitutions, de-scoping, or generic web-app patterns in place of blueprint-specified behavior require founder sign-off **before** execution.
+- **No generalization:** project-specific only. The TicketHive product is what the blueprint says it is — not a generic ticketing template.
+- **Proof rule:** any stage claimed cleared must carry filed evidence — a dated report under `platform/ops/reports/` or an immutable `drill_runs` row — and must appear on the clearance ticker (Track A console). Claims without filed proof do not count as cleared.
+
 ---
 
 ## Operating implications (quick reference)

@@ -10,14 +10,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, Boxes, CheckCircle2, CircleDashed, CreditCard, FileSpreadsheet,
-  Flame, FlaskConical, Landmark, Loader2, Play, RefreshCcw, Scale, ShieldCheck,
-  Siren, Timer, XCircle,
+  Activity, Boxes, CheckCircle2, CircleDashed, CreditCard, FileSpreadsheet, FileText,
+  Flame, FlaskConical, Hourglass, Landmark, Loader2, Play, RadioTower, RefreshCcw, Scale,
+  ShieldCheck, Siren, Timer, XCircle,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 
@@ -41,6 +42,48 @@ const STATUS_META: Record<string, { label: string; className: string }> = {
   drills_ok: { label: "DRILLS PASS", className: "border-[#2E9C83]/60 text-[#2E9C83]" },
   done: { label: "DONE", className: "border-[#2E9C83]/60 text-[#2E9C83]" },
 };
+
+/* ---------------- clearance ticker (view 24/25 — proof of what is cleared) ----------------
+ *
+ * Rule R7: every stage claimed cleared carries filed evidence. Each entry
+ * names its proof document; "View proof" loads it from platform/ops via the
+ * evidence API. Update this array when a stage lands (and gates.json + the
+ * runway in the same commit).
+ */
+
+type ClearanceStatus = "cleared" | "armed" | "in_progress" | "owner";
+
+interface ClearanceStage {
+  id: string;
+  title: string;
+  stamp: string;
+  status: ClearanceStatus;
+  detail: string;
+  proof?: string;
+  proofLabel?: string;
+}
+
+const CLEARANCE_META: Record<ClearanceStatus, { icon: typeof CheckCircle2; stampClass: string; dotClass: string }> = {
+  cleared: { icon: CheckCircle2, stampClass: "text-[#2E9C83] border-[#2E9C83]/60", dotClass: "bg-[#2E9C83]" },
+  armed: { icon: RadioTower, stampClass: "text-[#F6C453] border-[#F6C453]/60", dotClass: "bg-[#F6C453]" },
+  in_progress: { icon: Hourglass, stampClass: "text-[#E8821E] border-[#E8821E]/60", dotClass: "bg-[#E8821E]" },
+  owner: { icon: CircleDashed, stampClass: "text-[#8A7A5C] border-[#6E6148]/60", dotClass: "bg-[#6E6148]" },
+};
+
+const CLEARANCES: ClearanceStage[] = [
+  { id: "R5", title: "Clean-room repo audit", stamp: "CLEARED · NOV 20", status: "cleared", detail: "R5 full-tree hygiene audit — 214 files classified, 4 findings remediated same-day, verdict PASS.", proof: "platform/ops/clean-room/audit-2026-11-20.md", proofLabel: "Audit report · PASS" },
+  { id: "G6", title: "Platform skeleton", stamp: "CLEARED · NOV 20", status: "cleared", detail: "Rust monorepo + CI executed (66/66), TrailBase schema v1, RBAC 10/10, dev environment live.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Gate review · GREEN" },
+  { id: "G3e", title: "PSP rails E2E", stamp: "CLEARED · NOV 20", status: "cleared", detail: "All four rails (Paynow · Paystack · Stripe · PayPal) drill-verified: failover, webhook dedup, three-way recon.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "D2/D3 drill evidence" },
+  { id: "G7", title: "Ops drills D1–D4", stamp: "CLEARED · NOV 20", status: "cleared", detail: "Four runbook drills repeat-PASS in-sandbox; harness hardened; gate console live.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Gate review · GREEN" },
+  { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
+  { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
+  { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO scope.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
+  { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed — legal review target Dec 18, negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/paynow-agreement.md", proofLabel: "Agreement pack" },
+  { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
+  { id: "G4", title: "Team · core 8", stamp: "OWNER · W12", status: "owner", detail: "Core 8 hired and onboarded (core 4 by day 30)." },
+  { id: "G5", title: "Supply · 40 LOIs", stamp: "OWNER · W12", status: "owner", detail: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA." },
+  { id: "G8", title: "Baseline & capital", stamp: "OWNER · W12", status: "owner", detail: "W4 financial baseline locked (Dec 22–28); investor pack; PRE-RAISE items closed." },
+];
 
 /* ---------------- monorepo map (view 9) ---------------- */
 
@@ -202,6 +245,9 @@ export function TrackAConsole() {
   const [running, setRunning] = useState<string | null>(null);
   const [report, setReport] = useState<DrillReportView | null>(null);
   const [drillError, setDrillError] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<{ path: string; content: string } | null>(null);
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -226,9 +272,24 @@ export function TrackAConsole() {
     }
   }, []);
 
+  /* clearance ticker: load the filed proof document on demand */
+  const viewProof = async (p: string) => {
+    setEvidence({ path: p, content: "" });
+    setEvidenceError(null);
+    setEvidenceBusy(true);
+    try {
+      const r = await fetch(`/api/ops/evidence?path=${encodeURIComponent(p)}`);
+      if (!r.ok) throw new Error(`evidence fetch failed (${r.status})`);
+      setEvidence(await r.json());
+    } catch (e) {
+      setEvidenceError(e instanceof Error ? e.message : "failed to load evidence");
+    } finally {
+      setEvidenceBusy(false);
+    }
+  };
+
   useEffect(() => {
     // poll engine stats; setState lands in the promise callback
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     void loadDrills();
     const id = setInterval(() => void load(), 6000);
@@ -321,6 +382,67 @@ export function TrackAConsole() {
           </div>
         </div>
       </div>
+
+      {/* clearance ticker — proof of every stage */}
+      <Card className="border-[#F6C453]/40 bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+              <Activity className="h-4 w-4 text-[#F6C453]" aria-hidden /> Phase 0 clearance ticker — what is cleared, with proof
+            </CardTitle>
+            <p className="text-[11px] font-mono text-[#8A7A5C]">
+              <span className="text-[#2E9C83]">{CLEARANCES.filter((c) => c.status === "cleared").length} cleared</span>
+              {" · "}
+              <span className="text-[#F6C453]">{CLEARANCES.filter((c) => c.status === "armed").length} armed (self-firing)</span>
+              {" · "}
+              <span className="text-[#E8821E]">{CLEARANCES.filter((c) => c.status === "in_progress").length} in progress</span>
+              {" · "}
+              <span>{CLEARANCES.filter((c) => c.status === "owner").length} owner-side</span>
+              {" · next fire: Dec 1 gate review"}
+            </p>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="flex gap-3 overflow-x-auto pb-2 thin-scrollbar" role="list" aria-label="Phase 0 stage clearances">
+            {CLEARANCES.map((c) => {
+              const meta = CLEARANCE_META[c.status];
+              const StatusIcon = meta.icon;
+              return (
+                <div key={c.id} role="listitem" className="min-w-[220px] max-w-[220px] shrink-0 rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3 flex flex-col gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} aria-hidden />
+                    <span className={`text-[9px] font-mono uppercase tracking-[0.14em] border rounded px-1.5 py-0.5 ${meta.stampClass}`}>{c.stamp}</span>
+                  </div>
+                  <p className="text-xs font-semibold text-[#FAF5EC] leading-snug">
+                    <span className="font-mono text-[#F6C453] mr-1.5">{c.id}</span>{c.title}
+                  </p>
+                  <p className="text-[10px] text-[#8A7A5C] leading-relaxed">{c.detail}</p>
+                  <div className="mt-auto pt-1.5 border-t border-[#3A2E1E]">
+                    {c.proof ? (
+                      <button
+                        type="button"
+                        onClick={() => void viewProof(c.proof as string)}
+                        className="text-[10px] font-mono text-[#C9B896] hover:text-[#F6C453] inline-flex items-center gap-1 transition-colors"
+                        aria-label={`View filed proof: ${c.proofLabel}`}
+                      >
+                        <FileText className="h-3 w-3" aria-hidden /> {c.proofLabel ?? "View proof"}
+                      </button>
+                    ) : (
+                      <span className="text-[10px] font-mono text-[#6E6148] inline-flex items-center gap-1">
+                        <StatusIcon className="h-3 w-3" aria-hidden /> proof files when it lands
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[#6E6148] mt-3">
+            Rule R7 — the plan is the guide and the floor: every stage claimed cleared carries filed evidence
+            (dated report under platform/ops/). Open any proof link to read the filed document itself.
+          </p>
+        </CardContent>
+      </Card>
 
       {/* gates */}
       <Card className="border-[#3A2E1E] bg-[#2A2117]">
@@ -775,6 +897,36 @@ export function TrackAConsole() {
         office/offline, then WhatsApp/USSD, then native apps. Clean-room rule R5: features and ideas are fair game; code,
         patents, trademarks and proprietary assets are not.
       </p>
+
+      {/* evidence viewer — the filed proof behind every cleared stage */}
+      <Dialog
+        open={!!evidence || !!evidenceError}
+        onOpenChange={(o) => {
+          if (!o) {
+            setEvidence(null);
+            setEvidenceError(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-3xl bg-[#221A12] border-[#3A2E1E] max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-xs text-[#F6C453] break-all">
+              {evidence?.path ?? "Evidence"}
+            </DialogTitle>
+          </DialogHeader>
+          {evidenceBusy ? (
+            <p className="text-sm text-[#8A7A5C] py-6 text-center">
+              <Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading evidence…
+            </p>
+          ) : evidenceError ? (
+            <p className="text-sm text-[#E8505A] py-6 text-center">{evidenceError}</p>
+          ) : (
+            <pre className="text-[11px] leading-relaxed text-[#C9B896] whitespace-pre-wrap font-mono overflow-y-auto max-h-[62vh] thin-scrollbar pr-2 m-0">
+              {evidence?.content}
+            </pre>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

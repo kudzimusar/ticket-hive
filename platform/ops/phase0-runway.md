@@ -28,6 +28,9 @@
 - [x] Clean-room repo hygiene pass (R5) — **PASS 2026-11-20**: no third-party proprietary code/assets in-tree; 4 findings, all remediated same-day; report at `ops/clean-room/audit-2026-11-20.md` (counsel kickoff input). Dated plan filed: `ops/phase0-plan.md`
 - [x] Monthly gate-review cadence **armed** (2026-11-20): runner `ops/gate-review/run-gate-review.ts` (D1–D4 rerun + invariants + three-way recon + red-indicator escalation, view 25) · self-heal `ensure-engine.sh` · gate registry `gates.json` · schedule: 1st of month, 09:00 JST, first fire **Dec 1, 2026** · arming verification run **GREEN** — D1–D4 PASS, invariants + recon clean (`ops/reports/gate-review-2026-11-21.md`)
 - [x] Chaos-day drill #1 **packaged & armed** (2026-11-21): scenario cards CX-1…CX-7 drawn from the three runbooks + CD1 compounded capstone executable (drill catalog) + runner `ops/chaos/run-chaos-day.ts` · package `ops/chaos/chaos-day-1-2027-01-26.md` · quarterly (view 16), first run **Jan 26, 2027** — one-time automation scheduled 09:00 JST · arming verification run **GREEN** (`ops/reports/chaos-day-1-2026-11-21.md`)
+- [x] **G1 counsel handoff bundle staged** (2026-11-21): cover brief `ops/clean-room/g1-counsel-handoff.md` + draft **teardown target matrix** `ops/clean-room/teardown-target-matrix.md` (studied floor vs. re-expression map, prohibited classes, Pass FTO review item, sign-off block) — counsel kickoff is a working session, not a document request
+- [x] **Clearance ticker live** (2026-11-21): Track A console opens with a proof-carrying stage ticker (Rule R7) — every cleared stage links to its filed evidence, viewable in-app via the evidence API (`/api/ops/evidence`)
+- [x] **Rule R7 added + project skill** (2026-11-21, founder directive): the Venture Blueprint (51 views) + Phase 0 Master Plan (25 views) + Ticketmaster teardown re-expression are the guide AND the minimum; no generalization; proof-or-it-didn't-happen. Skill: `skills/tickethive-plan-floor/SKILL.md`
 
 ## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
 
@@ -35,7 +38,7 @@ Owner-side actions carry the dates; engineering prepares every artifact and veri
 
 | Week | Dates | What closes | Owner | Engineering supports with |
 |------|-------|-------------|-------|---------------------------|
-| W1–2 | Dec 1–14 | Counsel retained; clean-room program approved | Counsel (G1) | repo hygiene pass; teardown target matrix input |
+| W1–2 | Dec 1–14 | Counsel retained; clean-room program approved | Counsel (G1) | repo hygiene pass; teardown target matrix input — **handoff bundle staged 2026-11-21** (`ops/clean-room/g1-counsel-handoff.md`) |
 | W3–4 | Dec 15–28 | Counsel review of PSP packs (**Dec 18**); W4 financial baseline locked (**Dec 22–28**) | Counsel / Founder (G8) | pack amendments; baseline data exports |
 | W5–6 | Jan 4–17 | **G1 closes Week 6**: FTO memo for Pass design, teardown matrix sign-off | Counsel | Pass design docs (`pass/` crate + rotation specs) |
 | W7–8 | Jan 18–31 | G2 banking live, safeguarded accounts both markets; G3 negotiation round 1 (**Jan 15**) → countersignatures Paynow + Paynow-stack (**Feb 1**) | COO / CTO | promotion checklists staged per rail |
@@ -69,4 +72,4 @@ Box office / offline POS → conversational channels (WhatsApp/USSD) → native 
 - **COO:** G2 entities + safeguarded banking; G5 promoter LOIs.
 - **CTO (+ vendors):** G3 countersignatures (Feb 1 / Feb 5).
 
-**Horizon 0 is fully clear — the engineering lane is complete for the staging freeze.** The Dec 1 gate review runs itself (armed, with self-heal); the chaos-day package is armed for Jan 26 (scenario cards + CD1 capstone + runner + scheduled automation); the next human action is counsel kickoff in W1–2. Build-side work continues on the calendar: artifact prep for every owner-side date.
+**Horizon 0 is fully clear — the engineering lane is complete for the staging freeze.** The Dec 1 gate review runs itself (armed, with self-heal); the chaos-day package is armed for Jan 26 (scenario cards + CD1 capstone + runner + scheduled automation); the G1 counsel handoff bundle is staged (audit + teardown matrix + FTO scope); the clearance ticker (Rule R7) makes every cleared stage provable from the console. The next human action is counsel kickoff in W1–2. Build-side work continues on the calendar: artifact prep for every owner-side date.
