@@ -1,6 +1,6 @@
 {
-  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-20.",
-  "updated": "2026-11-20",
+  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-21.",
+  "updated": "2026-11-21",
   "phase0_opens": "2026-12-01",
   "sprint_s1_opens": "2027-03-01",
   "gates": [
@@ -58,7 +58,7 @@
       "owner": "COO",
       "due": "Week 12",
       "status": "drills_ok",
-      "note": "D1-D4 repeat-PASS in-sandbox; harness hardened 2026-11-20; remaining: field-kit dry runs at lighthouse events (W11-12)"
+      "note": "D1-D4 repeat-PASS in-sandbox; harness hardened 2026-11-20; chaos-day drill #1 package armed 2026-11-21 (7 scenario cards from the three runbooks + CD1 compounded capstone + runner, quarterly view 16 — first run Jan 26, 2027, automation scheduled); remaining: field-kit dry runs at lighthouse events (W11-12)"
     },
     {
       "id": "G8",

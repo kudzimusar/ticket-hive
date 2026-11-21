@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity, Boxes, CheckCircle2, CircleDashed, CreditCard, FileSpreadsheet,
-  FlaskConical, Landmark, Loader2, Play, RefreshCcw, Scale, ShieldCheck,
+  Flame, FlaskConical, Landmark, Loader2, Play, RefreshCcw, Scale, ShieldCheck,
   Siren, Timer, XCircle,
 } from "lucide-react";
 
@@ -30,7 +30,7 @@ const GATES = [
   { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "scheduled", note: "Core 8 hired and onboarded" },
   { id: "G5", name: "Supply", owner: "COO", due: "Week 12", status: "scheduled", note: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA" },
   { id: "G6", name: "Platform skeleton", owner: "CTO", due: "Week 12", status: "done", note: "Monorepo + CI executed (fmt + clippy clean · 66/66 Rust tests); TrailBase schema v1; RBAC 10/10; dev environment live — GitHub runner + af-south-1 staging deploy land S1" },
-  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "Offline scanner kit + POS + signed admission manifest — gate console live; 4 runbook drills pass repeatedly in-sandbox (below); harness hardened 2026-11-20 (D1 at-rest invariant made hermetic — defect found, fixed, re-verified); field-kit drills at lighthouse events (Phase 0/1)" },
+  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "Offline scanner kit + POS + signed admission manifest — gate console live; 4 runbook drills pass repeatedly in-sandbox (below); harness hardened 2026-11-20; chaos-day drill #1 packaged & armed 2026-11-21 (7 scenario cards from the three runbooks + CD1 compounded capstone, quarterly view 16 — first run Jan 26, 2027); field-kit drills at lighthouse events (Phase 0/1)" },
   { id: "G8", name: "Baseline & capital", owner: "Founder", due: "Week 12", status: "scheduled", note: "W4 baseline locked; investor pack; PRE-RAISE items closed" },
 ] as const;
 
@@ -99,6 +99,7 @@ interface DrillCatalogItem {
   runbook: string;
   description: string;
   gate: string;
+  cadence?: string;
   last_run: { run_id: string; verdict: string; started_at: string; duration_ms: number } | null;
 }
 
@@ -134,6 +135,18 @@ const PSP_RAILS: { rail: string; label: string; detail: string; drill: string | 
   { rail: "paystack", label: "Paystack + Ozow", detail: "Cards · Ozow EFT · wallets — ZA · 2.90% + R1.50 / Ozow 1.70%", drill: "D2", note: "decline → Ozow failover + forged-signature rejection", pack: "paystack-agreement.md", signBy: "2027-02-01" },
   { rail: "stripe", label: "Stripe", detail: "International card — diaspora, ZW · ZA · 3.90%", drill: null, note: "adapter + webhook verification live; capture via fan checkout", pack: "stripe-agreement.md", signBy: "2027-02-05" },
   { rail: "paypal", label: "PayPal", detail: "Diaspora wallet — ZW · ZA · 3.90%", drill: "D4", note: "capture → compensating refund drill-verified", pack: "paypal-agreement.md", signBy: "2027-02-05" },
+];
+
+/* Chaos-day drill #1 (quarterly, view 16) — scenario cards drawn from the
+ * three runbooks; package at platform/ops/chaos/chaos-day-1-2027-01-26.md. */
+const CHAOS_CARDS: { card: string; title: string; source: string; drill: string }[] = [
+  { card: "CX-1", title: "On-sale surge & inventory seal", source: "onsale-runbook", drill: "D1" },
+  { card: "CX-2", title: "Waiting-room stall & kill-switch rollback", source: "onsale-runbook", drill: "D1" },
+  { card: "CX-3", title: "Rail degradation → contracted fallback (R2)", source: "psp-outage-runbook", drill: "D2" },
+  { card: "CX-4", title: "Slow money: delayed confirmation inside TTL", source: "psp-outage-runbook", drill: "D3" },
+  { card: "CX-5", title: "Webhook storm: replay + forgery", source: "psp-outage-runbook", drill: "D2" },
+  { card: "CX-6", title: "Gate partition, duplicate adjudication, fail-closed revocation", source: "gate-ops-runbook", drill: "D3" },
+  { card: "CX-7", title: "COMPOUNDED capstone — all three runbooks at once", source: "all three runbooks", drill: "CD1" },
 ];
 
 /* ---------------- stats types ---------------- */
@@ -254,7 +267,7 @@ export function TrackAConsole() {
 
   const runAllDrills = async () => {
     setRunning("ALL");
-    for (const d of drills ?? []) {
+    for (const d of monthlyDrills) {
       await fireDrill(d.id);
     }
     await loadDrills();
@@ -262,7 +275,11 @@ export function TrackAConsole() {
     setRunning(null);
   };
 
-  const allDrillsPass = !!drills && drills.length > 0 && drills.every((d) => d.last_run?.verdict === "PASS");
+  const monthlyDrills = (drills ?? []).filter((d) => d.cadence !== "quarterly");
+  const chaosDrill = (drills ?? []).find((d) => d.id === "CD1") ?? null;
+  const drillById = (id: string) => (drills ?? []).find((d) => d.id === id) ?? null;
+
+  const allDrillsPass = monthlyDrills.length > 0 && monthlyDrills.every((d) => d.last_run?.verdict === "PASS");
   const g7Status = allDrillsPass ? "drills_ok" : "demo_ready";
 
   const invariantList = stats
@@ -362,7 +379,7 @@ export function TrackAConsole() {
             verification GREEN (platform/ops/reports/).</span>
           </p>
           <div className="grid gap-2.5 md:grid-cols-2">
-            {(drills ?? []).map((d) => (
+            {monthlyDrills.map((d) => (
               <div key={d.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-[#FAF5EC]">
@@ -455,6 +472,67 @@ export function TrackAConsole() {
               </div>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Chaos Day #1 — quarterly cadence (view 16) */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+              <Flame className="h-4 w-4 text-[#E8821E]" aria-hidden /> Chaos Day #1 — Jan 26, 2027 (W8) · quarterly cadence
+            </CardTitle>
+            <Button
+              size="sm"
+              className="bg-[#E8821E] text-[#221A12] hover:bg-[#F6C453] font-semibold"
+              disabled={!!running || !chaosDrill}
+              onClick={() => void runDrill("CD1")}
+            >
+              {running === "CD1" ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
+              Run CD1 capstone
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p className="text-xs text-[#8A7A5C] mb-4 leading-relaxed">
+            The three runbooks compounded on one ledger session — D1–D4 prove each runbook alone (monthly);
+            chaos day proves the invariants survive the composition. Package:&nbsp;
+            <span className="text-[#C9B896] font-mono text-[10px]">platform/ops/chaos/chaos-day-1-2027-01-26.md</span>
+            &nbsp;· one-time automation armed for Jan 26, 09:00 JST · runner files&nbsp;
+            <span className="text-[#C9B896] font-mono text-[10px]">ops/reports/chaos-day-1-&lt;date&gt;.md</span>.
+          </p>
+          <div className="grid gap-2 md:grid-cols-2">
+            {CHAOS_CARDS.map((c) => {
+              const d = drillById(c.drill);
+              const verdict = d?.last_run?.verdict;
+              return (
+                <div key={c.card} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] px-3.5 py-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#FAF5EC] leading-snug">
+                      <span className="font-mono text-[#E8821E] mr-2">{c.card}</span>{c.title}
+                    </p>
+                    <p className="text-[10px] text-[#6E6148] mt-1 font-mono truncate">
+                      {c.source} → {c.drill}
+                    </p>
+                  </div>
+                  {verdict ? (
+                    verdict === "PASS" ? (
+                      <CheckCircle2 className="h-4 w-4 text-[#2E9C83] shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: last run PASS`} />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-[#E8505A] shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: last run FAIL`} />
+                    )
+                  ) : (
+                    <CircleDashed className="h-4 w-4 text-[#6E6148] shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: not run yet`} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[#6E6148] mt-3 leading-relaxed">
+            Ground rules: hermetic fixtures; a killed run&apos;s holds TTL-reclaim within one hold TTL (8 min) and pre-flight
+            refuses dirty state (learned at arming, 2026-11-21). All seven cards green → GREEN; any red → founder
+            escalation within 48h + postmortem within 48h (view 24 DECISION).
+          </p>
         </CardContent>
       </Card>
 

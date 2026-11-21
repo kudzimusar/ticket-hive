@@ -10,6 +10,10 @@
  * D2 PSP outage & rail failover     — ops/runbooks/psp-outage-runbook.md
  * D3 gate offline & revocation      — ops/runbooks/gate-ops-runbook.md
  * D4 refund & compensation          — ledger rules, views 10/16
+ * CD1 chaos-day capstone (quarterly) — ops/chaos/chaos-day-1-2027-01-26.md
+ *   CX-7: the three runbooks compounded into one continuous ledger
+ *   session (surge ∥ rail failover ∥ slow money ∥ webhook storm ∥ gate
+ *   partition ∥ kill-switch), scheduled 2027-01-26 (view 16 quarterly).
  */
 import { randomBytes } from "node:crypto";
 import { db, now, PORT } from "./db";
@@ -24,6 +28,7 @@ export const DRILL_CATALOG = [
     description:
       "Inventory sealed → sold-out probe → 12-buyer burst on atomic holds → waiting room arms (202) → at-rest ledger check → kill-switch rollback",
     gate: "G7",
+    cadence: "monthly",
   },
   {
     id: "D2",
@@ -32,6 +37,7 @@ export const DRILL_CATALOG = [
     description:
       "Paystack decline → Ozow fallback (R2) → capture with duplicate-webhook replay (exactly one ledger entry) → forged signature rejected → three-way recon → compensating refund",
     gate: "G3/G7",
+    cadence: "monthly",
   },
   {
     id: "D3",
@@ -40,6 +46,7 @@ export const DRILL_CATALOG = [
     description:
       "Delayed EcoCash confirmation inside TTL → rotating offline codes → first admission → same-lane/cross-lane duplicates → revocation fail-closed → unknown code → append-only scan log",
     gate: "G7",
+    cadence: "monthly",
   },
   {
     id: "D4",
@@ -48,10 +55,20 @@ export const DRILL_CATALOG = [
     description:
       "PayPal diaspora capture → refund appends compensating events (history never edited) → Σ refunds ≤ captured → refunded pass fails at the gate → invariants + recon",
     gate: "G7",
+    cadence: "monthly",
+  },
+  {
+    id: "CD1",
+    name: "Chaos Day #1 — compounded tri-runbook",
+    runbook: "platform/ops/chaos/chaos-day-1-2027-01-26.md",
+    description:
+      "Capstone card CX-7 (quarterly, view 16): ZW surge holds stay ACTIVE across markets while Paystack degrades and fails over to Ozow (R2), EcoCash confirmation lands late on a sold-out tier, a webhook replay storm + forged signature hit mid-session, and the gate partitions with duplicate adjudication — then kill-switch rollback; invariants + three-way recon green at rest",
+    gate: "G3/G7",
+    cadence: "quarterly",
   },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1";
 
 export interface DrillStep {
   name: string;
@@ -652,6 +669,195 @@ async function drillRefund(rec: Recorder, runId: string): Promise<string> {
   return "capture → refund appends compensating events · Σ refunds ≤ captured (409 on replay) · refunded pass rejected · invariants green";
 }
 
+/* ---------------- CD1 — chaos day #1: compounded tri-runbook (CX-7) ---------------- */
+
+/**
+ * The chaos-day capstone: the three runbooks' fault injections land on ONE
+ * continuous ledger session instead of isolated drills (chaos-day package
+ * card CX-7, quarterly cadence view 16). Every cohort's escrow, payment and
+ * scan coexists on the books at the same time — the at-rest audit then proves
+ * the invariants survive the composition, not just each fault alone.
+ */
+async function drillChaosDay(rec: Recorder, runId: string): Promise<string> {
+  const activeHolds0 = countActiveHolds();
+  const fxZW = createDrillEvent("chaoszw", "ZW", [{ id: "t_cx_ga", name: "GA", price: 1000, cap: 12 }]);
+  const fxZA = createDrillEvent("chaosza", "ZA", [{ id: "t_cx_za", name: "GA", price: 5000, cap: 2 }]);
+  const steward = `chaos-${runId.slice(4, 12)}`;
+  let burstOrders: string[] = [];
+  let zaFailoverOrder = "";
+  let ozowIntentId = "";
+  let zwPaidOrder = "";
+
+  const capturedEntries = (intentId: string) =>
+    (
+      db
+        .query(`SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') = ?`)
+        .get(intentId) as { c: number }
+    ).c;
+  const zwActiveHolds = () =>
+    (db.query("SELECT COUNT(*) AS c FROM holds WHERE event_id = ? AND state = 'ACTIVE'").get(fxZW.eventId) as { c: number }).c;
+
+  await rec.step("Arm — chaos fixtures both markets, inventory sealed, origin headroom", () => {
+    const zw = tierRow(fxZW.tiers[0]);
+    const za = tierRow(fxZA.tiers[0]);
+    return assert(
+      activeHolds0 <= 2 && zw.remaining === 12 && za.remaining === 2 && noNegativeTiers(),
+      `pre-flight: ${activeHolds0} non-drill active holds (need ≤ 2 for compounded load), ZW ${zw.remaining}/12, ZA ${za.remaining}/2`,
+      `sealed: ZW GA 12 seats · ZA GA 2 seats · non-drill active holds ${activeHolds0} (headroom for the compounded burst)`,
+    );
+  });
+  if (rec.failCount) return "aborted at arm";
+
+  await rec.step("Inject SURGE — 9 buyers / 10 seats land atomic holds on the ZW on-sale", async () => {
+    const qtys = [1, 1, 1, 1, 1, 1, 1, 1, 2];
+    const caps = await Promise.all(Array.from({ length: 9 }, () => solveCaptcha()));
+    const orders = await Promise.all(
+      caps.map((_, i) => call("POST", "/api/orders", { body: { slug: fxZW.slug, tier_id: fxZW.tiers[0], qty: qtys[i], device_token: `cd1-${runId}-s${i}` } })),
+    );
+    assert(orders.every((o) => o.status === 201 && o.data?.queued === false), "not every surge buyer reached origin");
+    const holds = await Promise.all(
+      orders.map((o, i) => call("POST", "/api/holds", { body: { order_id: o.data.order.order_id, ...caps[i] } })),
+    );
+    burstOrders = orders.map((o) => o.data.order.order_id as string);
+    const held = holds.filter((h) => h.status === 201).length;
+    const zw = tierRow(fxZW.tiers[0]);
+    return assert(
+      held === 9 && zw.remaining === 2,
+      `surge: ${held}/9 holds landed, remaining ${zw.remaining}/12`,
+      "9/9 atomic holds under contention (10 seats escrowed) · ZW GA remaining 2/12 · zero oversell",
+    );
+  });
+  if (rec.failCount) return "aborted at surge";
+
+  await rec.step("Inject RAIL DEGRADATION — Paystack declines mid-surge, Ozow failover captures (R2)", async () => {
+    zaFailoverOrder = await orderAndHold(fxZA.slug, fxZA.tiers[0], 1, `cd1-${runId}-za1`);
+    const p = await call("POST", "/api/payments/intents", { body: { order_id: zaFailoverOrder, rail: "paystack" } });
+    assert(p.status === 201, `paystack intent failed: ${p.status}`);
+    const d = await call("POST", "/api/sandbox/pay", { body: { intent_id: p.data.intent.intent_id, outcome: "decline" } });
+    const mid = await call("GET", `/api/orders/${zaFailoverOrder}`);
+    const f = await call("POST", "/api/payments/intents", { body: { order_id: zaFailoverOrder, rail: "ozow" } });
+    ozowIntentId = f.data?.intent?.intent_id;
+    assert(d.status === 200 && mid.data?.order?.state === "HELD" && f.status === 201 && !!ozowIntentId, "failover path broken");
+    const c = await call("POST", "/api/sandbox/pay", { body: { intent_id: ozowIntentId, outcome: "duplicate" } });
+    const o = await call("GET", `/api/orders/${zaFailoverOrder}`);
+    return assert(
+      c.status === 200 && o.data?.order?.state === "PAID_ISSUED" && capturedEntries(ozowIntentId) === 1 && zwActiveHolds() === 9,
+      `failover: order ${o.data?.order?.state}, ${capturedEntries(ozowIntentId)} ledger entries, ZW surge holds active ${zwActiveHolds()}`,
+      "decline → HELD (hold alive) → Ozow capture · replay deduped to exactly 1 payment_captured · all 9 ZW surge holds stayed ACTIVE throughout",
+    );
+  });
+  if (rec.failCount) return "aborted at rail degradation";
+
+  await rec.step("Inject SLOW MONEY — Paynow delayed confirmation lands inside TTL on a sold-out tier", async () => {
+    zwPaidOrder = burstOrders[8]; // the qty-2 buyer
+    const i = await call("POST", "/api/payments/intents", { body: { order_id: zwPaidOrder, rail: "paynow" } });
+    assert(i.status === 201, `paynow intent failed: ${i.status}`);
+    const p = await call("POST", "/api/sandbox/pay", { body: { intent_id: i.data.intent.intent_id, outcome: "delayed" } });
+    assert(p.status === 200 && p.data?.outcome === "delayed", "delayed pay failed");
+    const t0 = Date.now();
+    let state = "";
+    while (Date.now() - t0 < 12000) {
+      await sleep(400);
+      const o = await call("GET", `/api/orders/${zwPaidOrder}`);
+      state = o.data?.order?.state;
+      if (state === "PAID_ISSUED") break;
+    }
+    return assert(
+      state === "PAID_ISSUED",
+      `slow money stuck at ${state}`,
+      `EcoCash confirmation verified ${((Date.now() - t0) / 1000).toFixed(1)}s late — 2 rights issued only via the signed webhook, never a screenshot (view 28)`,
+    );
+  });
+  if (rec.failCount) return "aborted at slow money";
+
+  await rec.step("Inject WEBHOOK STORM — second replayed capture + forged signature mid-session", async () => {
+    const dedupStripe0 = railCounter("stripe", "deduped_webhooks");
+    // last ZA seat rides stripe while the paystack outage stands (runbook:
+    // rail disabled in the picker, fans routed to fallback rails)
+    const stormOrder = await orderAndHold(fxZA.slug, fxZA.tiers[0], 1, `cd1-${runId}-za2`);
+    const i = await call("POST", "/api/payments/intents", { body: { order_id: stormOrder, rail: "stripe" } });
+    assert(i.status === 201, `stripe intent failed: ${i.status}`);
+    const c = await call("POST", "/api/sandbox/pay", { body: { intent_id: i.data.intent.intent_id, outcome: "duplicate" } });
+    const o = await call("GET", `/api/orders/${stormOrder}`);
+    const forged = await call("POST", "/api/webhooks/paystack", {
+      body: JSON.stringify({ event: "charge.success", data: { id: 424242, reference: "CHAOS-FORGED-REF", status: "success" } }),
+      headers: { "x-paystack-signature": "deadbeef" },
+    });
+    return assert(
+      c.status === 200 &&
+        o.data?.order?.state === "PAID_ISSUED" &&
+        capturedEntries(i.data.intent.intent_id) === 1 &&
+        railCounter("stripe", "deduped_webhooks") > dedupStripe0 &&
+        forged.status === 400 &&
+        forged.data?.error === "SIGNATURE_INVALID",
+      `storm: order ${o.data?.order?.state}, entries ${capturedEntries(i.data.intent.intent_id)}, stripe dedup Δ${railCounter("stripe", "deduped_webhooks") - dedupStripe0}, forged ${forged.status}`,
+      "second replayed capture → exactly 1 economic event (stripe dedup counter up) · ozow replay deduped earlier · forged signature 400 SIGNATURE_INVALID — no receipt, no rights",
+    );
+  });
+  if (rec.failCount) return "aborted at webhook storm";
+
+  await rec.step("Inject GATE PARTITION — offline admission, duplicate adjudication, fail-closed revocation", async () => {
+    const o = await call("GET", `/api/orders/${zwPaidOrder}`);
+    const rights = (o.data?.order?.passes ?? []).map((p: any) => p.right_id);
+    assert(rights.length === 2, `expected 2 rights on the slow-money order, got ${rights.length}`);
+    const displays = await Promise.all(rights.map((r: string) => call("GET", `/api/passes/${r}/display`)));
+    const codes = displays.map((d) => d.data?.code ?? "");
+    const offlineOk = displays.every((d) => new Date(d.data?.offline_expires_at ?? 0) > new Date());
+    assert(codes.every((c: string) => /^[0-9A-Z]{10}$/.test(c)) && offlineOk, "display codes malformed or offline window expired");
+    const s1 = await call("POST", "/api/gate/scan", { body: { code: codes[0], lane: "lane-chaos-a", steward_id: steward }, actor: "staff" });
+    const s2 = await call("POST", "/api/gate/scan", { body: { code: codes[0], lane: "lane-chaos-a", steward_id: steward }, actor: "staff" });
+    const s3 = await call("POST", "/api/gate/scan", { body: { code: codes[0], lane: "lane-chaos-b", steward_id: steward }, actor: "staff" });
+    const rv = await call("POST", `/api/passes/${rights[1]}/revoke`, { body: { reason: "chaos day: revocation fail-closed" }, actor: "admin" });
+    assert(rv.status === 200, `revoke failed: ${rv.status}`);
+    const snap = await call("GET", "/api/gate/revocations", { actor: "staff" });
+    const fresh = new Date(snap.data?.snapshot?.valid_until ?? 0) > new Date();
+    const s4 = await call("POST", "/api/gate/scan", { body: { code: codes[1], lane: "lane-chaos-c", steward_id: steward }, actor: "staff" });
+    return assert(
+      s1.data?.result === "ADMITTED" && s2.data?.result === "DUPLICATE_SAME_LANE" && s3.data?.result === "DUPLICATE_OTHER_LANE" && fresh && s4.data?.result === "REJECTED_REVOKED",
+      `gate partition: ${s1.data?.result} / ${s2.data?.result} / ${s3.data?.result} / ${s4.data?.result}`,
+      "offline admit at lane-chaos-a · same-lane replay benign · cross-lane replay → conflict routed to the exception manager (fan never double-rejected) · signed snapshot fresh → revoked right REJECTED_REVOKED",
+    );
+  });
+  if (rec.failCount) return "aborted at gate partition";
+
+  await rec.step("Inject KILL-SWITCH — rollback expires every remaining surge hold exactly once", () => {
+    const activeBefore = zwActiveHolds();
+    rollbackDrillEvent(fxZW.eventId);
+    rollbackDrillEvent(fxZA.eventId);
+    const zw = tierRow(fxZW.tiers[0]);
+    const za = tierRow(fxZA.tiers[0]);
+    const activeAfter = zwActiveHolds();
+    const expiries = (
+      db
+        .query(`SELECT COUNT(*) AS c FROM ledger_events e JOIN holds h ON e.event_key = 'hold_expired:' || h.id WHERE h.event_id = ?`)
+        .get(fxZW.eventId) as { c: number }
+    ).c;
+    const inv = checkInvariants();
+    return assert(
+      activeAfter === 0 && zw.remaining === 10 && za.remaining === 0 && expiries === activeBefore && inv.postings_balanced,
+      `kill-switch: ZW ${zw.remaining}/12, ZA ${za.remaining}/2, active ${activeAfter}, expiries ${expiries}/${activeBefore}`,
+      `ZW seats restored 10/12 (2 consumed by the late-paid fan stay sold) · ZA sold through 2/2 · ${expiries} TTL expiries fired exactly once each · queue cancelled · postings balanced`,
+    );
+  });
+
+  await rec.step("At-rest audit — compounded ledger: invariants, escrow parity, three-way recon", () => {
+    const inv = checkInvariants();
+    const avail = replay().find((b) => b.account === "Inventory.Available");
+    const escrowQty = (
+      db.query("SELECT COALESCE(SUM(qty),0) AS q FROM holds WHERE state IN ('ACTIVE','CONSUMED')").get() as { q: number }
+    ).q;
+    const balanced = !!avail && avail.cr - avail.dr === escrowQty;
+    const r = reconcile();
+    return assert(
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured && balanced && noNegativeTiers() && r.ok,
+      `at-rest failed: escrow ${avail?.cr - avail?.dr} vs Σ holds ${escrowQty}; invariants ${JSON.stringify(inv)}; recon ${JSON.stringify(r.discrepancies)}`,
+      `surge + failover + slow money + storm + gate partition all settled on one journal: Inventory.Available == Σ escrow (${escrowQty}) · all four invariants · three-way recon zero discrepancies`,
+    );
+  });
+
+  return "surge 10 seats ∥ paystack→ozow failover ∥ paynow slow-money on a sold-out tier ∥ webhook storm deduped ∥ gate partition adjudicated ∥ kill-switch restored — invariants + recon green at rest";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -667,6 +873,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     if (drillId === "D1") summary = await drillOnsale(rec, runId);
     else if (drillId === "D2") summary = await drillPspFailover(rec, runId);
     else if (drillId === "D3") summary = await drillGate(rec, runId);
+    else if (drillId === "CD1") summary = await drillChaosDay(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

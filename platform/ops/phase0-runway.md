@@ -27,6 +27,7 @@
 - [x] This runway plan filed (2026-11-20)
 - [x] Clean-room repo hygiene pass (R5) — **PASS 2026-11-20**: no third-party proprietary code/assets in-tree; 4 findings, all remediated same-day; report at `ops/clean-room/audit-2026-11-20.md` (counsel kickoff input). Dated plan filed: `ops/phase0-plan.md`
 - [x] Monthly gate-review cadence **armed** (2026-11-20): runner `ops/gate-review/run-gate-review.ts` (D1–D4 rerun + invariants + three-way recon + red-indicator escalation, view 25) · self-heal `ensure-engine.sh` · gate registry `gates.json` · schedule: 1st of month, 09:00 JST, first fire **Dec 1, 2026** · arming verification run **GREEN** — D1–D4 PASS, invariants + recon clean (`ops/reports/gate-review-2026-11-21.md`)
+- [x] Chaos-day drill #1 **packaged & armed** (2026-11-21): scenario cards CX-1…CX-7 drawn from the three runbooks + CD1 compounded capstone executable (drill catalog) + runner `ops/chaos/run-chaos-day.ts` · package `ops/chaos/chaos-day-1-2027-01-26.md` · quarterly (view 16), first run **Jan 26, 2027** — one-time automation scheduled 09:00 JST · arming verification run **GREEN** (`ops/reports/chaos-day-1-2026-11-21.md`)
 
 ## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
 
@@ -44,7 +45,7 @@ Owner-side actions carry the dates; engineering prepares every artifact and veri
 
 **Standing cadence (view 25):** weekly scorecard · monthly gate review with drill rerun (1st of each month, automated) · any red indicator escalates to founder within 48h · partial passes require a written waiver naming gate, risk and compensation (view 24 DECISION).
 
-**Drill schedule (G7):** in-sandbox D1–D4 monthly (automated); PSP chaos-day quarterly (view 16); field-kit dry runs at lighthouse events — 4 across Phase 0/1 (runbook), first at W11–12.
+**Drill schedule (G7):** in-sandbox D1–D4 monthly (automated); chaos-day drill #1 **packaged & armed 2026-11-21** — 7 scenario cards from the three runbooks + CD1 compounded capstone + runner (`ops/chaos/`), quarterly (view 16), first run **Jan 26, 2027** (one-time automation 09:00 JST); field-kit dry runs at lighthouse events — 4 across Phase 0/1 (runbook), first at W11–12.
 
 ## Horizon 2 — Sprint S1 opens Mar 1, 2027
 
@@ -68,4 +69,4 @@ Box office / offline POS → conversational channels (WhatsApp/USSD) → native 
 - **COO:** G2 entities + safeguarded banking; G5 promoter LOIs.
 - **CTO (+ vendors):** G3 countersignatures (Feb 1 / Feb 5).
 
-**Horizon 0 is fully clear — the engineering lane is complete for the staging freeze.** The Dec 1 gate review runs itself (armed, with self-heal); the next human action is counsel kickoff in W1–2. Build-side prep continues on the calendar: chaos-day drill #1 package (Jan 26) and artifact prep for every owner-side date.
+**Horizon 0 is fully clear — the engineering lane is complete for the staging freeze.** The Dec 1 gate review runs itself (armed, with self-heal); the chaos-day package is armed for Jan 26 (scenario cards + CD1 capstone + runner + scheduled automation); the next human action is counsel kickoff in W1–2. Build-side work continues on the calendar: artifact prep for every owner-side date.
