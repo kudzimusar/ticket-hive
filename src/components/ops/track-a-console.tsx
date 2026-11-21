@@ -85,6 +85,7 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "S3", title: "Sprint S3 — on-sale engine", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "5k parallel hold attempts on 1k seats (4s opening spike): exactly 1,000 held, zero oversell — conservation EXACT at every 5s probe · 4,143 of the remainder answered sold-out from the queue at close · TTL reclaim circle certified: 6 abandoner holds expired at exactly +480s, exactly-once ledger events, all 7 reclaimed seats recaptured by waiters · randomized entry proven (out-of-order 0.513 vs arrival; FIFO≈1.0) · admission→checkout measured (n=727, p50 11.8s) · allocations & comp blocks: guarded pools + standing invariant capacity == saleable + allocated + sold + held, promoter UI browser-verified · fan queue page live (lottery position, honest inventory status, automatic admission handoff) · 187,610 requests, 0 invariant violations, 0 errors · D1–D4 + CD1 + FD1 green post-change. 8 defects found and fixed, honestly filed.", proof: "platform/ops/reports/sprint-s3-2026-11-21.md", proofLabel: "Sprint S3 report · R7" },
   { id: "S4", title: "Sprint S4 — Paynow + Paystack E2E", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "Payments at sprint depth, both market rails driven by a PSP-side harness delivering real signed webhooks over HTTP: ~500 sessions across approve / replay / forged / decline-retry / delayed / late-money cohorts · webhook→ISSUED engine-measured p95 ≤ 5s budget (all captures single-digit ms) · replay = exactly one payment_captured ledger entry per intent (dedup by provider event id, byte-identical replays) · forged signatures 400 SIGNATURE_INVALID with zero ledger effect · decline → HELD → same-rail retry mints a FRESH provider transaction (dead intents never resurrected) · delayed MoMo (4–18s EcoCash-style) honored inside the pending window · late money after the 480s TTL captured + AUTO-REFUNDED, order REVERSED, zero rights issued — no double-issue of reclaimed seats · three-way recon + all four ledger invariants green at rest.", proof: "platform/ops/reports/sprint-s4-2026-11-21.md", proofLabel: "Sprint S4 report · R7" },
   { id: "S5", title: "Sprint S5 — Stripe + PayPal E2E · refunds · daily recon", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "4/4 rails conformance — Stripe + PayPal proven at the same sprint depth as the market rails (per-rail signature schemes: Stripe HMAC-SHA256 t.v1 with 300s tolerance · PayPal transmission-id scheme · full approve/replay/forged/decline-retry/delayed battery, engine-measured webhook→ISSUED within the 5s budget). Refunds at sprint depth: full (mirror-exact compensating reversal), partial pro-rata to the cent via largest-remainder (VAT/WHT lines reverse exactly — independently line-checked by the harness), ticket-share partials revoke exactly the refunded tickets' rights, external PSP-side refunds honored from the signed webhook alone (Stripe/PayPal dashboard case), refund-cap 409 enforced, refund webhooks confirm + byte-identical replays dedup. Late-money refund-reversal rows delivered (the S4 honesty note): post-TTL auto-refunds now write the PSP REFUND + bank money-out rows, rails stamp them SETTLED. Daily three-way recon: per rail × day, refund-aware, zero-discrepancy — with DETECTION proven (a planted PSP row is NAMED rail + drift kind, not just counted) and the daily job armed in the engine loop (files immutable recon_runs evidence).", proof: "platform/ops/reports/sprint-s5-2026-11-21.md", proofLabel: "Sprint S5 report · R7" },
+  { id: "S6", title: "Sprint S6 — pass lifecycle · scanner app · offline drill", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "Pass issuance/rotation/revocation at sprint depth: 30 real fan journeys across all four rails → 90 admission rights, every order PAID_ISSUED with exactly qty rights, a held-but-unpaid probe issues ZERO, codes well-formed and unique in-window. Rotation proven LIVE: the code rotates across a real 30s boundary (H29VSNQJHY → W63DJ4291R), the previous-window code still ADMITS (±1 tolerance), the same code is stale 3 windows later and REJECTED. Revocation battery: ops revokes fail-closed at the gate, full refund → REVERSED + all rights revoked + refunded pass fails at the gate, ticket-share partial → exactly 1-of-2 revoked with the surviving ticket still admitting, signed revocation snapshot carries everything. The scanner app is the REAL offline-first field device (browser Web Crypto against the cached key set — zero network calls in the scan path). The offline drill (S6, sprint-registered): 12 rights × 3 lanes, airplane admits + rejects, partitioned double-admit, causal upload in causal order with exact classification counts, 5 tamper-evidence probes, written adjudication, closeout GREEN — drill report FILED in drill_runs. Honest find fixed: the engine + browser mirror were signing a 4-byte LE window index while rotation.rs signs i64 big-endian — aligned byte-for-byte to the crate (codes derive on demand; data-safe), parity now asserted by the drill on live seeds and by the harness against the real browser client (48 codes byte-identical).", proof: "platform/ops/reports/sprint-s6-2026-11-21.md", proofLabel: "Sprint S6 report · R7" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
   { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed + legal-review brief staged for the Dec 18 counsel session — negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/legal-review-brief-2026-12-18.md", proofLabel: "Legal-review brief" },
   { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
@@ -282,6 +283,40 @@ interface LatStat {
   max: number;
 }
 
+/* S6 pass lifecycle at sprint depth — issuance/rotation/revocation + field
+ * ops, derived from engine projections (GET /api/admin/pass-metrics). */
+interface PassMetrics {
+  constants: { rotation_window_secs: number; offline_validity_secs: number; tolerance_windows: number; code_len: number };
+  issuance: {
+    by_status: Record<string, number>;
+    total: number;
+    paid_qty_mismatch: number;
+    rights_outside_paid_states: number;
+    reversed_not_fully_revoked: number;
+  };
+  rotation: { seeds_checked: number; charset_ok: boolean; unique_in_window: boolean };
+  revocation: {
+    total: number;
+    refund_linked: number;
+    by_reason: { reason: string; c: number }[];
+    snapshot: { entries: number; valid_until: string; signed: boolean };
+    fail_closed_scans: number;
+  };
+  gate: { scans_by_result: Record<string, number> };
+  field: {
+    devices: number;
+    batches: number;
+    chains_ok: boolean;
+    broken_chains: string[];
+    exceptions: { total: number; open: number; adjudicated: number };
+    pos_sales: number;
+    pos_total_minor: number;
+    paper_entries: number;
+    closeout: { ok: boolean; totals: { expected: number; admitted: number; assisted_paper: number; admitted_total: number; within_manifest: boolean }; lanes: number } | null;
+  };
+  s6_drill: { run_id: string; verdict: string; started_at: string; duration_ms: number; summary: string } | null;
+}
+
 function fmtAgo(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (s < 60) return `${s}s ago`;
@@ -304,6 +339,7 @@ export function TrackAConsole() {
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [payMetrics, setPayMetrics] = useState<PayMetrics | null>(null);
+  const [passMetrics, setPassMetrics] = useState<PassMetrics | null>(null);
   const [reconIdx, setReconIdx] = useState<ReconIndex | null>(null);
 
   const load = useCallback(async () => {
@@ -316,6 +352,8 @@ export function TrackAConsole() {
       setJournal(j.journal.slice(-12).reverse());
       const pm = await engineFetch<PayMetrics>("/api/admin/pay-metrics", { role: "admin" });
       setPayMetrics(pm);
+      const ps = await engineFetch<PassMetrics>("/api/admin/pass-metrics", { role: "admin" });
+      setPassMetrics(ps);
       const ri = await engineFetch<ReconIndex>("/api/admin/recon", { role: "admin" });
       setReconIdx(ri);
     } catch {
@@ -1565,6 +1603,81 @@ export function TrackAConsole() {
                 Live engine projections since the last reseed — the sprint-scale acceptance evidence is the filed harness run
                 (platform/ops/loadtest/results/pay-e2e-s5-2026-11-21.json) plus the S5 sprint report (Rule R7). Detection is
                 proven too: the harness plants a PSP row, the day index NAMES it (rail + drift kind), then clears to green.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* S6 — pass lifecycle · scanner app · offline drill */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
+            <ScanLine className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S6 — pass issuance/rotation/revocation · scanner app · offline drill
+            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-derived · drill S6 filed in drill_runs</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!passMetrics ? (
+            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  {
+                    label: "issuance — one right per paid ticket",
+                    value: `${passMetrics.issuance.total} rights · ${Object.entries(passMetrics.issuance.by_status).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(" · ") || "none"}`,
+                    sub: `qty mismatch ${passMetrics.issuance.paid_qty_mismatch} · outside paid states ${passMetrics.issuance.rights_outside_paid_states} · REVERSED not fully revoked ${passMetrics.issuance.reversed_not_fully_revoked} (all must be 0)`,
+                    ok: passMetrics.issuance.paid_qty_mismatch === 0 && passMetrics.issuance.rights_outside_paid_states === 0 && passMetrics.issuance.reversed_not_fully_revoked === 0,
+                    okText: "EXACT",
+                    badText: "MISMATCH",
+                  },
+                  {
+                    label: "rotation — 30s window · ±1 tolerance",
+                    value: `${passMetrics.rotation.seeds_checked} live seeds · ${passMetrics.constants.code_len}-char Crockford · offline validity ${passMetrics.constants.offline_validity_secs / 60} min`,
+                    sub: `charset ${passMetrics.rotation.charset_ok ? "clean" : "DIRTY"} · unique in-window ${passMetrics.rotation.unique_in_window ? "yes" : "COLLISION"} · engine == rotation.rs byte-for-byte (drill-asserted on live seeds)`,
+                    ok: passMetrics.rotation.charset_ok && passMetrics.rotation.unique_in_window,
+                    okText: "ROTATES",
+                    badText: "BROKEN",
+                  },
+                  {
+                    label: "revocation — fail-closed",
+                    value: `${passMetrics.revocation.total} revoked · ${passMetrics.revocation.refund_linked} refund-linked · ${passMetrics.revocation.fail_closed_scans} gate rejections`,
+                    sub: `signed snapshot: ${passMetrics.revocation.snapshot.entries} entries · ${passMetrics.revocation.snapshot.signed ? "HMAC-verified" : "UNSIGNED"} · time-bounded to ${new Date(passMetrics.revocation.snapshot.valid_until).toLocaleTimeString("en-GB")}`,
+                    ok: passMetrics.revocation.snapshot.signed,
+                    okText: "FAIL-CLOSED",
+                    badText: "OPEN",
+                  },
+                  {
+                    label: "offline drill S6 — report filed",
+                    value: passMetrics.s6_drill
+                      ? `${passMetrics.s6_drill.verdict} · ${(passMetrics.s6_drill.duration_ms / 1000).toFixed(1)}s · run ${passMetrics.s6_drill.run_id}`
+                      : "not yet run",
+                    sub: passMetrics.s6_drill
+                      ? `field: ${passMetrics.field.devices} devices · ${passMetrics.field.batches} signed batches · chains ${passMetrics.field.chains_ok ? "intact" : "BROKEN"} · exceptions ${passMetrics.field.exceptions.adjudicated}/${passMetrics.field.exceptions.total} adjudicated · ${passMetrics.field.paper_entries} assisted entries`
+                      : "airplane-mode admit/reject · causal sync · tamper probes · closeout — fire from the drills panel",
+                    ok: passMetrics.s6_drill?.verdict === "PASS" && passMetrics.field.chains_ok && passMetrics.field.exceptions.open === 0,
+                    okText: "FILED",
+                    badText: "MISSING",
+                  },
+                ].map((v) => (
+                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                        {v.ok ? v.okText : v.badText}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-[#6E6148]">
+                Live engine projections since the last reseed — the sprint-scale acceptance evidence is the filed harness run
+                (platform/ops/loadtest/results/pass-e2e-s6-2026-11-21.json) plus the S6 sprint report (Rule R7). The scanner
+                app (gate tab) is the real offline-first field device: every scan verifies locally via Web Crypto against the
+                cached key set — zero network calls — and reconnect drains a signed, hash-chained batch for causal sync.
               </p>
             </div>
           )}

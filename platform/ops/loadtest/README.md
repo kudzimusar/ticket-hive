@@ -130,6 +130,56 @@ bun platform/ops/loadtest/pay-e2e-s5.ts --phase fire    # post-TTL circle + full
   rails_state deltas vs expected, refunds vs expected, conservation for both
   fixtures, planted-probe record, recon run, invariants + three-way recon.
 
+## pass-e2e-s6.ts — S6: pass issuance/rotation/revocation, scanner app, offline drill
+
+```bash
+bun platform/ops/loadtest/pass-e2e-s6.ts --smoke   # ~6s — no live rotation wait
+bun platform/ops/loadtest/pass-e2e-s6.ts           # full run, ~100s — waits out a REAL
+                                                    # 30s rotation window + a 3-window staleness
+```
+
+- **Issuance at sprint depth**: 30 real fan journeys (24 ZW round-robin
+  paynow/stripe/paypal + 6 ZA paystack, VAT-bearing), qty 2–4 → 90 admission
+  rights — every order PAID_ISSUED with EXACTLY qty rights; a held-but-unpaid
+  probe issues ZERO (409 NOT_ISSUED); codes well-formed, all distinct in a
+  same-window burst; display fields live (30s window countdown, 10-min
+  offline validity).
+- **Rotation, LIVE** (full run): deterministic inside a window; the code
+  ROTATES across a real boundary (natural 30s wait, e.g. H29VSNQJHY →
+  W63DJ4291R); the PREVIOUS-window code still ADMITS at the gate (±1
+  tolerance); its replay classifies DUPLICATE_SAME_LANE; the same code is
+  stale 3 windows later → REJECTED_UNKNOWN_CODE.
+- **Revocation battery**: ops revokes ×4 (distinct reasons) → fail-closed
+  REJECTED_REVOKED at the gate; platform FULL refund → REVERSED + every
+  right revoked + refunded pass fails at the gate; ticket-share partial
+  refund → exactly 1 of 2 revoked, order stays PAID_ISSUED and the SURVIVING
+  ticket still admits; the signed revocation snapshot carries every entry,
+  time-bounded.
+- **Parity — the honest S6 find**: the harness re-implements `rotation.rs`
+  (BE-i64 window index → HMAC-SHA256 → Crockford) independently and compares
+  against the REAL browser scanner math (`src/lib/field-device.ts`, Web
+  Crypto) on synthetic seeds — 48 codes, byte-identical. This cohort exists
+  because the first run EXPOSED a real defect: the engine and browser mirror
+  were signing a 4-byte LE window index while the crate signs i64
+  big-endian — self-consistent live system, divergent from the authority
+  crate. Fixed in pass.ts + field-device.ts (codes derive on demand, never
+  stored — data-safe), and drill S6 now asserts engine == crate byte-for-byte
+  on live seeds.
+- **Offline drill, report FILED**: `POST /api/ops/drills/S6/run` — the
+  sprint-registered drill (12 rights, 3 lanes, airplane admits + rejects,
+  partitioned double-admit, causal upload C→B→A with exact classification
+  counts, 5 tamper-evidence probes, written adjudication, closeout GREEN);
+  the harness then corroborates the `drill_runs` record through the ops
+  registry AND `GET /api/admin/pass-metrics`.
+- **Auditor reads**: pass-metrics (zero issuance mismatches · rotation
+  charset+uniqueness over live seeds · field batch chains intact · no open
+  exceptions), per-fixture conservation EXACT, ledger invariants, standing
+  three-way recon.
+- **Evidence filed**: `results/pass-e2e-s6-<date>.json` — per-criterion
+  verdicts, live rotation detail (before/after codes), revocation detail,
+  the 48 parity checks, the drill record, engine metrics (embedded
+  pre-reseed; drill_runs survives the reseed as the immutable vault).
+
 ## k6 scenario sketch
 
 ```js

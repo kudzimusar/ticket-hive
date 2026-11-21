@@ -1,7 +1,7 @@
 # Phase 1 runway — the working plan from Phase 0 exit to the September exit review
 
-> Status date: **2026-11-21** (S5 cleared same session — the long run continues under the founder directive; see
-> `platform/ops/reports/sprint-s5-2026-11-21.md`)
+> Status date: **2026-11-21** (S6 cleared same session — the long run continues under the founder directive; see
+> `platform/ops/reports/sprint-s6-2026-11-21.md`)
 > State: **ACTIVE — LONG RUN** (founder directive, 2026-11-21: "Lets start The
 > Phase 1 long plan … Go on a long run. If we hit a target before the planned
 > date, lets keep going."). Formal activation remains the Phase 0 master gate
@@ -143,9 +143,41 @@
 - Report: `ops/reports/sprint-s5-2026-11-21.md` (4 defects found and fixed — honestly listed, incl. the
       first full fire run's FAIL verdict)
 
-**S6 — OPEN (pull-forward rule fired on S5's clear):**
-- Pass issuance/rotation/revocation at sprint depth; scanner app; offline drill
-  (airplane-mode admit/reject; causal sync; drill report filed)
+**S6 — CLEARED 2026-11-21 (harness-proven on the real pass/gate surface, drill report filed; 170 days ahead of calendar):**
+- [x] Pass issuance/rotation/revocation at sprint depth — **PASS**: 30 real fan journeys (24 ZW round-robin paynow/stripe/paypal
+      + 6 ZA paystack VAT-bearing) → **90 admission rights**, every order PAID_ISSUED with EXACTLY qty rights; a held-but-unpaid
+      probe issues ZERO (409 NOT_ISSUED); codes well-formed, all distinct in a same-window burst; display fields live (30s window
+      countdown · 10-min offline validity) (`ops/loadtest/results/pass-e2e-s6-2026-11-21.json`)
+- [x] Rotation proven LIVE — **PASS**: deterministic inside a window; the code ROTATES across a real 30s boundary
+      (PRBDEQG8N7 → T54E38RDVZ, natural wait); the PREVIOUS-window code still ADMITS at the gate (±1 tolerance); its replay
+      classifies DUPLICATE_SAME_LANE; the same code is stale 3 windows later → REJECTED_UNKNOWN_CODE. Deterministic depth in the
+      drill: boundary cross both directions · tolerance · staleness · **engine == rotation.rs byte-for-byte** on live seeds
+- [x] Revocation battery — **PASS**: ops revokes ×4 (distinct reasons) → REJECTED_REVOKED fail-closed at the gate; platform FULL
+      refund → REVERSED + all rights revoked + the refunded pass fails at the gate; ticket-share partial → exactly 1-of-2 revoked,
+      order stays PAID_ISSUED, the SURVIVING ticket still admits; signed revocation snapshot carries every entry, time-bounded
+- [x] Scanner app — **PASS, browser-verified**: the gate tab is the REAL offline-first field device — browser Web Crypto against
+      the cached key set, **zero network calls in the scan path** (airplane mode is the default posture); cash POS on the
+      serialized float + WCAG paper fallback offline; signed hash-chained batch upload on reconnect; exceptions + written
+      adjudication + closeout on-device. Golden path verified end-to-end in-browser (buy → provision → airplane admit → duplicate →
+      reject → sync → closeout GREEN)
+- [x] Offline drill — **PASS, report FILED**: drill S6 (sprint-registered) — 12 rights × 3 lanes, airplane admits + rejects
+      (revoked fail-closed · unknown ×2 · stale beyond tolerance · previous-window admit), partitioned double-admit, causal upload
+      in causal order (C→B→A, first-uploader wins, exact classification counts), **5 tamper-evidence probes** (forged sig 401 ·
+      broken chain 409 · tampered records 422 · out-of-order 409 · replay benign), written adjudication, closeout GREEN —
+      15/15 steps, verdict PASS, run `run_307b57250a87` FILED in drill_runs (corroborated by the ops registry + pass-metrics)
+- [x] Honest finds fixed (R7): (1) **crate-parity defect** — the engine + browser mirror signed a 4-byte LE window index while
+      rotation.rs signs i64 big-endian; self-consistent live system, divergent from the authority crate. Aligned byte-for-byte
+      (codes derive on demand, never stored — data-safe); parity now asserted by the drill on live seeds AND by the harness
+      against the REAL browser client (48 codes byte-identical). (2) **closeout lane-collision** — fieldCloseout counted scans
+      by lane name only, so D3's drill lane-a bled into the demo event's closeout (found live in the browser demo); scans are now
+      event-scoped (schema v1.5 additive migration + backfill), closeout filters by event — browser-re-verified exact
+- [x] Regression: D1–D4 + CD1 + FD1 + S6 all PASS post-change (run twice — before and after the event-scoping fix);
+      lint + 3×tsc clean; S6 smoke re-passed
+- Report: `ops/reports/sprint-s6-2026-11-21.md` (2 defects found and fixed — honestly listed)
+
+**S7 — OPEN (pull-forward rule fired on S6's clear):**
+- Promoter dashboard; door lists + comps; settlement sheets
+  (<5s tick; dual-control comps; sheet = ledger to the cent)
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
@@ -154,6 +186,9 @@
       browser-verified; harness command line in the README, two-phase arm→fire for the late-money circle)
 - [x] Sprint demo script S5 (fan journey on Stripe/PayPal at checkout + the live S5 console panel + the two-phase
       harness command line — sprint report "fan experience" section; reproducible sequence)
+- [x] Sprint demo script S6 (fan journey → Gate ops tab: provision → grab live code → airplane-mode scan ADMITTED →
+      replay DUPLICATE → junk REJECTED → cash sale on the float → reconnect: signed-batch upload with classification counts →
+      closeout GREEN; Track A S6 panel + clearance ticker; harness `bun platform/ops/loadtest/pass-e2e-s6.ts --smoke`)
 - [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
 ## Exit review — Phase 1 is done when (Sep 28–30, 2027)

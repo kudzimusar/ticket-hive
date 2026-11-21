@@ -1,0 +1,342 @@
+{
+ "run": {
+  "date": "2026-11-21T17:32:06.852Z",
+  "smoke": true,
+  "wall_sec": 6,
+  "cohorts": {
+   "zwOrders": 6,
+   "zaOrders": 2,
+   "opsRevokes": 2,
+   "paritySeeds": 8
+  },
+  "fixtures": {
+   "zw": "pass-e2e-s6-smoke-zw",
+   "za": "pass-e2e-s6-smoke-za"
+  }
+ },
+ "outcomes": {
+  "paid_issued": 8,
+  "rights_issued": 23,
+  "ops_revoked_fail_closed": 2,
+  "rfull_reversed_all_revoked": 1,
+  "rticket_one_of_two": 1
+ },
+ "cohort_verdicts": {
+  "issuanceOk": true,
+  "rotationOk": true,
+  "revocationOk": true,
+  "parityOk": true,
+  "drillOk": true,
+  "issuanceInvariantsOk": true,
+  "rotationMetricsOk": true,
+  "fieldOk": true,
+  "invariantsOk": true,
+  "reconOk": true
+ },
+ "rotation_detail": {
+  "live": false
+ },
+ "revocation_detail": {
+  "ops_revoked": 2,
+  "full_refund": {
+   "order": "ord_7c22acb7527649c0",
+   "state": "REVERSED",
+   "rights_revoked": 2,
+   "gate_result": "REJECTED_REVOKED",
+   "gross": 2231
+  },
+  "ticket_share": {
+   "order": "ord_6d1961916b505afb",
+   "state": "PAID_ISSUED",
+   "revoked": 1,
+   "survivor_gate": "ADMITTED",
+   "share": 1116
+  },
+  "snapshot": {
+   "entries": 19,
+   "signed": true,
+   "valid_until": "2026-11-21T17:37:00.779Z"
+  }
+ },
+ "parity_checks": [
+  {
+   "seed": "b2942c6d…",
+   "window": 59842743,
+   "crate": "MT28V71N2Y",
+   "browser": "MT28V71N2Y"
+  },
+  {
+   "seed": "b2942c6d…",
+   "window": 59842744,
+   "crate": "CFP2XS7Q01",
+   "browser": "CFP2XS7Q01"
+  },
+  {
+   "seed": "b2942c6d…",
+   "window": 59842745,
+   "crate": "WY4T04YQGQ",
+   "browser": "WY4T04YQGQ"
+  },
+  {
+   "seed": "0b0812d0…",
+   "window": 59842743,
+   "crate": "JAR1A921S8",
+   "browser": "JAR1A921S8"
+  },
+  {
+   "seed": "0b0812d0…",
+   "window": 59842744,
+   "crate": "554TBXHJMV",
+   "browser": "554TBXHJMV"
+  },
+  {
+   "seed": "0b0812d0…",
+   "window": 59842745,
+   "crate": "FSXQGDXS6T",
+   "browser": "FSXQGDXS6T"
+  },
+  {
+   "seed": "7e4ba596…",
+   "window": 59842743,
+   "crate": "RZF9G8M241",
+   "browser": "RZF9G8M241"
+  },
+  {
+   "seed": "7e4ba596…",
+   "window": 59842744,
+   "crate": "QQE6FC0FPN",
+   "browser": "QQE6FC0FPN"
+  },
+  {
+   "seed": "7e4ba596…",
+   "window": 59842745,
+   "crate": "JHW36Y8QQ1",
+   "browser": "JHW36Y8QQ1"
+  },
+  {
+   "seed": "2776f05a…",
+   "window": 59842743,
+   "crate": "J1E7WPD9X5",
+   "browser": "J1E7WPD9X5"
+  },
+  {
+   "seed": "2776f05a…",
+   "window": 59842744,
+   "crate": "0HQYBMN5VR",
+   "browser": "0HQYBMN5VR"
+  },
+  {
+   "seed": "2776f05a…",
+   "window": 59842745,
+   "crate": "0K8RMJ6JD4",
+   "browser": "0K8RMJ6JD4"
+  },
+  {
+   "seed": "61ffc911…",
+   "window": 59842743,
+   "crate": "2J0BDVT0C6",
+   "browser": "2J0BDVT0C6"
+  },
+  {
+   "seed": "61ffc911…",
+   "window": 59842744,
+   "crate": "V7GR65PZCK",
+   "browser": "V7GR65PZCK"
+  },
+  {
+   "seed": "61ffc911…",
+   "window": 59842745,
+   "crate": "7H0QN9P5A2",
+   "browser": "7H0QN9P5A2"
+  },
+  {
+   "seed": "d9196e00…",
+   "window": 59842743,
+   "crate": "22FXS9MYJ1",
+   "browser": "22FXS9MYJ1"
+  },
+  {
+   "seed": "d9196e00…",
+   "window": 59842744,
+   "crate": "3GWPET9257",
+   "browser": "3GWPET9257"
+  },
+  {
+   "seed": "d9196e00…",
+   "window": 59842745,
+   "crate": "P83093QQ31",
+   "browser": "P83093QQ31"
+  },
+  {
+   "seed": "fa3e5e64…",
+   "window": 59842743,
+   "crate": "NAPGWZ6SVV",
+   "browser": "NAPGWZ6SVV"
+  },
+  {
+   "seed": "fa3e5e64…",
+   "window": 59842744,
+   "crate": "N1SMMFMZR3",
+   "browser": "N1SMMFMZR3"
+  },
+  {
+   "seed": "fa3e5e64…",
+   "window": 59842745,
+   "crate": "32C0PB6EH1",
+   "browser": "32C0PB6EH1"
+  },
+  {
+   "seed": "51dd8e36…",
+   "window": 59842743,
+   "crate": "1MWFWZSBTH",
+   "browser": "1MWFWZSBTH"
+  },
+  {
+   "seed": "51dd8e36…",
+   "window": 59842744,
+   "crate": "S0XJVA6K4X",
+   "browser": "S0XJVA6K4X"
+  },
+  {
+   "seed": "51dd8e36…",
+   "window": 59842745,
+   "crate": "QH4Y5CD8KV",
+   "browser": "QH4Y5CD8KV"
+  }
+ ],
+ "drill": {
+  "run_id": "run_fb0bb5aa8e5b",
+  "verdict": "PASS",
+  "duration_ms": 6035,
+  "steps": 15,
+  "filed_in_registry": true,
+  "summary": "airplane-mode admits + rejects across 3 lanes ∥ rotation proven (boundary · tolerance · stale) ∥ revocation fail-closed ∥ partitioned double-admit adjudicated in writing ∥ causal upload in causal order ∥ tamper evidence 5/5 ∥ closeout GREEN"
+ },
+ "engine_metrics": {
+  "constants": {
+   "rotation_window_secs": 30,
+   "offline_validity_secs": 600,
+   "tolerance_windows": 1,
+   "code_len": 10
+  },
+  "issuance": {
+   "by_status": {
+    "ACTIVE": 24,
+    "CONSUMED": 43,
+    "REVOKED": 20
+   },
+   "total": 87,
+   "paid_qty_mismatch": 0,
+   "rights_outside_paid_states": 0,
+   "reversed_not_fully_revoked": 0
+  },
+  "rotation": {
+   "seeds_checked": 87,
+   "charset_ok": true,
+   "unique_in_window": true
+  },
+  "revocation": {
+   "total": 20,
+   "refund_linked": 9,
+   "by_reason": [
+    {
+     "reason": "order refunded (platform)",
+     "c": 9
+    },
+    {
+     "reason": "S6 drill: fail-closed revocation probe",
+     "c": 3
+    },
+    {
+     "reason": "drill: revocation fail-closed",
+     "c": 2
+    },
+    {
+     "reason": "chaos day: revocation fail-closed",
+     "c": 2
+    },
+    {
+     "reason": "FD1: fail-closed revocation probe",
+     "c": 2
+    },
+    {
+     "reason": "s6 ops: reported lost phone",
+     "c": 1
+    },
+    {
+     "reason": "s6 ops: marketplace transfer dispute",
+     "c": 1
+    }
+   ],
+   "snapshot": {
+    "entries": 20,
+    "valid_until": "2026-11-21T17:37:06.821Z",
+    "signed": true
+   },
+   "fail_closed_scans": 14
+  },
+  "gate": {
+   "scans_by_result": {
+    "ADMITTED": 43,
+    "REJECTED_UNKNOWN_CODE": 14,
+    "REJECTED_REVOKED": 14,
+    "ASSISTED_ENTRY": 11,
+    "DUPLICATE_OTHER_LANE": 9,
+    "DUPLICATE_SAME_LANE": 7
+   }
+  },
+  "field": {
+   "devices": 14,
+   "batches": 14,
+   "chains_ok": true,
+   "broken_chains": [],
+   "exceptions": {
+    "total": 5,
+    "open": 0,
+    "adjudicated": 5
+   },
+   "pos_sales": 11,
+   "pos_total_minor": 13200,
+   "paper_entries": 11,
+   "closeout": {
+    "ok": true,
+    "totals": {
+     "expected": 40,
+     "admitted": 11,
+     "assisted_paper": 2,
+     "admitted_total": 13,
+     "within_manifest": true
+    },
+    "lanes": 3
+   }
+  },
+  "s6_drill": {
+   "run_id": "run_fb0bb5aa8e5b",
+   "verdict": "PASS",
+   "started_at": "2026-11-21T17:32:00.782Z",
+   "duration_ms": 6035,
+   "summary": "airplane-mode admits + rejects across 3 lanes ∥ rotation proven (boundary · tolerance · stale) ∥ revocation fail-closed ∥ partitioned double-admit adjudicated in writing ∥ causal upload in causal order ∥ tamper evidence 5/5 ∥ closeout GREEN"
+  }
+ },
+ "conservation": [
+  {
+   "fixture": "pass-e2e-s6-smoke-zw",
+   "ok": true
+  },
+  {
+   "fixture": "pass-e2e-s6-smoke-za",
+   "ok": true
+  }
+ ],
+ "requests": {
+  "total": 114,
+  "statuses": {
+   "200": 84,
+   "201": 29,
+   "409": 1
+  }
+ },
+ "errors": {
+  "unexpected": 0
+ }
+}

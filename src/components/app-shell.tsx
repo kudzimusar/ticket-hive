@@ -161,7 +161,7 @@ export function AppShell({
               <div className="flex items-start gap-2 mb-2">
                 <Sparkles className="h-4 w-4 text-[#F6C453] mt-1 shrink-0" aria-hidden />
                 <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">
-                  Phase 1 long run — S1–S5 cleared · S6 open (pull-forward) · Zimbabwe + South Africa, 2027
+                  Phase 1 long run — S1–S6 cleared · S7 open (pull-forward) · Zimbabwe + South Africa, 2027
                 </p>
               </div>
               <h1 className="font-outfit text-3xl sm:text-4xl font-bold leading-tight">

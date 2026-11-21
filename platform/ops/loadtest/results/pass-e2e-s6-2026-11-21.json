@@ -1,0 +1,489 @@
+{
+ "run": {
+  "date": "2026-11-21T17:33:53.095Z",
+  "smoke": false,
+  "wall_sec": 102,
+  "cohorts": {
+   "zwOrders": 24,
+   "zaOrders": 6,
+   "opsRevokes": 4,
+   "paritySeeds": 16
+  },
+  "fixtures": {
+   "zw": "pass-e2e-s6-zw",
+   "za": "pass-e2e-s6-za"
+  }
+ },
+ "outcomes": {
+  "paid_issued": 30,
+  "rights_issued": 90,
+  "ops_revoked_fail_closed": 4,
+  "rfull_reversed_all_revoked": 1,
+  "rticket_one_of_two": 1
+ },
+ "cohort_verdicts": {
+  "issuanceOk": true,
+  "rotationOk": true,
+  "revocationOk": true,
+  "parityOk": true,
+  "drillOk": true,
+  "issuanceInvariantsOk": true,
+  "rotationMetricsOk": true,
+  "fieldOk": true,
+  "invariantsOk": true,
+  "reconOk": true
+ },
+ "rotation_detail": {
+  "live": true,
+  "deterministic": true,
+  "rotated_across_boundary": true,
+  "code_before": "PRBDEQG8N7",
+  "code_after": "T54E38RDVZ",
+  "prev_window_code_admits": true,
+  "fresh_code_replay": true,
+  "stale_code_rejected": true
+ },
+ "revocation_detail": {
+  "ops_revoked": 4,
+  "full_refund": {
+   "order": "ord_ee7ec113dddb3170",
+   "state": "REVERSED",
+   "rights_revoked": 2,
+   "gate_result": "REJECTED_REVOKED",
+   "gross": 2231
+  },
+  "ticket_share": {
+   "order": "ord_2919aa86ab3ce975",
+   "state": "PAID_ISSUED",
+   "revoked": 1,
+   "survivor_gate": "ADMITTED",
+   "share": 1116
+  },
+  "snapshot": {
+   "entries": 7,
+   "signed": true,
+   "valid_until": "2026-11-21T17:38:47.011Z"
+  }
+ },
+ "parity_checks": [
+  {
+   "seed": "e02a41bf…",
+   "window": 59842746,
+   "crate": "2QZPE8YPD6",
+   "browser": "2QZPE8YPD6"
+  },
+  {
+   "seed": "e02a41bf…",
+   "window": 59842747,
+   "crate": "2KB5J8TP7P",
+   "browser": "2KB5J8TP7P"
+  },
+  {
+   "seed": "e02a41bf…",
+   "window": 59842748,
+   "crate": "MCWKP4VQXH",
+   "browser": "MCWKP4VQXH"
+  },
+  {
+   "seed": "5564e23b…",
+   "window": 59842746,
+   "crate": "ZJV0C54NYW",
+   "browser": "ZJV0C54NYW"
+  },
+  {
+   "seed": "5564e23b…",
+   "window": 59842747,
+   "crate": "J73VDRA5PT",
+   "browser": "J73VDRA5PT"
+  },
+  {
+   "seed": "5564e23b…",
+   "window": 59842748,
+   "crate": "GW7N1A9VH0",
+   "browser": "GW7N1A9VH0"
+  },
+  {
+   "seed": "22cc2ba5…",
+   "window": 59842746,
+   "crate": "P2J6SHXF82",
+   "browser": "P2J6SHXF82"
+  },
+  {
+   "seed": "22cc2ba5…",
+   "window": 59842747,
+   "crate": "JV0B842C1Z",
+   "browser": "JV0B842C1Z"
+  },
+  {
+   "seed": "22cc2ba5…",
+   "window": 59842748,
+   "crate": "H8TM9174FM",
+   "browser": "H8TM9174FM"
+  },
+  {
+   "seed": "9509963f…",
+   "window": 59842746,
+   "crate": "59EFC574EX",
+   "browser": "59EFC574EX"
+  },
+  {
+   "seed": "9509963f…",
+   "window": 59842747,
+   "crate": "HM7V8219G1",
+   "browser": "HM7V8219G1"
+  },
+  {
+   "seed": "9509963f…",
+   "window": 59842748,
+   "crate": "SR978ECFHF",
+   "browser": "SR978ECFHF"
+  },
+  {
+   "seed": "f153739b…",
+   "window": 59842746,
+   "crate": "1FCHPX2PNS",
+   "browser": "1FCHPX2PNS"
+  },
+  {
+   "seed": "f153739b…",
+   "window": 59842747,
+   "crate": "4EJVQ390PV",
+   "browser": "4EJVQ390PV"
+  },
+  {
+   "seed": "f153739b…",
+   "window": 59842748,
+   "crate": "6YHY8ZZDWY",
+   "browser": "6YHY8ZZDWY"
+  },
+  {
+   "seed": "700052bf…",
+   "window": 59842746,
+   "crate": "RT0DQ6GRDR",
+   "browser": "RT0DQ6GRDR"
+  },
+  {
+   "seed": "700052bf…",
+   "window": 59842747,
+   "crate": "G3QXV66A2B",
+   "browser": "G3QXV66A2B"
+  },
+  {
+   "seed": "700052bf…",
+   "window": 59842748,
+   "crate": "BZH8XP92JW",
+   "browser": "BZH8XP92JW"
+  },
+  {
+   "seed": "f8481b61…",
+   "window": 59842746,
+   "crate": "2JT4QN6FKV",
+   "browser": "2JT4QN6FKV"
+  },
+  {
+   "seed": "f8481b61…",
+   "window": 59842747,
+   "crate": "FFBA8D5Q9T",
+   "browser": "FFBA8D5Q9T"
+  },
+  {
+   "seed": "f8481b61…",
+   "window": 59842748,
+   "crate": "7JC4MAP0GR",
+   "browser": "7JC4MAP0GR"
+  },
+  {
+   "seed": "665853d2…",
+   "window": 59842746,
+   "crate": "TYKS0BMSP3",
+   "browser": "TYKS0BMSP3"
+  },
+  {
+   "seed": "665853d2…",
+   "window": 59842747,
+   "crate": "V4Z3QQFTKK",
+   "browser": "V4Z3QQFTKK"
+  },
+  {
+   "seed": "665853d2…",
+   "window": 59842748,
+   "crate": "4VF626NKCE",
+   "browser": "4VF626NKCE"
+  },
+  {
+   "seed": "808102bc…",
+   "window": 59842746,
+   "crate": "RB7D7J9E28",
+   "browser": "RB7D7J9E28"
+  },
+  {
+   "seed": "808102bc…",
+   "window": 59842747,
+   "crate": "4K74RA0YCD",
+   "browser": "4K74RA0YCD"
+  },
+  {
+   "seed": "808102bc…",
+   "window": 59842748,
+   "crate": "R75436GXB9",
+   "browser": "R75436GXB9"
+  },
+  {
+   "seed": "2683efea…",
+   "window": 59842746,
+   "crate": "KABSV3GHW0",
+   "browser": "KABSV3GHW0"
+  },
+  {
+   "seed": "2683efea…",
+   "window": 59842747,
+   "crate": "ZB5JMECGQA",
+   "browser": "ZB5JMECGQA"
+  },
+  {
+   "seed": "2683efea…",
+   "window": 59842748,
+   "crate": "26M47Q44C2",
+   "browser": "26M47Q44C2"
+  },
+  {
+   "seed": "edd84764…",
+   "window": 59842746,
+   "crate": "92E0BY2MSM",
+   "browser": "92E0BY2MSM"
+  },
+  {
+   "seed": "edd84764…",
+   "window": 59842747,
+   "crate": "SNKT79305Y",
+   "browser": "SNKT79305Y"
+  },
+  {
+   "seed": "edd84764…",
+   "window": 59842748,
+   "crate": "2JC7MQWD0M",
+   "browser": "2JC7MQWD0M"
+  },
+  {
+   "seed": "5dea4a6d…",
+   "window": 59842746,
+   "crate": "1ECDQKZG3P",
+   "browser": "1ECDQKZG3P"
+  },
+  {
+   "seed": "5dea4a6d…",
+   "window": 59842747,
+   "crate": "BPBWE9DK22",
+   "browser": "BPBWE9DK22"
+  },
+  {
+   "seed": "5dea4a6d…",
+   "window": 59842748,
+   "crate": "PWCFPBYDAE",
+   "browser": "PWCFPBYDAE"
+  },
+  {
+   "seed": "1cf7ceff…",
+   "window": 59842746,
+   "crate": "RYYWXCFE65",
+   "browser": "RYYWXCFE65"
+  },
+  {
+   "seed": "1cf7ceff…",
+   "window": 59842747,
+   "crate": "091KGGRJGW",
+   "browser": "091KGGRJGW"
+  },
+  {
+   "seed": "1cf7ceff…",
+   "window": 59842748,
+   "crate": "Z564AKSSQE",
+   "browser": "Z564AKSSQE"
+  },
+  {
+   "seed": "7043a092…",
+   "window": 59842746,
+   "crate": "A58RHA3WF3",
+   "browser": "A58RHA3WF3"
+  },
+  {
+   "seed": "7043a092…",
+   "window": 59842747,
+   "crate": "P751KZ2EHP",
+   "browser": "P751KZ2EHP"
+  },
+  {
+   "seed": "7043a092…",
+   "window": 59842748,
+   "crate": "82KZG15FEM",
+   "browser": "82KZG15FEM"
+  },
+  {
+   "seed": "f077f88b…",
+   "window": 59842746,
+   "crate": "V8MR0Z8J86",
+   "browser": "V8MR0Z8J86"
+  },
+  {
+   "seed": "f077f88b…",
+   "window": 59842747,
+   "crate": "6QKQ2DSS17",
+   "browser": "6QKQ2DSS17"
+  },
+  {
+   "seed": "f077f88b…",
+   "window": 59842748,
+   "crate": "QNZGY9DACB",
+   "browser": "QNZGY9DACB"
+  },
+  {
+   "seed": "0bb7d565…",
+   "window": 59842746,
+   "crate": "FX9QNM87QF",
+   "browser": "FX9QNM87QF"
+  },
+  {
+   "seed": "0bb7d565…",
+   "window": 59842747,
+   "crate": "QE56A04S5C",
+   "browser": "QE56A04S5C"
+  },
+  {
+   "seed": "0bb7d565…",
+   "window": 59842748,
+   "crate": "6WSH8TF6RR",
+   "browser": "6WSH8TF6RR"
+  }
+ ],
+ "drill": {
+  "run_id": "run_307b57250a87",
+  "verdict": "PASS",
+  "duration_ms": 6057,
+  "steps": 15,
+  "filed_in_registry": true,
+  "summary": "airplane-mode admits + rejects across 3 lanes ∥ rotation proven (boundary · tolerance · stale) ∥ revocation fail-closed ∥ partitioned double-admit adjudicated in writing ∥ causal upload in causal order ∥ tamper evidence 5/5 ∥ closeout GREEN"
+ },
+ "engine_metrics": {
+  "constants": {
+   "rotation_window_secs": 30,
+   "offline_validity_secs": 600,
+   "tolerance_windows": 1,
+   "code_len": 10
+  },
+  "issuance": {
+   "by_status": {
+    "ACTIVE": 81,
+    "CONSUMED": 13,
+    "REVOKED": 8
+   },
+   "total": 102,
+   "paid_qty_mismatch": 0,
+   "rights_outside_paid_states": 0,
+   "reversed_not_fully_revoked": 0
+  },
+  "rotation": {
+   "seeds_checked": 102,
+   "charset_ok": true,
+   "unique_in_window": true
+  },
+  "revocation": {
+   "total": 8,
+   "refund_linked": 3,
+   "by_reason": [
+    {
+     "reason": "order refunded (platform)",
+     "c": 3
+    },
+    {
+     "reason": "s6 ops: stolen credential probe",
+     "c": 1
+    },
+    {
+     "reason": "s6 ops: reported lost phone",
+     "c": 1
+    },
+    {
+     "reason": "s6 ops: promoter comp clawback",
+     "c": 1
+    },
+    {
+     "reason": "s6 ops: marketplace transfer dispute",
+     "c": 1
+    },
+    {
+     "reason": "S6 drill: fail-closed revocation probe",
+     "c": 1
+    }
+   ],
+   "snapshot": {
+    "entries": 8,
+    "valid_until": "2026-11-21T17:38:53.077Z",
+    "signed": true
+   },
+   "fail_closed_scans": 6
+  },
+  "gate": {
+   "scans_by_result": {
+    "ADMITTED": 13,
+    "REJECTED_REVOKED": 6,
+    "REJECTED_UNKNOWN_CODE": 4,
+    "DUPLICATE_SAME_LANE": 2,
+    "ASSISTED_ENTRY": 2,
+    "DUPLICATE_OTHER_LANE": 1
+   }
+  },
+  "field": {
+   "devices": 3,
+   "batches": 3,
+   "chains_ok": true,
+   "broken_chains": [],
+   "exceptions": {
+    "total": 1,
+    "open": 0,
+    "adjudicated": 1
+   },
+   "pos_sales": 2,
+   "pos_total_minor": 2000,
+   "paper_entries": 2,
+   "closeout": {
+    "ok": true,
+    "totals": {
+     "expected": 40,
+     "admitted": 11,
+     "assisted_paper": 2,
+     "admitted_total": 13,
+     "within_manifest": true
+    },
+    "lanes": 3
+   }
+  },
+  "s6_drill": {
+   "run_id": "run_307b57250a87",
+   "verdict": "PASS",
+   "started_at": "2026-11-21T17:33:47.018Z",
+   "duration_ms": 6057,
+   "summary": "airplane-mode admits + rejects across 3 lanes ∥ rotation proven (boundary · tolerance · stale) ∥ revocation fail-closed ∥ partitioned double-admit adjudicated in writing ∥ causal upload in causal order ∥ tamper evidence 5/5 ∥ closeout GREEN"
+  }
+ },
+ "conservation": [
+  {
+   "fixture": "pass-e2e-s6-zw",
+   "ok": true
+  },
+  {
+   "fixture": "pass-e2e-s6-za",
+   "ok": true
+  }
+ ],
+ "requests": {
+  "total": 305,
+  "statuses": {
+   "200": 209,
+   "201": 95,
+   "409": 1
+  }
+ },
+ "errors": {
+  "unexpected": 0
+ }
+}

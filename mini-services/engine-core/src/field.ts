@@ -459,8 +459,8 @@ export function fieldSync(batch: SignedBatch): SyncResult {
         if (conflict) {
           // right-to-admission fallback: the fan was admitted once (the other
           // lane); this attempt is logged as the duplicate — never double-reject
-          db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-            [record.right_id, record.lane, record.steward_id, "DUPLICATE_OTHER_LANE", "conflict", record.scanned_at]);
+          db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at, event_id) VALUES (?,?,?,?,?,?,?)",
+            [record.right_id, record.lane, record.steward_id, "DUPLICATE_OTHER_LANE", "conflict", record.scanned_at, device.event_id]);
           const open = db
             .query("SELECT id FROM field_exceptions WHERE right_id = ? AND status = 'OPEN'")
             .get(record.right_id) as { id: number } | undefined;
@@ -483,14 +483,14 @@ export function fieldSync(batch: SignedBatch): SyncResult {
           db.run("UPDATE admission_rights SET status = 'CONSUMED' WHERE id = ?", [record.right_id]);
           db.run("INSERT INTO scan_keys (right_id, first_lane, first_scanned_at) VALUES (?,?,?)", [record.right_id, record.lane, record.scanned_at]);
         }
-        db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-          [record.right_id, record.lane, record.steward_id, "ADMITTED", "first_scan", record.scanned_at]);
+        db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at, event_id) VALUES (?,?,?,?,?,?,?)",
+          [record.right_id, record.lane, record.steward_id, "ADMITTED", "first_scan", record.scanned_at, device.event_id]);
         result.scans.accepted++;
         continue;
       }
       // rejected / duplicate device classifications: append to the log as-is
-      db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-        [record.right_id, record.lane, record.steward_id, record.result, record.classification, record.scanned_at]);
+      db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at, event_id) VALUES (?,?,?,?,?,?,?)",
+        [record.right_id, record.lane, record.steward_id, record.result, record.classification, record.scanned_at, device.event_id]);
       result.scans.accepted++;
       continue;
     }
@@ -510,8 +510,8 @@ export function fieldSync(batch: SignedBatch): SyncResult {
       continue;
     }
     if (record.type === "paper") {
-      db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-        ["", record.lane, device.steward_id, "ASSISTED_ENTRY", "paper", record.recorded_at]);
+      db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at, event_id) VALUES (?,?,?,?,?,?,?)",
+        ["", record.lane, device.steward_id, "ASSISTED_ENTRY", "paper", record.recorded_at, device.event_id]);
       result.paper++;
       continue;
     }
@@ -618,9 +618,9 @@ export function fieldCloseout(eventId: string): CloseoutReport {
            SUM(CASE WHEN classification = 'duplicate' THEN 1 ELSE 0 END) AS duplicates,
            SUM(CASE WHEN classification = 'conflict' THEN 1 ELSE 0 END) AS conflicts,
            SUM(CASE WHEN classification = 'paper' THEN 1 ELSE 0 END) AS paper
-         FROM scans WHERE lane = ?`,
+         FROM scans WHERE lane = ? AND event_id = ?`,
       )
-      .get(f.lane) as { admitted: number; duplicates: number; conflicts: number; paper: number };
+      .get(f.lane, eventId) as { admitted: number; duplicates: number; conflicts: number; paper: number };
     const manifestRow = db.query("SELECT manifest_signature FROM cash_floats WHERE event_id = ? AND lane = ?").get(eventId, f.lane) as
       { manifest_signature: string };
     const expected = expectedAdmissions(eventId);

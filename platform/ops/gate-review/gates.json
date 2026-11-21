@@ -1,5 +1,5 @@
 {
-  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-21 (field kit + FD1).",
+  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-21 (S6 pass lifecycle + offline drill).",
   "updated": "2026-11-21",
   "phase0_opens": "2026-12-01",
   "sprint_s1_opens": "2027-03-01",
@@ -58,7 +58,7 @@
       "owner": "COO",
       "due": "Week 12",
       "status": "drills_ok",
-      "note": "D1-D4 repeat-PASS in-sandbox; harness hardened 2026-11-20; chaos-day drill #1 armed 2027-01-26; FIELD KIT BUILT + FD1 rehearsal PASS 12/12 (2026-11-21): offline scanner + cash POS on serialized float + signed-manifest batch chain + causal upload + written adjudication + closeout GREEN (ops/reports/field-kit-fd1-2026-11-21.md; crew console live in Track A; drill script + lighthouse runbook in ops/field-kit/); remaining: live lighthouse dry runs (W11-12)"
+      "note": "D1-D4 repeat-PASS in-sandbox; harness hardened 2026-11-20; chaos-day drill #1 armed 2027-01-26; FIELD KIT BUILT + FD1 rehearsal PASS 12/12 (2026-11-21): offline scanner + cash POS on serialized float + signed-manifest batch chain + causal upload + written adjudication + closeout GREEN (ops/reports/field-kit-fd1-2026-11-21.md; crew console live in Track A; drill script + lighthouse runbook in ops/field-kit/); S6 OFFLINE DRILL PASS 15/15 (2026-11-21): sprint-registered airplane-mode drill — 12 rights x 3 lanes, causal upload in causal order, 5 tamper-evidence probes, closeout GREEN, report FILED in drill_runs; the gate tab is now the REAL offline-first scanner app (browser Web Crypto, zero-network scan path, browser-verified golden path) — ops/reports/sprint-s6-2026-11-21.md; remaining: live lighthouse dry runs (W11-12)"
     },
     {
       "id": "G8",

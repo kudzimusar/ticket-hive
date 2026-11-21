@@ -109,11 +109,13 @@ export function windowIndex(at: Date = new Date()): number {
   return Math.floor(at.getTime() / 1000 / ROTATION_WINDOW_SECS);
 }
 
-/** Rotating display code: HMAC-SHA256(seed, LE(windowIndex)) → 10 Crockford
- * chars from the first 5 bytes (identical math to pass.ts / rotation.rs). */
+/** Rotating display code: HMAC-SHA256(seed, BE-i64(windowIndex)) → 10 Crockford
+ * chars from the first 8 bytes (identical math to pass.ts / rotation.rs —
+ * the window index is signed exactly as the crate: i64 big-endian). */
 export async function displayCode(seedHex: string, at: Date = new Date()): Promise<string> {
   const w = windowIndex(at);
-  const windowBytes = new Uint8Array([w & 0xff, (w >>> 8) & 0xff, (w >>> 16) & 0xff, (w >>> 24) & 0xff]);
+  const windowBytes = new Uint8Array(8);
+  new DataView(windowBytes.buffer).setBigInt64(0, BigInt(w), false); // i64 to_be_bytes (rotation.rs)
   const mac = await hmacSha256(hexToBytes(seedHex), windowBytes);
   let code = "";
   let acc = 0n;

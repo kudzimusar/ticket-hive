@@ -17,9 +17,13 @@ export function windowIndex(at: Date = new Date()): number {
 }
 
 export function displayCode(seedHex: string, at: Date = new Date()): string {
-  const mac = createHmac("sha256", Buffer.from(seedHex, "hex"))
-    .update(Buffer.from(Int32Array.from([windowIndex(at)]).buffer))
-    .digest();
+  // window index signed exactly as rotation.rs: i64 big-endian (to_be_bytes).
+  // (S6 parity fix: the engine previously signed a 4-byte LE Int32 — self-
+  // consistent with the browser mirror but DIVERGENT from the crate authority;
+  // codes are derived on demand, never stored, so the alignment is data-safe.)
+  const windowBytes = Buffer.alloc(8);
+  windowBytes.writeBigInt64BE(BigInt(windowIndex(at)), 0);
+  const mac = createHmac("sha256", Buffer.from(seedHex, "hex")).update(windowBytes).digest();
   let code = "";
   let acc = 0n;
   let bits = 0;
@@ -149,9 +153,9 @@ export interface ScanOutcome {
  * runbook: a stale revocation list never admits). */
 export function gateScan(code: string, lane: string, stewardId: string): ScanOutcome {
   const active = db
-    .query("SELECT id, holder_seed, status FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED','REVOKED','TRANSFERRED')")
-    .all() as { id: string; holder_seed: string; status: string }[];
-  let matched: { id: string; holder_seed: string } | undefined;
+    .query("SELECT id, holder_seed, status, event_id FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED','REVOKED','TRANSFERRED')")
+    .all() as { id: string; holder_seed: string; status: string; event_id: string }[];
+  let matched: { id: string; holder_seed: string; event_id: string } | undefined;
   for (const right of active) {
     if (verifyCode(right.holder_seed, code)) {
       matched = right;
@@ -159,33 +163,31 @@ export function gateScan(code: string, lane: string, stewardId: string): ScanOut
     }
   }
   const base = { lane, steward_id: stewardId, offline_verified: true as const, scanned_at: now() };
+  const insert = (rightId: string, result: ScanResult, classification: ScanOutcome["classification"], eventId: string | null) =>
+    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at, event_id) VALUES (?,?,?,?,?,?,?)",
+      [rightId, lane, stewardId, result, classification, now(), eventId]);
   if (!matched) {
-    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-      ["", lane, stewardId, "REJECTED_UNKNOWN_CODE", "rejected", now()]);
+    insert("", "REJECTED_UNKNOWN_CODE", "rejected", null);
     return { result: "REJECTED_UNKNOWN_CODE", classification: "rejected", ...base };
   }
   const status = db.query("SELECT status FROM admission_rights WHERE id = ?").get(matched.id) as { status: string };
   if (status.status === "CONSUMED") {
     const key = db.query("SELECT first_lane FROM scan_keys WHERE right_id = ?").get(matched.id) as { first_lane: string } | undefined;
     const result: ScanResult = key && key.first_lane === lane ? "DUPLICATE_SAME_LANE" : "DUPLICATE_OTHER_LANE";
-    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-      [matched.id, lane, stewardId, result, "duplicate", now()]);
+    insert(matched.id, result, "duplicate", matched.event_id);
     return { result, right_id: matched.id, classification: result === "DUPLICATE_OTHER_LANE" ? "conflict" : "duplicate", ...base };
   }
   if (status.status === "REVOKED") {
-    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-      [matched.id, lane, stewardId, "REJECTED_REVOKED", "rejected", now()]);
+    insert(matched.id, "REJECTED_REVOKED", "rejected", matched.event_id);
     return { result: "REJECTED_REVOKED", right_id: matched.id, classification: "rejected", ...base };
   }
   if (status.status !== "ACTIVE") {
-    db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-      [matched.id, lane, stewardId, "REJECTED_NOT_ACTIVE", "rejected", now()]);
+    insert(matched.id, "REJECTED_NOT_ACTIVE", "rejected", matched.event_id);
     return { result: "REJECTED_NOT_ACTIVE", right_id: matched.id, classification: "rejected", ...base };
   }
   // first admission — consume the right and record the dedup key
   db.run("UPDATE admission_rights SET status = 'CONSUMED' WHERE id = ?", [matched.id]);
   db.run("INSERT INTO scan_keys (right_id, first_lane, first_scanned_at) VALUES (?,?,?)", [matched.id, lane, now()]);
-  db.run("INSERT INTO scans (right_id, lane, steward_id, result, classification, scanned_at) VALUES (?,?,?,?,?,?)",
-    [matched.id, lane, stewardId, "ADMITTED", "first_scan", now()]);
+  insert(matched.id, "ADMITTED", "first_scan", matched.event_id);
   return { result: "ADMITTED", right_id: matched.id, classification: "first_scan", ...base };
 }

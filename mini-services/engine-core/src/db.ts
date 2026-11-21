@@ -144,7 +144,8 @@ CREATE TABLE IF NOT EXISTS scans (
   steward_id TEXT NOT NULL,
   result TEXT NOT NULL,
   classification TEXT,
-  scanned_at TEXT NOT NULL
+  scanned_at TEXT NOT NULL,
+  event_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS scan_keys (
@@ -509,6 +510,26 @@ if (!bankCols.includes("kind")) {
     });
     backfillRefunds();
     console.log(`[migrate] backfilled ${orphans.length} refunds projection row(s) from the journal`);
+  }
+}
+
+/* ---- additive migrations (schema v1.5 — S6: event-scoped gate scans) ---- */
+{
+  // Closeout counted scans by LANE NAME ONLY — colliding lane names across
+  // events cross-counted (found live in the S6 browser demo: D3's drill
+  // lane-a bled into the demo event's closeout). Every scan row now carries
+  // its event: engine scans inherit the matched right's event; device
+  // uploads carry the provisioning device's event. Unknown-code engine
+  // scans (right_id = '') stay NULL — closeout counts admit/dup/conflict/
+  // paper rows only, all of which are attributable.
+  const scanCols = (db.query("PRAGMA table_info(scans)").all() as { name: string }[]).map((c) => c.name);
+  if (!scanCols.includes("event_id")) {
+    db.exec("ALTER TABLE scans ADD COLUMN event_id TEXT");
+    db.run(
+      `UPDATE scans SET event_id = (SELECT event_id FROM admission_rights WHERE admission_rights.id = scans.right_id)
+       WHERE right_id != '' AND event_id IS NULL`,
+    );
+    console.log("[migrate] scans.event_id added + backfilled (schema v1.5)");
   }
 }
 

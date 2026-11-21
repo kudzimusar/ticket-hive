@@ -18,9 +18,9 @@ import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from 
 import { appendEvent, checkInvariants, reconcile, reconcileDay, reconDays, fileReconRun, replay, splitsExactness } from "./ledger";
 import { createIntent, issueRefund, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
 import {
-  displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
+  displayCode, displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
-import { adjudicateException, fieldBootstrap, fieldCloseout, fieldSync, FieldSyncError } from "./field";
+import { adjudicateException, fieldBootstrap, fieldCloseout, fieldSync, FieldSyncError, verifyDeviceChain } from "./field";
 import { DRILL_CATALOG, runDrill } from "./drills";
 
 const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
@@ -981,6 +981,90 @@ route("GET", "/api/admin/pay-metrics", () => {
   });
 });
 
+/* -- S6 pass + gate metrics (admin; issuance/rotation/revocation + field ops) -- */
+
+route("GET", "/api/admin/pass-metrics", () => {
+  // issuance: one admission right per paid ticket, none anywhere else
+  const rightsByStatus = db.query("SELECT status, COUNT(*) AS c FROM admission_rights GROUP BY status ORDER BY status").all() as { status: string; c: number }[];
+  const issuedTotal = rightsByStatus.reduce((a, r) => a + r.c, 0);
+  const paidQtyMismatch = (db.query(
+    `SELECT COUNT(*) AS c FROM orders o WHERE o.state = 'PAID_ISSUED' AND (SELECT COUNT(*) FROM admission_rights r WHERE r.order_id = o.id) != o.qty`,
+  ).get() as { c: number }).c;
+  const rightsOutsidePaid = (db.query(
+    `SELECT COUNT(*) AS c FROM admission_rights r JOIN orders o ON o.id = r.order_id WHERE o.state NOT IN ('PAID_ISSUED','REVERSED')`,
+  ).get() as { c: number }).c;
+  const reversedNotFullyRevoked = (db.query(
+    `SELECT COUNT(*) AS c FROM orders o WHERE o.state = 'REVERSED' AND EXISTS (SELECT 1 FROM admission_rights r WHERE r.order_id = o.id AND r.status NOT IN ('REVOKED'))`,
+  ).get() as { c: number }).c;
+
+  // rotation: engine-derived over the live seeds — charset, uniqueness in-window
+  const seedRows = db.query("SELECT id, holder_seed FROM admission_rights ORDER BY issued_at DESC LIMIT 500").all() as { id: string; holder_seed: string }[];
+  const at = new Date();
+  const windowCodes = seedRows.map((s) => displayCode(s.holder_seed, at));
+  const charsetOk = windowCodes.every((c) => /^[0-9A-Z]{10}$/.test(c));
+  const uniqueInWindow = new Set(windowCodes).size === windowCodes.length;
+
+  // revocation: counts by source + the signed snapshot posture
+  const revocationRows = db.query("SELECT reason, COUNT(*) AS c FROM revocations GROUP BY reason ORDER BY c DESC").all() as { reason: string; c: number }[];
+  const revTotal = revocationRows.reduce((a, r) => a + r.c, 0);
+  const revRefundLinked = revocationRows.filter((r) => /refund|late/i.test(r.reason)).reduce((a, r) => a + r.c, 0);
+  const snapshot = revocationSnapshot();
+  const scansByResult = db.query("SELECT result, COUNT(*) AS c FROM scans GROUP BY result ORDER BY c DESC").all() as { result: string; c: number }[];
+  const failClosedScans = scansByResult.filter((r) => r.result === "REJECTED_REVOKED").reduce((a, r) => a + r.c, 0);
+
+  // field ops: devices, batch chains, exceptions, closeout of the freshest event
+  const devices = db.query("SELECT id, lane, event_id, seq FROM field_devices ORDER BY bootstrapped_at DESC").all() as { id: string; lane: string; event_id: string; seq: number }[];
+  const chains = devices.map((d) => verifyDeviceChain(d.id));
+  const batches = (db.query("SELECT COUNT(*) AS c FROM field_batches").get() as { c: number }).c;
+  const exceptions = db.query("SELECT status, COUNT(*) AS c FROM field_exceptions GROUP BY status").all() as { status: string; c: number }[];
+  const excTotal = exceptions.reduce((a, e) => a + e.c, 0);
+  const excOpen = exceptions.find((e) => e.status === "OPEN")?.c ?? 0;
+  const posTotal = (db.query("SELECT COUNT(*) AS c, COALESCE(SUM(amount_minor),0) AS sum FROM pos_sales").get() as { c: number; sum: number });
+  const paperCount = (db.query("SELECT COUNT(*) AS c FROM scans WHERE classification = 'paper'").get() as { c: number }).c;
+  const latestFieldEvent = devices[0]?.event_id ?? null;
+  const closeout = latestFieldEvent ? fieldCloseout(latestFieldEvent) : null;
+
+  // the S6 drill's filed record (drill_runs is the immutable evidence vault)
+  const s6Run = db.query("SELECT run_id, verdict, started_at, duration_ms, summary FROM drill_runs WHERE drill_id = 'S6' ORDER BY started_at DESC LIMIT 1").get() as
+    { run_id: string; verdict: string; started_at: string; duration_ms: number; summary: string } | undefined;
+
+  return json({
+    constants: { rotation_window_secs: 30, offline_validity_secs: 600, tolerance_windows: 1, code_len: 10 },
+    issuance: {
+      by_status: Object.fromEntries(rightsByStatus.map((r) => [r.status, r.c])),
+      total: issuedTotal,
+      paid_qty_mismatch: paidQtyMismatch, // must be 0: rights == qty on every PAID_ISSUED order
+      rights_outside_paid_states: rightsOutsidePaid, // must be 0
+      reversed_not_fully_revoked: reversedNotFullyRevoked, // must be 0
+    },
+    rotation: {
+      seeds_checked: seedRows.length,
+      charset_ok: charsetOk,
+      unique_in_window: uniqueInWindow,
+    },
+    revocation: {
+      total: revTotal,
+      refund_linked: revRefundLinked,
+      by_reason: revocationRows,
+      snapshot: { entries: snapshot.entries.length, valid_until: snapshot.valid_until, signed: snapshot.snapshot_hash.length === 64 },
+      fail_closed_scans: failClosedScans,
+    },
+    gate: { scans_by_result: Object.fromEntries(scansByResult.map((r) => [r.result, r.c])) },
+    field: {
+      devices: devices.length,
+      batches,
+      chains_ok: chains.every((c) => c.chain_ok),
+      broken_chains: chains.filter((c) => !c.chain_ok).map((c) => c.device_id),
+      exceptions: { total: excTotal, open: excOpen, adjudicated: excTotal - excOpen },
+      pos_sales: posTotal.c,
+      pos_total_minor: posTotal.sum,
+      paper_entries: paperCount,
+      closeout: closeout ? { ok: closeout.ok, totals: closeout.totals, lanes: closeout.lanes.length } : null,
+    },
+    s6_drill: s6Run ? { run_id: s6Run.run_id, verdict: s6Run.verdict, started_at: s6Run.started_at, duration_ms: s6Run.duration_ms, summary: s6Run.summary } : null,
+  });
+});
+
 /* -- G7 operations drills (admin; runbook-determined, view 24 gate 7) -- */
 
 route("GET", "/api/ops/drills", () => {
@@ -1006,7 +1090,7 @@ route("GET", "/api/ops/drills", () => {
 
 route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
   const id = params.id.toUpperCase();
-  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1)`, 404);
+  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1, FD1, S6)`, 404);
   const report = await runDrill(id);
   return json({ report }, report.verdict === "PASS" ? 201 : 200);
 });
