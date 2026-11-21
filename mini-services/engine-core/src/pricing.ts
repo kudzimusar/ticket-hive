@@ -7,6 +7,7 @@ export const FAN_FEE_BPS = 800; // 8% cap (view 21)
 export const CLIENT_FEE_BPS = 300; // promoter-paid 3%
 export const PAYMENTS_MARGIN_BPS = 80; // 0.8% on the fan payment line
 export const ZA_VAT_BPS = 1500; // 15% on fee lines (ZA)
+export const WHT_BPS = 1000; // 10% withholding on artist royalty (S5: pinned rule, splits to the cent)
 
 export type Market = "ZW" | "ZA";
 export type RailId = "paynow" | "paystack" | "stripe" | "paypal" | "ozow";

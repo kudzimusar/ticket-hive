@@ -26,7 +26,7 @@
       "owner": "CTO",
       "due": "Week 10",
       "status": "in_progress",
-      "note": "Engineering done + drill-verified (all four rails E2E); 4 agreement packs routed (ops/psp-agreements/) + legal-review brief staged for the Dec 18 counsel session (legal-review-brief-2026-12-18.md); countersignatures vendor-side — Paynow + Paystack Feb 1, Stripe + PayPal Feb 5"
+      "note": "Engineering done + SPRINT-PROVEN on all four rails (S4 paynow+paystack · S5 stripe+paypal, refunds + daily 3-way recon + splits to the cent — ops/reports/sprint-s5-2026-11-21.md); 4 agreement packs routed (ops/psp-agreements/) + legal-review brief staged for the Dec 18 counsel session (legal-review-brief-2026-12-18.md); countersignatures vendor-side — Paynow + Paystack Feb 1, Stripe + PayPal Feb 5"
     },
     {
       "id": "G4",

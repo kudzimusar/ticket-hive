@@ -1,7 +1,7 @@
 # Phase 1 runway — the working plan from Phase 0 exit to the September exit review
 
-> Status date: **2026-11-21** (S4 cleared same session — the long run continues under the founder directive; see
-> `platform/ops/reports/sprint-s4-2026-11-21.md`)
+> Status date: **2026-11-21** (S5 cleared same session — the long run continues under the founder directive; see
+> `platform/ops/reports/sprint-s5-2026-11-21.md`)
 > State: **ACTIVE — LONG RUN** (founder directive, 2026-11-21: "Lets start The
 > Phase 1 long plan … Go on a long run. If we hit a target before the planned
 > date, lets keep going."). Formal activation remains the Phase 0 master gate
@@ -115,16 +115,45 @@
 - [x] Regression: D1–D4 + CD1 + FD1 all PASS post-change; lint + 3×tsc clean
 - Report: `ops/reports/sprint-s4-2026-11-21.md` (4 defects found and fixed — honestly listed)
 
-**S5 — OPEN (pull-forward rule fired on S4's clear):**
-- Stripe + PayPal end-to-end; refunds at sprint depth; daily 3-way recon; VAT/WHT splits
-  to the cent (4/4 rails conformance; recon zero-discrepancy)
+**S5 — CLEARED 2026-11-21 (harness-proven on the real webhook surface, refunds included; 157 days ahead of calendar):**
+- [x] Stripe + PayPal end-to-end at sprint depth — **PASS**: 316 arm sessions + 4 post-TTL fires across
+      ZW (paynow + stripe + paypal, USD) + ZA (paystack, ZAR, VAT-bearing) fixtures with REAL split depth;
+      1,868 requests, 0 unexpected errors. 4/4 rails conformance: per-rail signature schemes (Stripe
+      HMAC-SHA256 t.v1 + 300s tolerance · PayPal transmission-id · Paynow/Paystack HMAC-SHA512),
+      engine-measured webhook→ISSUED n=296 p50 1ms · p95 1ms · max 7ms (budget 5,000ms); rails counters
+      EXACT per rail (`ops/loadtest/results/pay-e2e-s5-2026-11-21.json`)
+- [x] Refunds at sprint depth — **PASS**: 72/72 exact across three sources (platform 56 · external PSP-side
+      12 — honored from the signed webhook alone, the Stripe/PayPal dashboard case · late-money 4);
+      full refunds mirror the original credits exactly; partials pro-rata TO THE CENT (largest remainder,
+      independently line-checked 52/52 by the harness's own math — VAT + WHT reverse exactly); ticket-share
+      partials revoke exactly the refunded tickets' rights; refund webhooks confirm SETTLED + byte-identical
+      replays dedup; cap 409 enforced; settled 24 · Σ 187,724 minor refunded
+- [x] Late-money refund-reversal rows (the S4 honesty note, delivered) — post-TTL auto-refunds write the
+      PSP REFUND + bank money-out rows (day settles at net zero), 4/4 REVERSED with zero rights, rails stamp
+      them SETTLED
+- [x] Daily three-way recon — **PASS**: refund-aware per rail × UTC day, zero-discrepancy on all four rails;
+      DETECTION proven (planted PSP row NAMED with CAPTURE DRIFT + BANK DRIFT, then cleared → green);
+      immutable `recon_runs` evidence vault + the daily job ARMED in the engine's 1s loop (completed days,
+      idempotent, downtime-tolerant)
+- [x] VAT/WHT splits to the cent — **PASS**: 296/296 accruals Σ credits == gross; VAT (15% ZA fee lines) and
+      WHT (10% artist royalty, WHT_BPS pinned) recomputed per pinned rules — 0 violations; 72/72 reversal
+      sums exact
+- [x] Regression: D1–D4 + CD1 + FD1 all PASS post-change (the chaos compound CAUGHT a rail-mapping drift
+      the harness rails couldn't — fixed, all green); lint + 3×tsc clean; S5 smoke re-passed
+- Report: `ops/reports/sprint-s5-2026-11-21.md` (4 defects found and fixed — honestly listed, incl. the
+      first full fire run's FAIL verdict)
+
+**S6 — OPEN (pull-forward rule fired on S5's clear):**
+- Pass issuance/rotation/revocation at sprint depth; scanner app; offline drill
+  (airplane-mode admit/reject; causal sync; drill report filed)
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
 - [x] Sprint demo script S3 (sprint report "fan experience" + harness README; live staging sequence reproducible)
 - [x] Sprint demo script S4 (the sandbox PSP console's four outcomes ARE the live demo — approve/delayed/duplicate
       browser-verified; harness command line in the README, two-phase arm→fire for the late-money circle)
-- [ ] Sprint demo scripts S5–S8 (authored as each sprint opens)
+- [x] Sprint demo script S5 (fan journey on Stripe/PayPal at checkout + the live S5 console panel + the two-phase
+      harness command line — sprint report "fan experience" section; reproducible sequence)
 - [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
 ## Exit review — Phase 1 is done when (Sep 28–30, 2027)

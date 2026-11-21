@@ -225,6 +225,46 @@ CREATE TABLE IF NOT EXISTS drill_runs (
   duration_ms INTEGER NOT NULL
 );
 
+/* ---- S5 (schema v1.4 — refunds at sprint depth + daily three-way recon) ----
+ * refunds: the projection over refund_issued ledger facts (the journal stays
+ * the authority). source = who initiated (PLATFORM admin/fan path · EXTERNAL
+ * a PSP-side refund confirmed only by its signed webhook — Stripe/PayPal
+ * dashboards genuinely allow out-of-band refunds · LATE_MONEY the S4
+ * auto-refund). state: ISSUED when the money-out fact is recorded (sandbox
+ * PSP executes platform refunds synchronously), SETTLED when the rail's
+ * signed refund webhook confirms with provider_event_id as proof. */
+CREATE TABLE IF NOT EXISTS refunds (
+  id TEXT PRIMARY KEY,
+  payment_id TEXT NOT NULL,
+  order_id TEXT,
+  rail TEXT NOT NULL,
+  ccy TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL,
+  partial INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('PLATFORM','EXTERNAL','LATE_MONEY')),
+  state TEXT NOT NULL CHECK (state IN ('ISSUED','SETTLED')),
+  provider_event_id TEXT,
+  reversal_exact INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  settled_at TEXT
+);
+
+/* Daily three-way recon evidence vault (like drill_runs: immune to reseed —
+ * an immutable record of what the recon SAID when it filed). The live index
+ * (GET /api/admin/recon) is always recomputed from current tables; these
+ * rows are the dated proof that the job ran and what it found (view 11
+ * RECONCILE: daily, per rail × day, refund-aware). */
+CREATE TABLE IF NOT EXISTS recon_runs (
+  run_id TEXT PRIMARY KEY,
+  day TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  rows_json TEXT NOT NULL,
+  discrepancies_json TEXT NOT NULL,
+  triggered_by TEXT NOT NULL CHECK (triggered_by IN ('job','admin')),
+  filed_at TEXT NOT NULL
+);
+
 /* ---- field kit (view 13 field side — mirrors platform/edge) ---- */
 
 CREATE TABLE IF NOT EXISTS field_devices (
@@ -374,6 +414,102 @@ if (!railsStateCols.includes("rejected_webhooks")) {
 if (!railsStateCols.includes("declines")) {
   db.exec("ALTER TABLE rails_state ADD COLUMN declines INTEGER NOT NULL DEFAULT 0");
   console.log("[migrate] rails_state.declines added (schema v1.3)");
+}
+
+/* ---- additive migrations (schema v1.4 — S5) ----
+ * psp_report/bank_statement gain `kind` (CAPTURE | REFUND — refunds are
+ * money-OUT rows: PSP returns gross to the fan, fees_minor pinned 0, bank
+ * net negative) and psp_report gains `planted` (the recon-dry-run
+ * discrepancy fixture flag — planted rows are deletable, real rows never).
+ * Then the S4→S5 convention upgrade: late-money refunds existed in the
+ * journal without money-out rows (S4 kept PSP/bank gross-symmetric — named
+ * in the S4 report as S5's recon depth); every refund_issued event without
+ * its REFUND rows gets them backfilled FROM THE LEDGER ITSELF, so the
+ * refund-aware reconcile() is green across the upgrade, not just after it. */
+const pspCols = (db.query("PRAGMA table_info(psp_report)").all() as { name: string }[]).map((c) => c.name);
+if (!pspCols.includes("kind")) {
+  db.exec("ALTER TABLE psp_report ADD COLUMN kind TEXT NOT NULL DEFAULT 'CAPTURE'");
+  console.log("[migrate] psp_report.kind added (schema v1.4)");
+}
+if (!pspCols.includes("planted")) {
+  db.exec("ALTER TABLE psp_report ADD COLUMN planted INTEGER NOT NULL DEFAULT 0");
+  console.log("[migrate] psp_report.planted added (schema v1.4)");
+}
+const bankCols = (db.query("PRAGMA table_info(bank_statement)").all() as { name: string }[]).map((c) => c.name);
+if (!bankCols.includes("kind")) {
+  db.exec("ALTER TABLE bank_statement ADD COLUMN kind TEXT NOT NULL DEFAULT 'CAPTURE'");
+  console.log("[migrate] bank_statement.kind added (schema v1.4)");
+}
+{
+  // refunds.partial landed after the table's first hot-reload creation on
+  // some in-flight DBs — same additive treatment as every other column
+  const refundCols = (db.query("PRAGMA table_info(refunds)").all() as { name: string }[]).map((c) => c.name);
+  if (!refundCols.includes("partial")) {
+    db.exec("ALTER TABLE refunds ADD COLUMN partial INTEGER NOT NULL DEFAULT 0");
+    console.log("[migrate] refunds.partial added (schema v1.4.1)");
+  }
+}
+{
+  // backfill: refund_issued ledger facts missing their money-out rows
+  const missing = db
+    .query(
+      `SELECT json_extract(payload_json, '$.refund_id') AS refund_id,
+              json_extract(payload_json, '$.rail') AS rail,
+              json_extract(payload_json, '$.ccy') AS ccy,
+              json_extract(payload_json, '$.amount') AS amount,
+              substr(created_at, 1, 10) AS day
+       FROM ledger_events WHERE kind = 'refund_issued'
+         AND json_extract(payload_json, '$.refund_id') NOT IN
+           (SELECT provider_txn_id FROM psp_report WHERE kind = 'REFUND')`,
+    )
+    .all() as { refund_id: string; rail: string; ccy: string; amount: number; day: string }[];
+  if (missing.length) {
+    const backfill = db.transaction(() => {
+      for (const r of missing) {
+        db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy, kind) VALUES (?,?,?,?,?,?,?,'REFUND')",
+          [r.rail, r.day, r.refund_id, r.amount, 0, r.amount, r.ccy]);
+        db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy, kind) VALUES (?,?,?,?,'REFUND')",
+          [r.rail, r.day, -r.amount, r.ccy]);
+      }
+    });
+    backfill();
+    console.log(`[migrate] backfilled ${missing.length} refund money-out row pair(s) from the ledger (S4 late-money convention → S5 refund rows)`);
+  }
+  // refunds projection backfill from the journal (order linkage via the
+  // capture's intent; source inferred from the recorded reason)
+  const orphans = db
+    .query(
+      `SELECT json_extract(payload_json, '$.refund_id') AS id,
+              json_extract(payload_json, '$.payment_id') AS payment_id,
+              json_extract(payload_json, '$.rail') AS rail,
+              json_extract(payload_json, '$.ccy') AS ccy,
+              json_extract(payload_json, '$.amount') AS amount,
+              json_extract(payload_json, '$.reason') AS reason,
+              created_at
+       FROM ledger_events WHERE kind = 'refund_issued'
+         AND json_extract(payload_json, '$.refund_id') NOT IN (SELECT id FROM refunds)`,
+    )
+    .all() as { id: string; payment_id: string; rail: string; ccy: string; amount: number; reason: string; created_at: string }[];
+  if (orphans.length) {
+    const backfillRefunds = db.transaction(() => {
+      for (const r of orphans) {
+        const order = db
+          .query(
+            `SELECT o.id AS order_id FROM orders o JOIN intents i ON i.order_id = o.id
+             JOIN ledger_events e ON json_extract(e.payload_json, '$.intent_id') = i.id
+             WHERE e.kind = 'payment_captured' AND json_extract(e.payload_json, '$.payment_id') = ?`,
+          )
+          .get(r.payment_id) as { order_id: string } | undefined;
+        db.run(
+          "INSERT INTO refunds (id, payment_id, order_id, rail, ccy, amount_minor, reason, source, state, reversal_exact, created_at, settled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+          [r.id, r.payment_id, order?.order_id ?? null, r.rail, r.ccy, r.amount, r.reason,
+           r.reason.startsWith("late_money") ? "LATE_MONEY" : "PLATFORM", "SETTLED", 1, r.created_at, r.created_at],
+        );
+      }
+    });
+    backfillRefunds();
+    console.log(`[migrate] backfilled ${orphans.length} refunds projection row(s) from the journal`);
+  }
 }
 
 /** Standing inventory-conservation invariant (S3): for every tier,

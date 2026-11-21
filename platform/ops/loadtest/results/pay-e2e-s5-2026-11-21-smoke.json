@@ -1,0 +1,628 @@
+{
+ "run": {
+  "date": "2026-11-21T15:38:31.846Z",
+  "smoke": true,
+  "phase": "arm",
+  "arm_wall_sec": 11,
+  "fire_wall_sec": 0,
+  "workers": 5,
+  "budget_ms": 5000,
+  "late_hold_t0": null,
+  "cohorts": {
+   "approve": 6,
+   "replay": 2,
+   "forged": 2,
+   "decline": 1,
+   "retry": 1,
+   "delayed": {
+    "paynow": 2,
+    "paystack": 1,
+    "stripe": 2,
+    "paypal": 2
+   },
+   "latePerRail": 0,
+   "rfull": 1,
+   "rodd": 1,
+   "rticket": 1,
+   "rconfirm": 1,
+   "rext": 1,
+   "rcap": 1,
+   "refund_captures_per_rail": 6,
+   "permanent_pins": 0
+  },
+  "fixtures": {
+   "zw": "pay-e2e-s5-smoke-zw",
+   "za": "pay-e2e-s5-smoke-za"
+  }
+ },
+ "outcomes": {
+  "forged_rejected": 8,
+  "approve_issued": 24,
+  "decline_held": 4,
+  "rext_full_reversed": 4,
+  "retry_captured_fresh_intent": 4,
+  "rticket_partial": 4,
+  "rodd_exact": 4,
+  "replay_deduped": 8,
+  "rconfirm_settled_replay_deduped": 4,
+  "rcap_enforced": 4,
+  "rfull_reversed": 4,
+  "delayed_honored": 7
+ },
+ "expected_outcomes": {
+  "approve_issued": 24,
+  "replay_deduped": 8,
+  "forged_rejected": 8,
+  "decline_held": 4,
+  "retry_captured_fresh_intent": 4,
+  "delayed_honored": 7,
+  "rfull_reversed": 4,
+  "rodd_exact": 4,
+  "rticket_partial": 4,
+  "rconfirm_settled_replay_deduped": 4,
+  "rext_half_honored": 0,
+  "rext_full_reversed": 4,
+  "rcap_enforced": 4
+ },
+ "cohort_verdicts": {
+  "cohortOk": true,
+  "conformanceOk": true,
+  "replayAuditOk": true,
+  "refundsOk": true,
+  "proRataOk": true,
+  "lateOk": true,
+  "lateSettledOk": true,
+  "reconOk": true,
+  "splitsOk": true,
+  "railsMatch": true,
+  "invariantsOk": true,
+  "standingOk": true
+ },
+ "requests": {
+  "total": 462,
+  "statuses": {
+   "200": 248,
+   "201": 209,
+   "403": 1,
+   "409": 4
+  }
+ },
+ "http_latency_ms": {
+  "p50": 1,
+  "p95": 4,
+  "max": 5
+ },
+ "engine_metrics": {
+  "budget_ms": 5000,
+  "rails": [
+   {
+    "rail": "ozow",
+    "intents": 0,
+    "captures": 0,
+    "declines": 0,
+    "deduped_webhooks": 0,
+    "rejected_webhooks": 0
+   },
+   {
+    "rail": "paynow",
+    "intents": 18,
+    "captures": 17,
+    "declines": 1,
+    "deduped_webhooks": 6,
+    "rejected_webhooks": 2
+   },
+   {
+    "rail": "paypal",
+    "intents": 18,
+    "captures": 17,
+    "declines": 1,
+    "deduped_webhooks": 6,
+    "rejected_webhooks": 2
+   },
+   {
+    "rail": "paystack",
+    "intents": 17,
+    "captures": 16,
+    "declines": 1,
+    "deduped_webhooks": 6,
+    "rejected_webhooks": 2
+   },
+   {
+    "rail": "stripe",
+    "intents": 18,
+    "captures": 17,
+    "declines": 1,
+    "deduped_webhooks": 6,
+    "rejected_webhooks": 2
+   }
+  ],
+  "webhook_to_issued": {
+   "all": {
+    "n": 67,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "paynow": {
+    "n": 17,
+    "p50": 0,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "paystack": {
+    "n": 16,
+    "p50": 0,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "stripe": {
+    "n": 17,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "paypal": {
+    "n": 17,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "within_budget": true
+  },
+  "delayed_momo": {
+   "count": 7,
+   "delays_ms": {
+    "n": 7,
+    "p50": 4003,
+    "p95": 5002,
+    "p99": 5002,
+    "max": 5002
+   },
+   "confirm_latency": {
+    "n": 7,
+    "p50": 1,
+    "p95": 1,
+    "p99": 1,
+    "max": 1
+   },
+   "confirm_within_budget": true
+  },
+  "replay_audit": {
+   "captured_intents": 67,
+   "ledger_entries": 67,
+   "exactly_one_each": true,
+   "multi_entry_intents": []
+  },
+  "late_money": {
+   "count": 0,
+   "auto_refunded": true,
+   "rights_issued": 0,
+   "orders_reversed": 0
+  },
+  "retries": {
+   "multi_attempt_intents": 4
+  },
+  "s5": {
+   "rails_conformance": {
+    "rails": [
+     {
+      "rail": "paynow",
+      "captured_intents": 17,
+      "p95_ms": 1,
+      "within_budget": true
+     },
+     {
+      "rail": "paystack",
+      "captured_intents": 16,
+      "p95_ms": 1,
+      "within_budget": true
+     },
+     {
+      "rail": "stripe",
+      "captured_intents": 17,
+      "p95_ms": 1,
+      "within_budget": true
+     },
+     {
+      "rail": "paypal",
+      "captured_intents": 17,
+      "p95_ms": 1,
+      "within_budget": true
+     }
+    ],
+    "all_four": true
+   },
+   "refunds": {
+    "issued": 24,
+    "settled": 8,
+    "platform": 20,
+    "external": 4,
+    "late_money": 0,
+    "partial": 8,
+    "sum_refunded_minor": 72540
+   },
+   "splits": {
+    "accruals_checked": 67,
+    "credits_eq_gross": 67,
+    "accrual_drift": [],
+    "vat_wht_checked": 67,
+    "vat_wht_violations": [],
+    "refunds_checked": 24,
+    "reversal_sum_ok": 24,
+    "reversal_violations": []
+   },
+   "recon_daily": {
+    "days": [
+     {
+      "day": "2026-11-21",
+      "ok": true
+     }
+    ],
+    "all_ok": true,
+    "runs": [
+     {
+      "run_id": "recon_20261121_1f04fe",
+      "day": "2026-11-21",
+      "ok": true,
+      "triggered_by": "admin",
+      "filed_at": "2026-11-21T15:36:21.044Z"
+     },
+     {
+      "run_id": "recon_20261121_3801ff",
+      "day": "2026-11-21",
+      "ok": true,
+      "triggered_by": "admin",
+      "filed_at": "2026-11-21T15:26:46.173Z"
+     },
+     {
+      "run_id": "recon_20261121_e613cc",
+      "day": "2026-11-21",
+      "ok": true,
+      "triggered_by": "admin",
+      "filed_at": "2026-11-21T15:15:33.358Z"
+     },
+     {
+      "run_id": "recon_20261121_2378ea",
+      "day": "2026-11-21",
+      "ok": true,
+      "triggered_by": "admin",
+      "filed_at": "2026-11-21T15:11:21.311Z"
+     },
+     {
+      "run_id": "recon_20261121_f46725",
+      "day": "2026-11-21",
+      "ok": true,
+      "triggered_by": "admin",
+      "filed_at": "2026-11-21T15:11:04.039Z"
+     }
+    ]
+   }
+  },
+  "invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "journal_len": 387
+  },
+  "reconciliation": {
+   "ok": true,
+   "discrepancies": []
+  }
+ },
+ "rails_state": {
+  "paynow": {
+   "intents": 18,
+   "captures": 17,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  },
+  "paystack": {
+   "intents": 17,
+   "captures": 16,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  },
+  "stripe": {
+   "intents": 18,
+   "captures": 17,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  },
+  "paypal": {
+   "intents": 18,
+   "captures": 17,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  }
+ },
+ "rails_state_expected": {
+  "paynow": {
+   "intents": 18,
+   "captures": 17,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  },
+  "paystack": {
+   "intents": 17,
+   "captures": 16,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  },
+  "stripe": {
+   "intents": 18,
+   "captures": 17,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  },
+  "paypal": {
+   "intents": 18,
+   "captures": 17,
+   "deduped": 6,
+   "rejected": 2,
+   "declines": 1
+  }
+ },
+ "refunds_expected": {
+  "issued": 24,
+  "external": 4,
+  "late_money": 0,
+  "partial": 8,
+  "platform": 20
+ },
+ "conservation": [
+  {
+   "fixture": "pay-e2e-s5-smoke-zw",
+   "capacity": 300,
+   "remaining": 231,
+   "sold": 69,
+   "held": 0,
+   "accounted": 300,
+   "ok": true
+  },
+  {
+   "fixture": "pay-e2e-s5-smoke-za",
+   "capacity": 200,
+   "remaining": 178,
+   "sold": 22,
+   "held": 0,
+   "accounted": 200,
+   "ok": true
+  }
+ ],
+ "pro_rata_checks": [
+  {
+   "rail": "paynow",
+   "kind": "rticket:pay_57cc82e737a50314",
+   "payment_id": "pay_57cc82e737a50314",
+   "amount": 2789,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "stripe",
+   "kind": "rodd:pay_3d066d3559bbbd9e",
+   "payment_id": "pay_3d066d3559bbbd9e",
+   "amount": 1045,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 19,
+   "sum_exact": true
+  },
+  {
+   "rail": "paypal",
+   "kind": "rconfirm:pay_dfab1bb857ff1bd9",
+   "payment_id": "pay_dfab1bb857ff1bd9",
+   "amount": 2827,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paynow",
+   "kind": "rodd:pay_30dc037fe6ab3572",
+   "payment_id": "pay_30dc037fe6ab3572",
+   "amount": 1032,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 19,
+   "sum_exact": true
+  },
+  {
+   "rail": "paystack",
+   "kind": "rconfirm:pay_9d4ff6a2f339872f",
+   "payment_id": "pay_9d4ff6a2f339872f",
+   "amount": 2980,
+   "lines_match": true,
+   "vat_line": 30,
+   "wht_line": 63,
+   "sum_exact": true
+  },
+  {
+   "rail": "stripe",
+   "kind": "rfull:pay_2cf8e5acfa6dc18c",
+   "payment_id": "pay_2cf8e5acfa6dc18c",
+   "amount": 2827,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paypal",
+   "kind": "rticket:pay_6030adbd1da2ad74",
+   "payment_id": "pay_6030adbd1da2ad74",
+   "amount": 2827,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paynow",
+   "kind": "rfull:pay_b300421e132ea0a7",
+   "payment_id": "pay_b300421e132ea0a7",
+   "amount": 2790,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paystack",
+   "kind": "rticket:pay_81c0405f44fd7dbe",
+   "payment_id": "pay_81c0405f44fd7dbe",
+   "amount": 2905,
+   "lines_match": true,
+   "vat_line": 30,
+   "wht_line": 62,
+   "sum_exact": true
+  },
+  {
+   "rail": "paypal",
+   "kind": "rodd:pay_bcc2146e706e58b5",
+   "payment_id": "pay_bcc2146e706e58b5",
+   "amount": 1045,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 19,
+   "sum_exact": true
+  },
+  {
+   "rail": "paystack",
+   "kind": "rodd:pay_3d4c86055abd2a7b",
+   "payment_id": "pay_3d4c86055abd2a7b",
+   "amount": 1102,
+   "lines_match": true,
+   "vat_line": 11,
+   "wht_line": 23,
+   "sum_exact": true
+  },
+  {
+   "rail": "stripe",
+   "kind": "rconfirm:pay_893fbeb65a1f16c0",
+   "payment_id": "pay_893fbeb65a1f16c0",
+   "amount": 2827,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paypal",
+   "kind": "rfull:pay_c103a5e9a03e9c65",
+   "payment_id": "pay_c103a5e9a03e9c65",
+   "amount": 2827,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paynow",
+   "kind": "rconfirm:pay_6cf3164022aaa58f",
+   "payment_id": "pay_6cf3164022aaa58f",
+   "amount": 2790,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  },
+  {
+   "rail": "paystack",
+   "kind": "rfull:pay_bb12ca9d2a4601ab",
+   "payment_id": "pay_bb12ca9d2a4601ab",
+   "amount": 2980,
+   "lines_match": true,
+   "vat_line": 30,
+   "wht_line": 63,
+   "sum_exact": true
+  },
+  {
+   "rail": "stripe",
+   "kind": "rticket:pay_a3beecc1320a4003",
+   "payment_id": "pay_a3beecc1320a4003",
+   "amount": 2827,
+   "lines_match": true,
+   "vat_line": null,
+   "wht_line": 50,
+   "sum_exact": true
+  }
+ ],
+ "late_money_detail": {
+  "captures": [],
+  "refund_confirmations": []
+ },
+ "planted_probe": {
+  "planted": true,
+  "named": true,
+  "cleared": true,
+  "namedText": "stripe: captured ledger 65021 / psp 65121 (CAPTURE DRIFT) · refunded ledger 18007 / psp 18007 · settled psp 45193 / bank 45093 (BANK DRIFT)"
+ },
+ "recon_run": {
+  "run_id": "recon_20261121_8945ca",
+  "day": "2026-11-21",
+  "ok": true,
+  "rows": [
+   {
+    "rail": "paynow",
+    "ledger_gross": 64158,
+    "psp_gross": 64158,
+    "ledger_refunded": 17769,
+    "psp_refunds": 17769,
+    "psp_net": 45331,
+    "bank_net": 45331,
+    "match": true
+   },
+   {
+    "rail": "paypal",
+    "ledger_gross": 65021,
+    "psp_gross": 65021,
+    "ledger_refunded": 18007,
+    "psp_refunds": 18007,
+    "psp_net": 45093,
+    "bank_net": 45093,
+    "match": true
+   },
+   {
+    "rail": "paystack",
+    "ledger_gross": 64660,
+    "psp_gross": 64660,
+    "ledger_refunded": 18757,
+    "psp_refunds": 18757,
+    "psp_net": 42259,
+    "bank_net": 42259,
+    "match": true
+   },
+   {
+    "rail": "stripe",
+    "ledger_gross": 65021,
+    "psp_gross": 65021,
+    "ledger_refunded": 18007,
+    "psp_refunds": 18007,
+    "psp_net": 45093,
+    "bank_net": 45093,
+    "match": true
+   }
+  ],
+  "discrepancies": []
+ },
+ "errors": {
+  "unexpected": 0
+ }
+}

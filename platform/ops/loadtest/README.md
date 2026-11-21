@@ -81,6 +81,55 @@ oversell** asserted continuously.
   rails_state deltas vs expected, conservation for both fixtures, ledger
   invariants + three-way recon, late-money detail.
 
+## pay-e2e-s5.ts — S5: Stripe + PayPal E2E, refunds, daily 3-way recon, splits to the cent
+
+```bash
+bun platform/ops/loadtest/pay-e2e-s5.ts --smoke        # single-phase, ~15s
+bun platform/ops/loadtest/pay-e2e-s5.ts --phase arm     # full run, ~35s — then WAIT ≥480s
+bun platform/ops/loadtest/pay-e2e-s5.ts --phase fire    # post-TTL circle + full verification
+```
+
+- **The harness plays the PSP on all four rails** — including the refund
+  event types (stripe `charge.refunded` · paypal `PAYMENT.CAPTURE.REFUNDED`
+  · paynow refunded-status · paystack `charge.refunded`). ZW fixture drives
+  paynow + stripe + paypal; ZA fixture drives paystack with REAL split depth
+  (artist 25%/venue 15% + ZA VAT on fees) so royalty/WHT/VAT lines exist and
+  reverse pro-rata.
+- **Stripe + PayPal at S4 depth**: approve 40×rail · replay 10×rail (3
+  byte-identical deliveries) · forged 4×rail · decline 3×rail + 2 same-rail
+  retries (fresh transactions) · delayed (async hosted-flow, honored inside
+  the pending window) · late-money 1×rail.
+- **Refunds at sprint depth** (dedicated captures per cohort, all four
+  rails): `rfull` full refunds (mirror-exact reversal, REVERSED, all rights
+  revoked) · `rodd` 37% odd-amount partials · `rticket` one-ticket share of
+  a 2-ticket order (exactly 1 right revoked, order still admits) ·
+  `rconfirm` platform refund → signed refund-webhook confirmation →
+  byte-identical replay dedups · `rext` EXTERNAL PSP-side refunds honored
+  from the webhook alone (2 half + 1 full per rail) · `rcap` second refund →
+  409 REFUND_EXCEEDED.
+- **Independent to-the-cent check**: the harness recomputes every partial
+  refund's expected reversal lines with its own largest-remainder math from
+  the original accrued credit postings and compares line by line —
+  VAT.Payable and WHT.Payable to the cent, sums exact.
+- **Late-money refund-reversal rows** (the S4 honesty note, delivered): the
+  fire phase proves post-TTL captures + auto-refunds now write the PSP
+  REFUND + bank money-out rows (per rail × day recon stays green at net
+  zero), and the rails' refund webhooks stamp the LATE_MONEY refunds SETTLED.
+- **Detection, not just clean passes** (the recon-dry-run discipline): the
+  harness plants a PSP row that ties to no ledger fact; the day index must
+  NAME it (rail + CAPTURE DRIFT + BANK DRIFT), then clearing restores green.
+- **Daily recon filing**: `POST /api/admin/recon/run` files an immutable
+  `recon_runs` row before the end-of-run reseed; the engine's 1s job loop
+  owns completed UTC days (files them automatically at midnight + after
+  downtime, idempotently).
+- **Pin budget**: un-retried declines + the armed late cohort = 8 permanent
+  pins < the 12-hold origin cap (retried declines un-pin on capture), so the
+  waiting room keeps admitting (~34 queued-then-admitted in the arm phase).
+- **Evidence filed**: `results/pay-e2e-s5-<date>.json` — per-cohort verdicts,
+  independent pro-rata line checks, engine metrics (embedded pre-reseed),
+  rails_state deltas vs expected, refunds vs expected, conservation for both
+  fixtures, planted-probe record, recon run, invariants + three-way recon.
+
 ## k6 scenario sketch
 
 ```js

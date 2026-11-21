@@ -79,11 +79,12 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G7F", title: "Field kit + FD1 rehearsal", stamp: "CLEARED · NOV 21", status: "cleared", detail: "Offline scanner + cash POS + signed-manifest chain built (mirrors pass/ + edge/); FD1 lighthouse rehearsal PASS 12/12 — airplane mode, partitioned double-admit adjudicated, closeout GREEN. Live runs land W11–12.", proof: "platform/ops/reports/field-kit-fd1-2026-11-21.md", proofLabel: "FD1 report · PASS" },
   { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
-  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S4 cleared, ~140 days ahead of the Mar 1 calendar; formal activation remains the Feb 22–28 master gate review.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
+  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S5 cleared, ~155 days ahead of the Mar 1 calendar; formal activation remains the Feb 22–28 master gate review.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
   { id: "S1", title: "Sprint S1 — staging + CI + burst", stamp: "CLEARED · NOV 21 · SANDBOX-VERIFIED", status: "cleared", detail: "10k-fan burst PASS: 34,443 requests · 76s · holds p95 138ms · checkout segment p95 221ms (budget 1.5s) · zero oversell — per-tier conservation EXACT · 0 invariant violations. CI GREEN: fmt + clippy + 66 tests + lint + 3 scoped typechecks + smoke (Rust 1.100.0 fresh install). Terraform af-south-1 + EU DR authored (HCL-validated); deploy pipeline demonstrated GREEN. Residuals on owner-side landing: ci.yml first-push, terraform apply, hosted auto-deploy.", proof: "platform/ops/reports/sprint-s1-2026-11-21.md", proofLabel: "Sprint S1 report · R7" },
   { id: "S2", title: "Sprint S2 — SSR discovery + event model", stamp: "CLEARED · NOV 21 · BROWSER-VERIFIED", status: "cleared", detail: "100-event catalog renders SSR (browser-verified) · event pages URL-driven SSR with zones, tiers and the all-in preview · promoter self-service: create → live in discovery in 5.1s (budget ≤ 60s, measured in-browser) · p75 server response: discovery 74ms, event page 35ms (budget < 300ms, page-view model) · checkout golden path re-verified end-to-end on the SSR app.", proof: "platform/ops/reports/sprint-s2-2026-11-21.md", proofLabel: "Sprint S2 report · R7" },
   { id: "S3", title: "Sprint S3 — on-sale engine", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "5k parallel hold attempts on 1k seats (4s opening spike): exactly 1,000 held, zero oversell — conservation EXACT at every 5s probe · 4,143 of the remainder answered sold-out from the queue at close · TTL reclaim circle certified: 6 abandoner holds expired at exactly +480s, exactly-once ledger events, all 7 reclaimed seats recaptured by waiters · randomized entry proven (out-of-order 0.513 vs arrival; FIFO≈1.0) · admission→checkout measured (n=727, p50 11.8s) · allocations & comp blocks: guarded pools + standing invariant capacity == saleable + allocated + sold + held, promoter UI browser-verified · fan queue page live (lottery position, honest inventory status, automatic admission handoff) · 187,610 requests, 0 invariant violations, 0 errors · D1–D4 + CD1 + FD1 green post-change. 8 defects found and fixed, honestly filed.", proof: "platform/ops/reports/sprint-s3-2026-11-21.md", proofLabel: "Sprint S3 report · R7" },
   { id: "S4", title: "Sprint S4 — Paynow + Paystack E2E", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "Payments at sprint depth, both market rails driven by a PSP-side harness delivering real signed webhooks over HTTP: ~500 sessions across approve / replay / forged / decline-retry / delayed / late-money cohorts · webhook→ISSUED engine-measured p95 ≤ 5s budget (all captures single-digit ms) · replay = exactly one payment_captured ledger entry per intent (dedup by provider event id, byte-identical replays) · forged signatures 400 SIGNATURE_INVALID with zero ledger effect · decline → HELD → same-rail retry mints a FRESH provider transaction (dead intents never resurrected) · delayed MoMo (4–18s EcoCash-style) honored inside the pending window · late money after the 480s TTL captured + AUTO-REFUNDED, order REVERSED, zero rights issued — no double-issue of reclaimed seats · three-way recon + all four ledger invariants green at rest.", proof: "platform/ops/reports/sprint-s4-2026-11-21.md", proofLabel: "Sprint S4 report · R7" },
+  { id: "S5", title: "Sprint S5 — Stripe + PayPal E2E · refunds · daily recon", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "4/4 rails conformance — Stripe + PayPal proven at the same sprint depth as the market rails (per-rail signature schemes: Stripe HMAC-SHA256 t.v1 with 300s tolerance · PayPal transmission-id scheme · full approve/replay/forged/decline-retry/delayed battery, engine-measured webhook→ISSUED within the 5s budget). Refunds at sprint depth: full (mirror-exact compensating reversal), partial pro-rata to the cent via largest-remainder (VAT/WHT lines reverse exactly — independently line-checked by the harness), ticket-share partials revoke exactly the refunded tickets' rights, external PSP-side refunds honored from the signed webhook alone (Stripe/PayPal dashboard case), refund-cap 409 enforced, refund webhooks confirm + byte-identical replays dedup. Late-money refund-reversal rows delivered (the S4 honesty note): post-TTL auto-refunds now write the PSP REFUND + bank money-out rows, rails stamp them SETTLED. Daily three-way recon: per rail × day, refund-aware, zero-discrepancy — with DETECTION proven (a planted PSP row is NAMED rail + drift kind, not just counted) and the daily job armed in the engine loop (files immutable recon_runs evidence).", proof: "platform/ops/reports/sprint-s5-2026-11-21.md", proofLabel: "Sprint S5 report · R7" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
   { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed + legal-review brief staged for the Dec 18 counsel session — negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/legal-review-brief-2026-12-18.md", proofLabel: "Legal-review brief" },
   { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
@@ -229,9 +230,19 @@ interface ReconRow {
   rail: string;
   ledger_gross: number;
   psp_gross: number;
+  ledger_refunded: number;
+  psp_refunds: number;
   psp_net: number;
   bank_net: number;
   match: boolean;
+}
+
+/* S5 — the daily three-way recon index (view 11 RECONCILE): per-day-per-rail
+ * verdicts recomputed live + the immutable recon_runs evidence history. */
+interface ReconIndex {
+  all_ok: boolean;
+  days: { day: string; ok: boolean; rows: ReconRow[]; discrepancies: string[] }[];
+  runs: { run_id: string; day: string; ok: boolean; triggered_by: string; filed_at: string; discrepancies: string[] }[];
 }
 
 /* S4 payments at sprint depth — the acceptance metrics endpoint
@@ -244,11 +255,23 @@ interface PayMetrics {
     all: LatStat;
     paynow: LatStat;
     paystack: LatStat;
+    stripe: LatStat;
+    paypal: LatStat;
     within_budget: boolean;
   };
   delayed_momo: { count: number; delays_ms: LatStat; confirm_latency: LatStat; confirm_within_budget: boolean };
   replay_audit: { captured_intents: number; ledger_entries: number; exactly_one_each: boolean };
   late_money: { count: number; auto_refunded: boolean; rights_issued: number; orders_reversed: number };
+  s5: {
+    rails_conformance: { rails: { rail: string; captured_intents: number; p95_ms: number; within_budget: boolean }[]; all_four: boolean };
+    refunds: { issued: number; settled: number; platform: number; external: number; late_money: number; partial: number; sum_refunded_minor: number };
+    splits: {
+      accruals_checked: number; credits_eq_gross: number; accrual_drift: string[];
+      vat_wht_checked: number; vat_wht_violations: string[];
+      refunds_checked: number; reversal_sum_ok: number; reversal_violations: string[];
+    };
+    recon_daily: { days: { day: string; ok: boolean }[]; all_ok: boolean; runs: { run_id: string; day: string; ok: boolean; triggered_by: string; filed_at: string }[] };
+  };
 }
 
 interface LatStat {
@@ -281,6 +304,7 @@ export function TrackAConsole() {
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [payMetrics, setPayMetrics] = useState<PayMetrics | null>(null);
+  const [reconIdx, setReconIdx] = useState<ReconIndex | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -292,6 +316,8 @@ export function TrackAConsole() {
       setJournal(j.journal.slice(-12).reverse());
       const pm = await engineFetch<PayMetrics>("/api/admin/pay-metrics", { role: "admin" });
       setPayMetrics(pm);
+      const ri = await engineFetch<ReconIndex>("/api/admin/recon", { role: "admin" });
+      setReconIdx(ri);
     } catch {
       /* console is read-only evidence; keep last values */
     }
@@ -1450,6 +1476,101 @@ export function TrackAConsole() {
         </CardContent>
       </Card>
 
+      {/* S5 — Stripe + PayPal E2E · refunds at sprint depth · daily 3-way recon · splits to the cent */}
+      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
+            <Wallet className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S5 — 4/4 rails · refunds · daily 3-way recon · splits to the cent
+            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-derived · recon job armed in the 1s loop</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!payMetrics?.s5 ? (
+            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {payMetrics.s5.rails_conformance.rails.map((r) => {
+                  const state = payMetrics.rails.find((x) => x.rail === r.rail);
+                  return (
+                    <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{r.rail}</p>
+                        <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${r.within_budget ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                          {r.within_budget ? `≤${((payMetrics.budget_ms ?? 5000) / 1000).toFixed(0)}s` : "OVER"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-[#FAF5EC] mt-1 leading-relaxed">
+                        {r.captured_intents} captured · p95 {r.p95_ms}ms{state ? ` · ${state.deduped_webhooks} deduped · ${state.rejected_webhooks} rejected` : ""}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  {
+                    label: "4/4 rails conformance",
+                    value: payMetrics.s5.rails_conformance.all_four
+                      ? `all four rails captured, every one within the ${((payMetrics.budget_ms ?? 5000) / 1000).toFixed(0)}s budget`
+                      : "rails missing captures",
+                    sub: `stripe p95 ${payMetrics.webhook_to_issued.stripe.p95}ms · paypal p95 ${payMetrics.webhook_to_issued.paypal.p95}ms (engine clock)`,
+                    ok: payMetrics.s5.rails_conformance.all_four,
+                    okText: "4/4",
+                    badText: "INCOMPLETE",
+                  },
+                  {
+                    label: "refunds at sprint depth",
+                    value: `${payMetrics.s5.refunds.issued} issued · ${payMetrics.s5.refunds.settled} settled · Σ ${fmtMinor(payMetrics.s5.refunds.sum_refunded_minor, "USD")}`,
+                    sub: `platform ${payMetrics.s5.refunds.platform} · external ${payMetrics.s5.refunds.external} · late_money ${payMetrics.s5.refunds.late_money} · partial ${payMetrics.s5.refunds.partial} — cap 409 enforced`,
+                    ok: payMetrics.s5.refunds.issued === 0 || payMetrics.s5.splits.reversal_sum_ok === payMetrics.s5.splits.refunds_checked,
+                    okText: "Σ REVERSAL = Σ REFUND",
+                    badText: "DRIFT",
+                  },
+                  {
+                    label: "daily 3-way recon",
+                    value: reconIdx ? `${reconIdx.days.length} settlement day${reconIdx.days.length === 1 ? "" : "s"} · ${reconIdx.days.filter((d) => d.ok).length} green` : "—",
+                    sub: reconIdx?.runs.length
+                      ? `job armed in the engine loop · ${reconIdx.runs.length} immutable recon_runs · last ${reconIdx.runs[0].day} by ${reconIdx.runs[0].triggered_by}`
+                      : "job armed in the engine loop — files each completed UTC day",
+                    ok: (reconIdx?.all_ok ?? false) && payMetrics.s5.recon_daily.all_ok,
+                    okText: "ZERO-DISCREPANCY",
+                    badText: "DISCREPANCY",
+                  },
+                  {
+                    label: "VAT/WHT splits to the cent",
+                    value: `${payMetrics.s5.splits.credits_eq_gross}/${payMetrics.s5.splits.accruals_checked} accruals Σ credits == gross · reversals ${payMetrics.s5.splits.reversal_sum_ok}/${payMetrics.s5.splits.refunds_checked}`,
+                    sub: `VAT/WHT recomputed per pinned rules: ${payMetrics.s5.splits.vat_wht_violations.length} violations · accrual drift ${payMetrics.s5.splits.accrual_drift.length} · pro-rata largest-remainder`,
+                    ok: payMetrics.s5.splits.accruals_checked > 0 &&
+                      payMetrics.s5.splits.credits_eq_gross === payMetrics.s5.splits.accruals_checked &&
+                      payMetrics.s5.splits.vat_wht_violations.length === 0 &&
+                      payMetrics.s5.splits.reversal_violations.length === 0,
+                    okText: "TO THE CENT",
+                    badText: "DRIFT",
+                  },
+                ].map((v) => (
+                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                        {v.ok ? v.okText : v.badText}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-[#6E6148]">
+                Live engine projections since the last reseed — the sprint-scale acceptance evidence is the filed harness run
+                (platform/ops/loadtest/results/pay-e2e-s5-2026-11-21.json) plus the S5 sprint report (Rule R7). Detection is
+                proven too: the harness plants a PSP row, the day index NAMES it (rail + drift kind), then clears to green.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* reconciliation */}
         <Card className="border-[#3A2E1E] bg-[#2A2117]">
@@ -1473,11 +1594,17 @@ export function TrackAConsole() {
                   <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
                     <span className="font-mono text-[#C9B896]">{r.rail}</span>
                     <span className="font-mono text-[#8A7A5C] text-right">
-                      ledger {fmtMinor(r.ledger_gross)} · psp {fmtMinor(r.psp_gross)} · bank {fmtMinor(r.bank_net)}
+                      captured ledger {fmtMinor(r.ledger_gross)} · psp {fmtMinor(r.psp_gross)}{r.ledger_refunded > 0 ? ` · refunded ledger ${fmtMinor(r.ledger_refunded)} · psp ${fmtMinor(r.psp_refunds ?? 0)}` : ""} · bank {fmtMinor(r.bank_net)}
                     </span>
                     {r.match ? <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden /> : <XCircle className="h-3.5 w-3.5 text-[#E8505A] shrink-0" aria-hidden />}
                   </div>
                 ))}
+                {reconIdx && reconIdx.days.length > 0 && (
+                  <div className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 text-[11px] font-mono text-[#8A7A5C] flex flex-wrap items-center justify-between gap-2">
+                    <span>daily index (per rail × day, refund-aware): {reconIdx.days.map((d) => `${d.day} ${d.ok ? "green" : "RED"}`).join(" · ")}</span>
+                    {reconIdx.runs[0] && <span className="text-[#6E6148]">last filed {reconIdx.runs[0].run_id} ({reconIdx.runs[0].triggered_by})</span>}
+                  </div>
+                )}
                 {recon.rows.length === 0 && <p className="text-xs text-[#6E6148] text-center py-2">No captures yet — buy a ticket and run recon.</p>}
               </div>
             )}

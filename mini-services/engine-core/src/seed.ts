@@ -335,6 +335,10 @@ export function seed() {
       "webhook_receipts", "intents", "holds", "orders", "queue_tickets", "captcha",
       "allocations", // S3 comp/holdback pools belong to the reset
       "tiers", "zones", "events", "users", "psp_report", "bank_statement", "rails_state",
+      "refunds", // S5: refunds projection belongs to the reset (journal is wiped too);
+      // recon_runs is deliberately NOT here: like drill_runs it is the
+      // immutable evidence vault — dated proof of what the daily recon said
+      // when it filed, immune to demo resets,
       // field-kit demo state (references events — belongs to the reset);
       // drill_runs is deliberately NOT here: it is the immutable evidence vault
       "pos_sales", "cash_floats", "field_exceptions", "field_batches", "field_devices",

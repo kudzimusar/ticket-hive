@@ -15,8 +15,8 @@ import { db, inventoryIntegrity, now, PORT } from "./db";
 import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
-import { appendEvent, checkInvariants, reconcile, replay } from "./ledger";
-import { createIntent, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
+import { appendEvent, checkInvariants, reconcile, reconcileDay, reconDays, fileReconRun, replay, splitsExactness } from "./ledger";
+import { createIntent, issueRefund, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
 import {
   displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
@@ -199,11 +199,28 @@ function sweepSoldOutQueues() {
   }
 }
 
+/** Daily three-way recon job (S5, view 11 RECONCILE — the teardown Catalog
+ * IV floor row: "three-way daily reconciliation per rail/currency"). On
+ * every tick it files any COMPLETED settlement day that has activity but no
+ * recon_runs row yet — idempotent across restarts, fires at UTC midnight,
+ * files missed days after downtime, and never touches the current day (the
+ * admin endpoint files on demand; the job owns only completed days). */
+function fileDailyRecon() {
+  const today = now().slice(0, 10);
+  for (const day of reconDays()) {
+    if (day >= today) continue;
+    if (db.query("SELECT 1 FROM recon_runs WHERE day = ? LIMIT 1").get(day)) continue;
+    const run = fileReconRun(day, "job");
+    console.log(`[recon] daily job filed ${day}: ${run.ok ? "ok — zero discrepancies" : run.discrepancies.join("; ")}`);
+  }
+}
+
 /** Liveness proof for the 1s background jobs (TTL sweep · sold-out sweep ·
- * admission) — surfaced via /api/ops/stats so harnesses and automations can
- * assert the loop is alive before trusting a run (found 2026-11-21: a
- * bun --hot session can serve routes with a STALE job loop after many hot
- * reloads; clean restart required — `bash platform/ops/gate-review/ensure-engine.sh restart`). */
+ * admission · daily recon) — surfaced via /api/ops/stats so harnesses and
+ * automations can assert the loop is alive before trusting a run (found
+ * 2026-11-21: a bun --hot session can serve routes with a STALE job loop
+ * after many hot reloads; clean restart required —
+ * `bash platform/ops/gate-review/ensure-engine.sh restart`). */
 const jobsHeartbeat = { ticks: 0, lastTickAt: Date.now() };
 
 setInterval(() => {
@@ -213,6 +230,7 @@ setInterval(() => {
     sweepExpired();
     sweepSoldOutQueues();
     admitQueue();
+    fileDailyRecon();
   } catch (e) {
     console.error("[jobs]", e);
   }
@@ -873,6 +891,8 @@ route("GET", "/api/admin/pay-metrics", () => {
       all: latencyStats(normal.map((i) => i.capture_latency_ms ?? 0)),
       paynow: latencyStats(normal.filter((i) => i.rail === "paynow").map((i) => i.capture_latency_ms ?? 0)),
       paystack: latencyStats(normal.filter((i) => i.rail === "paystack").map((i) => i.capture_latency_ms ?? 0)),
+      stripe: latencyStats(normal.filter((i) => i.rail === "stripe").map((i) => i.capture_latency_ms ?? 0)),
+      paypal: latencyStats(normal.filter((i) => i.rail === "paypal").map((i) => i.capture_latency_ms ?? 0)),
       within_budget: normal.every((i) => (i.capture_latency_ms ?? 0) <= 5000),
     },
     delayed_momo: {
@@ -902,6 +922,53 @@ route("GET", "/api/admin/pay-metrics", () => {
     retries: {
       // decline → same-rail retry must mint a FRESH provider transaction
       multi_attempt_intents: (db.query("SELECT COUNT(*) AS c FROM (SELECT order_id, rail, COUNT(*) AS n FROM intents GROUP BY order_id, rail HAVING n > 1)").get() as { c: number }).c,
+    },
+    s5: {
+      // 4/4 rails conformance: every named rail with at least one capture,
+      // each within the webhook→ISSUED budget (engine-measured)
+      rails_conformance: {
+        rails: ["paynow", "paystack", "stripe", "paypal"].map((rail) => ({
+          rail,
+          captured_intents: normal.filter((i) => i.rail === rail).length,
+          p95_ms: latencyStats(normal.filter((i) => i.rail === rail).map((i) => i.capture_latency_ms ?? 0)).p95,
+          within_budget: normal.filter((i) => i.rail === rail).every((i) => (i.capture_latency_ms ?? 0) <= 5000),
+        })),
+        all_four: (["paynow", "paystack", "stripe", "paypal"] as const).every((rail) => normal.some((i) => i.rail === rail)) &&
+          normal.every((i) => (i.capture_latency_ms ?? 0) <= 5000),
+      },
+      // refunds at sprint depth — all from the projection the refund core
+      // wrote inside the money transaction, nothing caller-supplied
+      refunds: (() => {
+        const rows = db.query(
+          "SELECT source, state, COUNT(*) AS n, COALESCE(SUM(amount_minor),0) AS sum FROM refunds GROUP BY source, state",
+        ).all() as { source: string; state: string; n: number; sum: number }[];
+        const by = (source: string) => rows.filter((r) => r.source === source).reduce((a, r) => a + r.n, 0);
+        const settled = rows.filter((r) => r.state === "SETTLED").reduce((a, r) => a + r.n, 0);
+        const total = rows.reduce((a, r) => a + r.n, 0);
+        const sumRefunds = rows.reduce((a, r) => a + r.sum, 0);
+        const partial = (db.query("SELECT COUNT(*) AS c FROM refunds WHERE partial = 1").get() as { c: number }).c;
+        return {
+          issued: total,
+          settled,
+          platform: by("PLATFORM"),
+          external: by("EXTERNAL"),
+          late_money: by("LATE_MONEY"),
+          partial,
+          sum_refunded_minor: sumRefunds,
+        };
+      })(),
+      // VAT/WHT splits to the cent — the exactness proof over posted facts
+      splits: splitsExactness(),
+      // daily three-way recon: live day verdicts + the immutable run history
+      recon_daily: (() => {
+        const days = reconDays();
+        const runs = db.query("SELECT run_id, day, ok, triggered_by, filed_at FROM recon_runs ORDER BY filed_at DESC LIMIT 8").all() as any[];
+        return {
+          days: days.map((day) => ({ day, ok: reconcileDay(day).ok })),
+          all_ok: days.every((day) => reconcileDay(day).ok),
+          runs: runs.map((r) => ({ run_id: r.run_id, day: r.day, ok: !!r.ok, triggered_by: r.triggered_by, filed_at: r.filed_at })),
+        };
+      })(),
     },
     invariants: {
       journal_monotonic: invariants.journal_monotonic,
@@ -944,8 +1011,20 @@ route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
   return json({ report }, report.verdict === "PASS" ? 201 : 200);
 });
 
-route("GET", "/api/ledger/journal", () => {
-  const events = db.query("SELECT * FROM ledger_events ORDER BY seq").all() as any[];
+route("GET", "/api/ledger/journal", ({ url }) => {
+  // S5 read-path filters for harness/auditor precision: ?intent_id= slices a
+  // payment's events by its intent (the capture lookup);
+  // ?payment_id= slices the money events of one payment (accrual + reversal
+  // + refunds). No filters = the full journal, unchanged.
+  const intentId = url.searchParams.get("intent_id");
+  const paymentId = url.searchParams.get("payment_id");
+  const events = (
+    intentId
+      ? db.query("SELECT * FROM ledger_events WHERE json_extract(payload_json, '$.intent_id') = ? ORDER BY seq").all(intentId)
+      : paymentId
+        ? db.query("SELECT * FROM ledger_events WHERE json_extract(payload_json, '$.payment_id') = ? ORDER BY seq").all(paymentId)
+        : db.query("SELECT * FROM ledger_events ORDER BY seq").all()
+  ) as any[];
   const out = events.map((e) => ({
     seq: e.seq,
     event_key: e.event_key,
@@ -965,43 +1044,93 @@ route("POST", "/api/admin/reseed", () => {
 });
 
 route("POST", "/api/admin/refund", ({ body }) => {
-  const paymentId = String(body?.payment_id ?? "");
-  const capture = db.query("SELECT payload_json FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.payment_id') = ?").get(paymentId) as any;
-  if (!capture) return err("NOT_FOUND", "captured payment not found", 404);
-  const payload = JSON.parse(capture.payload_json);
-  const alreadyRefunded = db
-    .query("SELECT COALESCE(SUM(json_extract(payload_json, '$.amount')),0) AS total FROM ledger_events WHERE kind = 'refund_issued' AND json_extract(payload_json, '$.payment_id') = ?")
-    .get(paymentId) as { total: number };
-  if (alreadyRefunded.total >= payload.amount) return err("REFUND_EXCEEDED", "Σ refunds ≤ captured (view 16)", 409);
-  // original split postings — the refund appends a COMPENSATING event first
-  // (view 10: reversals append compensating events, history is never edited).
-  // The reversal mirrors the ACTUAL posted credit lines (incl. rounding dust).
-  const splitRow = db.query("SELECT seq FROM ledger_events WHERE kind = 'fees_and_splits_accrued' AND json_extract(payload_json, '$.payment_id') = ?").get(paymentId) as any;
-  const reversalLines = splitRow
-    ? (db.query("SELECT account, cr FROM ledger_postings WHERE event_seq = ? AND cr > 0").all(splitRow.seq) as { account: string; cr: number }[])
-        .map((p) => ({ account: p.account, amount: p.cr }))
-    : [];
-  const order = db.query("SELECT o.id AS id, o.state AS state FROM orders o JOIN intents i ON i.order_id = o.id WHERE i.provider_txn_id = ?").get(payload.provider_txn_id) as any;
-  const refundId = `ref_${randomBytes(6).toString("hex")}`;
-  const tx = db.transaction(() => {
-    if (reversalLines.length > 0) {
-      appendEvent({ kind: "fees_and_splits_reversed", payment_id: paymentId, reason_code: "REFUND", lines: reversalLines });
-    }
-    appendEvent({ kind: "refund_issued", refund_id: refundId, payment_id: paymentId, rail: payload.rail, ccy: payload.ccy, amount: payload.amount, reason: body?.reason ?? "ops refund" });
-    if (order) {
-      db.run("UPDATE orders SET state = 'REVERSED', updated_at = ? WHERE id = ?", [now(), order.id]);
-      for (const right of db.query("SELECT id FROM admission_rights WHERE order_id = ?").all(order.id) as any[]) {
-        revokeRight(right.id, "order refunded");
-      }
-    }
+  // S5: the platform refund path rides the shared refund core (rails.ts) —
+  // full refunds by default, PARTIAL via amount_minor with pro-rata
+  // compensating lines to the cent (VAT/WHT reverse exactly); Σ refunds ≤
+  // captured stays enforced at the ledger boundary (D4's 409 contract).
+  const amountIn = body?.amount_minor;
+  const hasAmount = amountIn !== undefined && amountIn !== null && Number.isInteger(Number(amountIn)) && Number(amountIn) > 0;
+  const res = issueRefund({
+    payment_id: String(body?.payment_id ?? ""),
+    ...(hasAmount ? { amount_minor: Number(amountIn) } : {}),
+    reason: String(body?.reason ?? "ops refund"),
+    source: "PLATFORM",
   });
-  tx();
-  return json({ refund_id: refundId, amount: payload.amount, compensating_event: reversalLines.length > 0, order_state: "REVERSED" });
+  if (!res.ok) {
+    const status = res.error === "PAYMENT_NOT_FOUND" ? 404 : res.error === "REFUND_EXCEEDED" ? 409 : 500;
+    return err(res.error, res.message, status);
+  }
+  return json({
+    refund_id: res.refund_id,
+    amount: res.amount_minor,
+    compensating_event: res.reversal_lines.length > 0,
+    reversal_lines: res.reversal_lines,
+    reversal_sum: res.reversal_lines.reduce((a, l) => a + l.amount, 0),
+    rights_revoked: res.rights_revoked,
+    order_state: res.order_state,
+    state: "ISSUED", // money-out rows landed atomically; the rail's signed refund webhook stamps SETTLED
+  });
 });
 
 /* -- health -- */
 
 route("GET", "/api/health", () => json({ ok: true, service: "tickethive-engine-core", port: PORT, time: now() }));
+
+/* -- S5: daily three-way reconciliation (view 11 RECONCILE) -- */
+
+/** The live per-day index: every settlement day with activity, its per-rail
+ * three-way verdict (ledger ↔ PSP ↔ bank, refund-aware), plus the immutable
+ * recon_runs history (the daily job + admin-triggered runs). */
+route("GET", "/api/admin/recon", () => {
+  const days = reconDays().map((day) => {
+    const snap = reconcileDay(day);
+    return { day, ok: snap.ok, rows: snap.rows, discrepancies: snap.discrepancies };
+  });
+  const runs = db
+    .query("SELECT run_id, day, ok, triggered_by, filed_at, discrepancies_json FROM recon_runs ORDER BY filed_at DESC LIMIT 30")
+    .all() as any[];
+  return json({
+    all_ok: days.every((d) => d.ok),
+    days,
+    runs: runs.map((r) => ({ run_id: r.run_id, day: r.day, ok: !!r.ok, triggered_by: r.triggered_by, filed_at: r.filed_at, discrepancies: JSON.parse(r.discrepancies_json) })),
+    standing: reconcile(),
+  });
+});
+
+/** File a recon run NOW (the daily job owns completed days; this covers the
+ * current day — used by the S5 harness + ops before a reseed so the day's
+ * evidence is immutable in recon_runs). */
+route("POST", "/api/admin/recon/run", ({ body }) => {
+  const day = typeof body?.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : now().slice(0, 10);
+  const run = fileReconRun(day, "admin");
+  return json({ run }, run.ok ? 201 : 200);
+});
+
+/** Plant a reconciliation DISCREPANCY fixture (the recon-dry-run discipline,
+ * ops/psp-agreements/recon-dry-run-2027-02.md: "a reconciliation that has
+ * only ever seen clean data is untested"). A planted PSP CAPTURE row that
+ * ties to no ledger fact — the day index must NAME it, not just count it.
+ * Planted rows (planted=1) are the only rows the clear endpoint removes;
+ * real settlement rows are never deletable. */
+route("POST", "/api/admin/recon-plant", ({ body }) => {
+  const rail = String(body?.rail ?? "stripe");
+  if (!["paynow", "paystack", "stripe", "paypal", "ozow"].includes(rail)) return err("UNKNOWN_RAIL", "unknown rail", 400);
+  const amount = Number(body?.amount_minor ?? 100);
+  if (!Number.isInteger(amount) || amount <= 0) return err("BAD_AMOUNT", "amount_minor must be a positive integer", 400);
+  const day = typeof body?.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : now().slice(0, 10);
+  const ccy = String(body?.ccy ?? "USD");
+  db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy, kind, planted) VALUES (?,?,?,?,?,?,?,?,?)",
+    [rail, day, `PLANTED-${randomBytes(4).toString("hex")}`, amount, 0, amount, ccy, "CAPTURE", 1]);
+  return json({ planted: true, rail, day, amount_minor: amount }, 201);
+});
+
+/** Remove every planted row — the detection probe's cleanup. Real rows are
+ * structurally out of reach (planted=1 is the fixture flag, never set by
+ * the capture/refund paths). */
+route("POST", "/api/admin/recon-plant/clear", () => {
+  const res = db.run("DELETE FROM psp_report WHERE planted = 1");
+  return json({ cleared: res.changes });
+});
 
 /* -- loadtest fixtures (S1/S3: burst + zero-oversell demos; admin-gated;
  * status DRILL keeps fixtures out of public discovery) -- */
@@ -1012,6 +1141,11 @@ route("POST", "/api/admin/loadtest-event", ({ body }) => {
     return err("ALREADY_EXISTS", `fixture '${slug}' exists — POST /api/admin/reseed first for a clean run`, 409);
   }
   const market = body?.market === "ZA" ? "ZA" : "ZW";
+  // S5: split depth is fixture-configurable (artist royalty / venue fee
+  // basis points) so VAT/WHT-bearing captures are exercised at sprint scale —
+  // the harness fixtures carry real shares; defaults preserve S1–S4 behavior.
+  const artistBps = Math.max(0, Math.min(9000, Number(body?.artist_share_bps ?? 0) | 0));
+  const venueBps = Math.max(0, Math.min(9000, Number(body?.venue_share_bps ?? 0) | 0));
   const tiersIn: { name: string; price_minor: number; remaining: number }[] =
     Array.isArray(body?.tiers) && body.tiers.length
       ? body.tiers.map((t: any) => ({ name: String(t?.name ?? "GA"), price_minor: Number(t?.price_minor ?? 2500), remaining: Number(t?.remaining ?? 1000) }))
@@ -1023,9 +1157,9 @@ route("POST", "/api/admin/loadtest-event", ({ body }) => {
   const id = `evt_lt_${randomBytes(4).toString("hex")}`;
   const zoneId = `zone_lt_${randomBytes(3).toString("hex")}`;
   const tx = db.transaction(() => {
-    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status, artist_share_bps, venue_share_bps) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, slug, String(body?.title ?? "Loadtest Arena"), "drill", market === "ZW" ? "Harare" : "Johannesburg", market, market,
-       "Sandbox Arena", "2027-06-01T18:00:00+02:00", "Ops", "/brand/cat-music.png", `Burst fixture '${slug}' — created ${now()}`, market === "ZW" ? "USD" : "ZAR", "DRILL"]);
+       "Sandbox Arena", "2027-06-01T18:00:00+02:00", "Ops", "/brand/cat-music.png", `Burst fixture '${slug}' — created ${now()}`, market === "ZW" ? "USD" : "ZAR", "DRILL", artistBps, venueBps]);
     db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, "Main"]);
     for (const t of tiersIn) {
       db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
@@ -1036,6 +1170,7 @@ route("POST", "/api/admin/loadtest-event", ({ body }) => {
   return json({
     created: {
       id, slug, market,
+      artist_share_bps: artistBps, venue_share_bps: venueBps,
       tiers: tiersIn.map((t) => ({ name: t.name, price_minor: t.price_minor, initial: t.remaining, per_order_limit: 4 })),
       total_inventory: tiersIn.reduce((s, t) => s + t.remaining, 0),
     },
@@ -1153,6 +1288,9 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/ledger/replay")) return "/api/ledger/replay";
   if (path.startsWith("/api/admin/reseed")) return "/api/admin/reseed";
   if (path.startsWith("/api/admin/refund")) return "/api/admin/refund";
+  if (path.startsWith("/api/admin/recon/run")) return "/api/admin/recon/run";
+  if (path.startsWith("/api/admin/recon-plant")) return "/api/admin/recon-plant";
+  if (path.startsWith("/api/admin/recon")) return "/api/admin/recon";
   if (path.startsWith("/api/admin/loadtest-event")) return "/api/admin/loadtest-event";
   return path;
 }

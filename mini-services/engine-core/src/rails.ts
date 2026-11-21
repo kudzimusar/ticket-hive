@@ -3,13 +3,17 @@
  * Four rails behind one PaymentRail contract; sandbox transports simulate
  * approve / decline / delayed EcoCash confirmation / duplicate replay /
  * PSP timeout. Webhook verification per-rail: signature + dedup by provider
- * event id + immutable receipt.
+ * event id + immutable receipt. S5 adds the refund event types per rail
+ * (Stripe charge.refunded · PayPal PAYMENT.CAPTURE.REFUNDED · Paynow
+ * refunded-status · Paystack charge.refunded) and the refund core: platform,
+ * external-PSP and late-money refunds all append compensating events and
+ * money-out settlement rows — the journal stays the authority (view 10).
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { db, now } from "./db";
-import { quote, RAILS, type Market, type RailId } from "./pricing";
-import { appendEvent } from "./ledger";
-import { issueRights } from "./pass";
+import { quote, RAILS, WHT_BPS, type Market, type RailId } from "./pricing";
+import { appendEvent, proRataLines } from "./ledger";
+import { issueRights, revokeRight } from "./pass";
 
 const RAIL_SECRETS: Record<string, string> = {
   paynow: "sandbox-paynow-secret",
@@ -27,13 +31,31 @@ export interface SignedWebhook {
   body: string;
 }
 
-/** Build a SIGNED provider webhook (the sandbox "PSP side"). */
-export function signWebhook(rail: RailId, providerEventId: string, providerTxnId: string, kind: "succeeded" | "failed"): SignedWebhook {
+/** Refund facts a PSP refund webhook carries (per rail, S5). */
+export interface RefundWebhookInfo {
+  refund_ref: string; // the PSP's own refund reference (re_xxx / 1AB2… / WH-…)
+  amount_minor: number;
+}
+
+/** Build a SIGNED provider webhook (the sandbox "PSP side").
+ * kind="refunded" signs the rail's refund-settlement event — the money-out
+ * confirmation the engine must verify, dedup and honor (S5). */
+export function signWebhook(
+  rail: RailId,
+  providerEventId: string,
+  providerTxnId: string,
+  kind: "succeeded" | "failed" | "refunded",
+  refund?: RefundWebhookInfo,
+): SignedWebhook {
   let body: string;
   let headers: Record<string, string> = {};
   switch (rail) {
     case "paynow": {
-      body = JSON.stringify({ reference: providerEventId, provider_txn_id: providerTxnId, status: kind === "succeeded" ? "paid" : "failed" });
+      body = JSON.stringify(
+        kind === "refunded"
+          ? { reference: providerEventId, provider_txn_id: providerTxnId, status: "refunded", amount: refund?.amount_minor ?? 0, refund_id: refund?.refund_ref ?? "" }
+          : { reference: providerEventId, provider_txn_id: providerTxnId, status: kind === "succeeded" ? "paid" : "failed" },
+      );
       const guid = "sandbox-guid";
       headers = {
         "x-paynow-guid": guid,
@@ -44,18 +66,30 @@ export function signWebhook(rail: RailId, providerEventId: string, providerTxnId
     case "paystack":
     case "ozow": {
       // Ozow EFT lands through the Paystack adapter (R2: one API)
-      body = JSON.stringify({ event: kind === "succeeded" ? "charge.success" : "charge.failed", data: { id: Number(providerEventId.replace(/\D/g, "")) || Date.now() % 100000, reference: providerTxnId, status: kind === "succeeded" ? "success" : "failed" } });
+      body = JSON.stringify(
+        kind === "refunded"
+          ? { event: "charge.refunded", data: { id: Number(providerEventId.replace(/\D/g, "")) || Date.now() % 100000, reference: providerTxnId, amount: refund?.amount_minor ?? 0, refund_id: refund?.refund_ref ?? "" } }
+          : { event: kind === "succeeded" ? "charge.success" : "charge.failed", data: { id: Number(providerEventId.replace(/\D/g, "")) || Date.now() % 100000, reference: providerTxnId, status: kind === "succeeded" ? "success" : "failed" } },
+      );
       headers = { "x-paystack-signature": hmac("sha512", RAIL_SECRETS.paystack, body) };
       break;
     }
     case "stripe": {
       const t = Math.floor(Date.now() / 1000);
-      body = JSON.stringify({ id: providerEventId, type: kind === "succeeded" ? "payment_intent.succeeded" : "payment_intent.payment_failed", data: { object: { id: providerTxnId } } });
+      body = JSON.stringify(
+        kind === "refunded"
+          ? { id: providerEventId, type: "charge.refunded", data: { object: { id: providerTxnId, amount_refunded: refund?.amount_minor ?? 0, refund_id: refund?.refund_ref ?? "" } } }
+          : { id: providerEventId, type: kind === "succeeded" ? "payment_intent.succeeded" : "payment_intent.payment_failed", data: { object: { id: providerTxnId } } },
+      );
       headers = { "stripe-signature": `t=${t},v1=${hmac("sha256", RAIL_SECRETS.stripe, `${t}.${body}`)}` };
       break;
     }
     case "paypal": {
-      body = JSON.stringify({ id: `WH-${providerEventId}`, event_type: kind === "succeeded" ? "PAYMENT.CAPTURE.COMPLETED" : "PAYMENT.CAPTURE.DENIED", resource: { id: providerTxnId } });
+      body = JSON.stringify(
+        kind === "refunded"
+          ? { id: `WH-${providerEventId}`, event_type: "PAYMENT.CAPTURE.REFUNDED", resource: { id: providerTxnId, refund_id: refund?.refund_ref ?? "", amount: refund?.amount_minor ?? 0 } }
+          : { id: `WH-${providerEventId}`, event_type: kind === "succeeded" ? "PAYMENT.CAPTURE.COMPLETED" : "PAYMENT.CAPTURE.DENIED", resource: { id: providerTxnId } },
+      );
       headers = {
         "paypal-transmission-id": providerEventId,
         "x-paypal-signature": hmac("sha256", RAIL_SECRETS.paypal, `${providerEventId}|${body}`),
@@ -67,7 +101,7 @@ export function signWebhook(rail: RailId, providerEventId: string, providerTxnId
 }
 
 export type VerifyResult =
-  | { ok: true; provider_event_id: string; kind: "succeeded" | "failed"; payment_ref: string; receipt_hash: string; deduped: boolean }
+  | { ok: true; provider_event_id: string; kind: "succeeded" | "failed" | "refunded"; payment_ref: string; receipt_hash: string; deduped: boolean; refund?: RefundWebhookInfo }
   | { ok: false; error: string };
 
 /** Verify webhook authenticity per rail; dedup by provider event id;
@@ -85,8 +119,9 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
   };
 
   let providerEventId: string;
-  let kind: "succeeded" | "failed";
+  let kind: "succeeded" | "failed" | "refunded";
   let paymentRef: string;
+  let refundInfo: RefundWebhookInfo | undefined;
 
   switch (rail) {
     case "paynow": {
@@ -97,7 +132,8 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
       const payload = JSON.parse(rawBody);
       providerEventId = payload.reference;
       paymentRef = payload.provider_txn_id;
-      kind = payload.status === "paid" ? "succeeded" : "failed";
+      kind = payload.status === "paid" ? "succeeded" : payload.status === "refunded" ? "refunded" : "failed";
+      if (kind === "refunded") refundInfo = { refund_ref: String(payload.refund_id ?? ""), amount_minor: Number(payload.amount ?? 0) };
       break;
     }
     case "paystack":
@@ -108,7 +144,8 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
       const payload = JSON.parse(rawBody);
       providerEventId = String(payload.data.id);
       paymentRef = payload.data.reference;
-      kind = payload.event === "charge.success" ? "succeeded" : "failed";
+      kind = payload.event === "charge.success" ? "succeeded" : payload.event === "charge.refunded" ? "refunded" : "failed";
+      if (kind === "refunded") refundInfo = { refund_ref: String(payload.data.refund_id ?? ""), amount_minor: Number(payload.data.amount ?? 0) };
       break;
     }
     case "stripe": {
@@ -122,7 +159,8 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
       const payload = JSON.parse(rawBody);
       providerEventId = payload.id;
       paymentRef = payload.data.object.id;
-      kind = payload.type === "payment_intent.succeeded" ? "succeeded" : "failed";
+      kind = payload.type === "payment_intent.succeeded" ? "succeeded" : payload.type === "charge.refunded" ? "refunded" : "failed";
+      if (kind === "refunded") refundInfo = { refund_ref: String(payload.data.object.refund_id ?? ""), amount_minor: Number(payload.data.object.amount_refunded ?? 0) };
       break;
     }
     case "paypal": {
@@ -133,14 +171,15 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
       const payload = JSON.parse(rawBody);
       providerEventId = transmissionId;
       paymentRef = payload.resource.id;
-      kind = payload.event_type === "PAYMENT.CAPTURE.COMPLETED" ? "succeeded" : "failed";
+      kind = payload.event_type === "PAYMENT.CAPTURE.COMPLETED" ? "succeeded" : payload.event_type === "PAYMENT.CAPTURE.REFUNDED" ? "refunded" : "failed";
+      if (kind === "refunded") refundInfo = { refund_ref: String(payload.resource.refund_id ?? ""), amount_minor: Number(payload.resource.amount ?? 0) };
       break;
     }
   }
 
   const receiptHash = hmac("sha256", RAIL_SECRETS[rail], rawBody);
   const stored = storeReceipt(providerEventId, receiptHash);
-  return { ok: true, provider_event_id: providerEventId, kind, payment_ref: paymentRef, receipt_hash: receiptHash, deduped: !stored };
+  return { ok: true, provider_event_id: providerEventId, kind, payment_ref: paymentRef, receipt_hash: receiptHash, deduped: !stored, ...(refundInfo ? { refund: refundInfo } : {}) };
 }
 
 /** Create a payment intent (view 11 ACCEPT): idempotency key mandatory, one
@@ -214,17 +253,23 @@ export function sandboxPay(rail: RailId, intent: { id: string; provider_txn_id: 
 
 /** What one verified webhook did to the order (S4: the harness and the ops
  * console assert on these — captured / declined / late_money_refunded /
- * already_settled / ignored). latency_ms is ENGINE-measured: arrival at this
- * handler → atomic commit (the commit IS the ISSUED moment). */
+ * already_settled / ignored; S5 adds the refund dispositions: refund_settled
+ * = the rail confirmed a platform refund — stamped SETTLED, no second
+ * money posting; refund_issued = an EXTERNAL PSP-side refund honored
+ * end-to-end from the webhook alone). latency_ms is ENGINE-measured:
+ * arrival at this handler → atomic commit (the commit IS the ISSUED moment). */
 export interface WebhookOutcome {
   received: boolean;
   deduped: boolean;
   error?: string;
-  outcome?: "captured" | "declined" | "late_money_refunded" | "already_settled" | "ignored";
+  outcome?: "captured" | "declined" | "late_money_refunded" | "already_settled" | "ignored" | "refund_settled" | "refund_issued";
   order_id?: string;
   order_state?: string;
   latency_ms?: number;
   late_money?: boolean;
+  refund_id?: string;
+  refund_amount?: number;
+  refund_source?: RefundSource;
 }
 
 /** The webhook processing core — also the entry the HTTP endpoint calls.
@@ -241,6 +286,9 @@ export function handleWebhookInternal(rail: RailId, headers: Record<string, stri
   }
   if (verified.deduped) return { received: true, deduped: true, outcome: "already_settled" };
 
+  if (verified.kind === "refunded") {
+    return { received: true, deduped: false, ...applyRefundWebhook(rail, verified, t0) };
+  }
   if (verified.kind === "failed") {
     return { received: true, deduped: false, ...applyDecline(rail, verified.payment_ref) };
   }
@@ -296,7 +344,7 @@ function applyCapture(rail: RailId, providerTxnId: string, providerEventId: stri
     const rail_fee = pricingQuote.payment_line - payments_margin;
     const artist_royalty = Math.floor((face * event.artist_share_bps + 5000) / 10000);
     const venue_fee = Math.floor((face * event.venue_share_bps + 5000) / 10000);
-    const wht = Math.floor((artist_royalty * 1000 + 5000) / 10000); // est. 10% on artist royalty
+    const wht = Math.floor((artist_royalty * WHT_BPS + 5000) / 10000); // 10% withheld from artist (pinned rule, pricing.ts WHT_BPS)
     const vat = pricingQuote.vat;
     appendEvent({ kind: "fees_and_splits_accrued", payment_id: paymentId, gross: intent.amount_minor, fan_fee, client_fee, payments_margin, rail_fee, artist_royalty, venue_fee, wht, vat });
     // 3. order committed — inventory moves held → issued
@@ -332,8 +380,11 @@ function applyCapture(rail: RailId, providerTxnId: string, providerEventId: stri
  * reclaimed the seats (order EXPIRED). The money is real, the order is not —
  * capture + auto-refund in ONE transaction, order → REVERSED, and NO rights
  * are issued (order_committed and issuance are skipped entirely; the seats
- * may already belong to another fan). PSP/bank rows keep three-way recon
- * symmetric — the ledger's refund event carries the money-out fact. */
+ * may already belong to another fan). S5 depth: the auto-refund rides the
+ * shared refund core — compensating reversal lines + the PSP REFUND row +
+ * the bank money-out row (the "late-money refund-reversal rows" named in
+ * the S4 report as this sprint's recon depth), so the rail's day settles at
+ * net zero instead of S4's gross-symmetric capture-only convention. */
 function lateMoneyRefund(
   rail: RailId,
   intent: { id: string; order_id: string; amount_minor: number; ccy: string },
@@ -343,15 +394,25 @@ function lateMoneyRefund(
   t0: number,
 ): CaptureResult {
   const paymentId = `pay_${randomBytes(8).toString("hex")}`;
-  const refundId = `ref_${randomBytes(6).toString("hex")}`;
   let latencyMs = 0;
   const tx = db.transaction(() => {
     appendEvent({ kind: "payment_captured", payment_id: paymentId, intent_id: intent.id, provider_txn_id: `late-${intent.id}`, rail, amount: intent.amount_minor, ccy: intent.ccy, webhook_receipt_hash: receiptHash, late_money: true });
-    appendEvent({ kind: "refund_issued", refund_id: refundId, payment_id: paymentId, rail, ccy: intent.ccy, amount: intent.amount_minor, reason: "late_money_auto_refund: confirmation landed after hold TTL — seats already reclaimed" });
+    // the money-in settlement rows (gross lands gross-symmetric — fees 0:
+    // the rail cost on a to-be-refunded capture is modeled at settlement,
+    // not at capture) — S4's convention, now kind-tagged for refund-aware
+    // recon; the refund core writes the matching money-OUT pair. RAW rail
+    // (the convention note at the refund core).
+    db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy, kind) VALUES (?,?,?,?,?,?,?,'CAPTURE')",
+      [rail, now().slice(0, 10), `late-${intent.id}`, intent.amount_minor, 0, intent.amount_minor, intent.ccy]);
+    db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy, kind) VALUES (?,?,?,?,'CAPTURE')",
+      [rail, now().slice(0, 10), intent.amount_minor, intent.ccy]);
+    const refund = refundInTx({
+      payment_id: paymentId,
+      reason: "late_money_auto_refund: confirmation landed after hold TTL — seats already reclaimed",
+      source: "LATE_MONEY",
+    });
+    if (!refund.ok) throw new Error(`late-money auto-refund failed: ${refund.message}`);
     db.run("UPDATE intents SET state = 'CAPTURED', late_money = 1, webhook_received_at = ?, captured_at = ?, capture_latency_ms = ? WHERE id = ?", [new Date(t0).toISOString(), now(), (latencyMs = Date.now() - t0), intent.id]);
-    db.run("UPDATE orders SET state = 'REVERSED', updated_at = ? WHERE id = ?", [now(), order.id]);
-    db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy) VALUES (?,?,?,?,?,?,?)", [rail, now().slice(0, 10), `late-${intent.id}`, intent.amount_minor, 0, intent.amount_minor, intent.ccy]);
-    db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy) VALUES (?,?,?,?)", [rail, now().slice(0, 10), intent.amount_minor, intent.ccy]);
     db.run("UPDATE rails_state SET captures = captures + 1 WHERE rail = ?", [rail === "ozow" ? "paystack" : rail]);
   });
   try {
@@ -378,4 +439,191 @@ function applyDecline(rail: RailId, providerTxnId: string): CaptureResult {
   const nextState = holdAlive ? "HELD" : "EXPIRED";
   db.run("UPDATE orders SET state = ?, updated_at = ? WHERE id = ?", [nextState, now(), order.id]);
   return { outcome: "declined", order_id: order.id, order_state: nextState };
+}
+
+/* ---------------- S5: the refund core (platform · external-PSP · late-money) ---------------- */
+
+export type RefundSource = "PLATFORM" | "EXTERNAL" | "LATE_MONEY";
+
+export interface RefundRequest {
+  payment_id: string;
+  /** Default: refund the full remainder (Σ refunds ≤ captured enforced). */
+  amount_minor?: number;
+  reason: string;
+  source: RefundSource;
+  /** EXTERNAL: the provider refund event id (the signed webhook's proof). */
+  provider_event_id?: string;
+}
+
+export type RefundResult =
+  | { ok: true; refund_id: string; amount_minor: number; reversal_lines: { account: string; amount: number }[]; rights_revoked: number; order_id: string | null; order_state: string | null; settled: boolean }
+  | { ok: false; error: "PAYMENT_NOT_FOUND" | "REFUND_EXCEEDED" | "INTERNAL"; message: string };
+
+interface CapturedPayment {
+  payment_id: string;
+  amount: number;
+  rail: string;
+  ccy: string;
+  order_id: string | null;
+  qty: number;
+  order_state: string | null;
+}
+
+function capturedPayment(paymentId: string): CapturedPayment | null {
+  const row = db
+    .query("SELECT payload_json FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.payment_id') = ?")
+    .get(paymentId) as { payload_json: string } | undefined;
+  if (!row) return null;
+  const p = JSON.parse(row.payload_json) as { amount: number; rail: string; ccy: string; intent_id: string };
+  const intent = db.query("SELECT order_id FROM intents WHERE id = ?").get(p.intent_id) as { order_id: string } | undefined;
+  const order = intent
+    ? (db.query("SELECT id, state, qty FROM orders WHERE id = ?").get(intent.order_id) as { id: string; state: string; qty: number } | undefined)
+    : undefined;
+  return { payment_id: paymentId, amount: p.amount, rail: p.rail, ccy: p.ccy, order_id: order?.id ?? null, qty: order?.qty ?? 0, order_state: order?.state ?? null };
+}
+
+function refundedSoFar(paymentId: string): number {
+  return (db
+    .query("SELECT COALESCE(SUM(json_extract(payload_json, '$.amount')),0) AS s FROM ledger_events WHERE kind = 'refund_issued' AND json_extract(payload_json, '$.payment_id') = ?")
+    .get(paymentId) as { s: number }).s;
+}
+
+// NOTE the settlement-row rail convention (S4's, unchanged): ledger
+// payment_captured / refund_issued, psp_report and bank_statement all carry
+// the RAW rail id (ozow stays ozow) so the three-way recon joins leg-to-leg;
+// ONLY the rails_state counters fold ozow into paystack (it rides the
+// Paystack adapter — R2: one API, one counter, but its settlement rows are
+// its own).
+
+/** The refund core — MUST run inside a caller-owned transaction (atomic with
+ * whatever decided the refund: the admin endpoint, a verified webhook, or
+ * the late-money capture). Appends, never edits (view 10):
+ *  1. fees_and_splits_reversed — compensating lines, PRO-RATA TO THE CENT
+ *     (largest remainder over the original posted credit lines; full refunds
+ *     mirror the original exactly, including any platform dust)
+ *  2. refund_issued — the money-out fact
+ *  3. refunds projection row (EXTERNAL → SETTLED on arrival; PLATFORM /
+ *     LATE_MONEY → ISSUED until the rail's signed refund webhook confirms)
+ *  4. rights: floor(qty × amount / captured) ACTIVE rights revoked (full
+ *     refund revokes all → order REVERSED; partial keeps PAID_ISSUED — a
+ *     partially-refunded 2-ticket order still admits on its live ticket)
+ *  5. PSP REFUND row + bank money-out row — the three-way recon legs
+ *     (PSP returns gross, fees pinned 0; bank net negative). */
+export function refundInTx(req: RefundRequest): RefundResult {
+  const cap = capturedPayment(req.payment_id);
+  if (!cap) return { ok: false, error: "PAYMENT_NOT_FOUND", message: `captured payment '${req.payment_id}' not found` };
+  const already = refundedSoFar(req.payment_id);
+  const remaining = cap.amount - already;
+  const requested = req.amount_minor ?? remaining;
+  if (requested <= 0 || requested > remaining) {
+    return { ok: false, error: "REFUND_EXCEEDED", message: `Σ refunds ≤ captured: captured ${cap.amount}, already refunded ${already}, requested ${requested}` };
+  }
+
+  // pro-rata reversal over the ACTUAL posted credit lines (incl. dust).
+  // LATE MONEY has no accrual by design (S4: capture skips the split — the
+  // money goes straight back), so an empty reversal is CORRECT there: the
+  // refund_issued postings balance on their own (Dr Escrow / Cr RailClearing)
+  // and there is nothing allocated to compensate. Fail closed only when
+  // credit lines EXIST and the largest-remainder sum misses the amount.
+  const accrual = db
+    .query("SELECT seq FROM ledger_events WHERE kind = 'fees_and_splits_accrued' AND json_extract(payload_json, '$.payment_id') = ?")
+    .get(req.payment_id) as { seq: number } | undefined;
+  const credits = accrual
+    ? (db.query("SELECT account, cr FROM ledger_postings WHERE event_seq = ? AND cr > 0").all(accrual.seq) as { account: string; cr: number }[])
+    : [];
+  const lines = credits.length > 0 ? proRataLines(credits, cap.amount, requested).filter((l) => l.amount > 0) : [];
+  const reversalSum = lines.reduce((a, l) => a + l.amount, 0);
+  if (credits.length > 0 && reversalSum !== requested) {
+    // fail closed: money math must be exact (proRata guarantees it while the
+    // accrual's credits sum to gross — the standing exactness invariant)
+    throw new Error(`reversal sum ${reversalSum} ≠ refund ${requested} for ${req.payment_id}`);
+  }
+
+  const refundId = `ref_${randomBytes(6).toString("hex")}`;
+  const ts = now();
+  const partial = requested < cap.amount ? 1 : 0;
+  let revoked = 0;
+  let nextState: string | null = cap.order_state;
+
+  if (lines.length > 0) {
+    appendEvent({ kind: "fees_and_splits_reversed", refund_id: refundId, payment_id: req.payment_id, reason_code: req.source, lines });
+  }
+  appendEvent({ kind: "refund_issued", refund_id: refundId, payment_id: req.payment_id, rail: cap.rail, ccy: cap.ccy, amount: requested, reason: req.reason });
+  const settled = req.source === "EXTERNAL";
+  db.run(
+    "INSERT INTO refunds (id, payment_id, order_id, rail, ccy, amount_minor, partial, reason, source, state, provider_event_id, reversal_exact, created_at, settled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [refundId, req.payment_id, cap.order_id, cap.rail, cap.ccy, requested, partial, req.reason, req.source, settled ? "SETTLED" : "ISSUED", req.provider_event_id ?? null, 1, ts, settled ? ts : null],
+  );
+  if (cap.order_id) {
+    const active = db
+      .query("SELECT id FROM admission_rights WHERE order_id = ? AND status = 'ACTIVE' ORDER BY issued_at, id")
+      .all(cap.order_id) as { id: string }[];
+    const wantRevoke = Math.min(Math.floor((cap.qty * requested) / cap.amount), active.length);
+    for (let i = 0; i < wantRevoke; i++) {
+      revokeRight(active[i].id, `order refunded (${req.source.toLowerCase()})`);
+      revoked++;
+    }
+    nextState = active.length - wantRevoke === 0 || cap.order_state === "EXPIRED" ? "REVERSED" : cap.order_state;
+    db.run("UPDATE orders SET state = ?, updated_at = ? WHERE id = ?", [nextState, ts, cap.order_id]);
+  }
+  // money-out settlement rows (the third recon leg): PSP returns gross to
+  // the fan — fees pinned 0 — and the safeguarded bank row nets it out.
+  // RAW rail (the convention note above): the ledger refund_issued for this
+  // payment carries cap.rail, so the settlement rows must match it EXACTLY.
+  db.run("INSERT INTO psp_report (rail, day, provider_txn_id, gross_minor, fees_minor, net_minor, ccy, kind) VALUES (?,?,?,?,?,?,?,'REFUND')",
+    [cap.rail, ts.slice(0, 10), refundId, requested, 0, requested, cap.ccy]);
+  db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy, kind) VALUES (?,?,?,?,'REFUND')",
+    [cap.rail, ts.slice(0, 10), -requested, cap.ccy]);
+  return { ok: true, refund_id: refundId, amount_minor: requested, reversal_lines: lines, rights_revoked: revoked, order_id: cap.order_id, order_state: nextState, settled };
+}
+
+/** Standalone refund (the admin endpoint): one atomic transaction. */
+export function issueRefund(req: RefundRequest): RefundResult {
+  try {
+    return db.transaction(() => refundInTx(req))();
+  } catch (err) {
+    console.error(`[refund] internal failure for ${req.payment_id}:`, err);
+    return { ok: false, error: "INTERNAL", message: err instanceof Error ? err.message : "internal refund failure" };
+  }
+}
+
+/** A verified, de-duped refund webhook (S5): either the rail CONFIRMS a
+ * platform refund (stamp SETTLED + the provider event id as proof — no
+ * second money posting: the rows landed atomically when the refund was
+ * decided), or the PSP refunded OUT OF BAND (Stripe/PayPal dashboards allow
+ * it): the money already left the rail — the engine honors it end-to-end
+ * from the webhook alone (EXTERNAL refund through the same core). */
+function applyRefundWebhook(
+  rail: RailId,
+  verified: { payment_ref: string; provider_event_id: string; refund?: RefundWebhookInfo },
+  t0: number,
+): Pick<WebhookOutcome, "outcome" | "order_id" | "order_state" | "latency_ms" | "refund_id" | "refund_amount" | "refund_source"> {
+  const capRow = db
+    .query("SELECT json_extract(payload_json, '$.payment_id') AS payment_id FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.provider_txn_id') = ?")
+    .get(verified.payment_ref) as { payment_id: string } | undefined;
+  if (!capRow) return { outcome: "ignored", latency_ms: Date.now() - t0 }; // unknown/late refund webhook — receipt stored, nothing else
+  const paymentId = capRow.payment_id;
+
+  // 1. confirmation of a platform refund waiting for settlement proof
+  const issued = db
+    .query("SELECT id, amount_minor FROM refunds WHERE payment_id = ? AND state = 'ISSUED' ORDER BY created_at, id LIMIT 1")
+    .get(paymentId) as { id: string; amount_minor: number } | undefined;
+  if (issued) {
+    db.run("UPDATE refunds SET state = 'SETTLED', provider_event_id = ?, settled_at = ? WHERE id = ? AND state = 'ISSUED'", [verified.provider_event_id, now(), issued.id]);
+    return { outcome: "refund_settled", refund_id: issued.id, refund_amount: issued.amount_minor, refund_source: "PLATFORM", latency_ms: Date.now() - t0 };
+  }
+
+  // 2. out-of-band PSP refund: the money moved on the rail's side — honor it
+  const res = issueRefund({
+    payment_id: paymentId,
+    ...(verified.refund && verified.refund.amount_minor > 0 ? { amount_minor: verified.refund.amount_minor } : {}),
+    reason: `external PSP refund (${rail} webhook ${verified.provider_event_id})`,
+    source: "EXTERNAL",
+    provider_event_id: verified.provider_event_id,
+  });
+  if (!res.ok) {
+    console.error(`[webhook] ${rail} refund refused for ${paymentId}: ${res.message}`);
+    return { outcome: "ignored", latency_ms: Date.now() - t0 };
+  }
+  return { outcome: "refund_issued", order_id: res.order_id ?? undefined, order_state: res.order_state ?? undefined, refund_id: res.refund_id, refund_amount: res.amount_minor, refund_source: "EXTERNAL", latency_ms: Date.now() - t0 };
 }
