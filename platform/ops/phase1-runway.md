@@ -1,0 +1,74 @@
+# Phase 1 runway — the working plan from Phase 0 exit to the September exit review
+
+> Status date: **2026-11-21** (staged 99 days before Phase 1 opens)
+> State: **ARMED — activates Mar 1, 2027**, only when the Phase 0 master gate review
+> (Feb 22–28, 2027) passes all eight gates or files written founder waivers.
+> Governing sources: **Phase 1 Master Plan (24 views, `public/blueprint/tickethive-phase1-master-plan.html`)**
+> + Venture Blueprint (51 views) + Phase 0 Master Plan (25 views) + Rules R1–R7.
+> Change authority: founder sign-off only. This file is the live checklist;
+> the Phase 1 master plan remains the source of truth.
+
+## The phase in one table
+
+| Segment | Weeks | Dates (2027) | What closes | Proof required (R7) |
+|---------|-------|--------------|-------------|---------------------|
+| S1 | 1–2 | Mar 1–12 | af-south-1 staging + GitHub Actions + k6 burst + auto-deploy | CI green on hosted runner; burst report; deploy demo |
+| S2 | 3–4 | Mar 15–26 | Event/inventory model, SSR discovery, promoter self-service | 100 events SSR; ≤1 min publish demo; p75 <300ms |
+| S3 | 5–6 | Mar 29–Apr 9 | On-sale engine: holds, waiting room, TTL, all-in pricing | 5k-vs-1k zero-oversell demo; TTL reclaim restores inventory |
+| S4 | 7–8 | Apr 12–23 | Paynow + Paystack E2E; webhook verify + dedup | Webhook→ISSUED ≤5s; replay = one ledger entry; delayed MoMo honored |
+| S5 | 9–10 | Apr 26–May 7 | Stripe + PayPal; refunds; daily 3-way recon; splits | 4/4 rails conformance; recon zero-discrepancy; VAT/WHT to the cent |
+| S6 | 11–12 | May 10–21 | Pass issuance/rotation/revocation; scanner app; offline drill | Airplane-mode admit/reject; causal sync; drill report filed |
+| S7 | 13–14 | May 24–Jun 4 | Promoter dashboard; door lists + comps; settlement sheets | <5s tick; dual-control comps; sheet = ledger to the cent |
+| S8 | 15–16 | Jun 7–18 | POS + ESC/POS; T+3 dry run; fraud v1; 10k burst → **MVP CUT** | Offline POS sync; payout dry run match; bot blocked; burst zero-oversell |
+| GA | 17–18 | Jun 21–Jul 4 | General availability; 40 LOI promoters onboarded | First paid on-sales on 4 rails; on-call rotation live |
+| ZW | 19–22 | Jul 5–Aug 1 | Harare + Bulawayo lighthouses (tour stop + convention each) | Per-city auditable ticket sold/issued/scanned/reconciled; field reports |
+| ZA | 23–26 | Aug 2–29 | Joburg + Cape Town lighthouses vs Quicket/Howler/Webtickets | Same standard on Paystack; POPIA posture; VAT/WHT live |
+| Scale | 27–30 | Aug 30–Sep 30 | Run-rate to 550k+; Dec-concentration prep; **exit review Sep 28–30** | All 4 exit criteria on derived data; evidence vault complete |
+
+**Standing cadence (unchanged from Phase 0):** monthly gate review fires the 1st of each month (Apr 1 → Oct 1) · chaos days Apr 26 + Jul 26 · red indicators escalate to founder within 48h · weekly 21-KPI scorecard from ledger/monitor data (view 17 of the Phase 1 plan).
+
+## What Phase 1 aims to clear — the complete list
+
+1. **All 8 sprints S1–S8** with demo-able acceptance (Phase 0 plan view 14; Phase 1 plan views 5–8).
+2. **The 53-row P1 capability floor** across the five catalogs (blueprint views 27–31; Phase 1 plan views 10–14) — every row delivered as specified or founder-dispositioned; no silent substitution (R7).
+3. **The MVP cut** (S8): 10k-concurrent burst absorbed at edge, zero oversell, origin p95 stable — the release gate.
+4. **Three go-live decisions**: MVP cut (Jun 18), ZW cities (Jul), ZA cities (Aug) — each on immutable evidence + five independent sign-offs (security, recon, offline UAT, privacy, country legal) + explicit owner decision (blueprint view 51 GATE).
+5. **8 lighthouse events** — 1 international tour stop + 1 church convention per city (Harare, Bulawayo, Joburg, Cape Town) — each with the field kit live and a dated field report filed.
+6. **The four exit criteria** (blueprint view 46; Phase 1 plan view 23):
+   - Tickets run-rate **550k+** (ledger-verified, annualized final month; Y1 plan 552k)
+   - On-sale uptime **99.99%** (monitor-derived across on-sale windows)
+   - Fraud losses **<0.3% of GMV** (chargeback + ledger recon share)
+   - Promoter NPS **>40** (sampled monthly survey)
+7. **The 9 VERIFY gates** (Phase 1 plan view 20) — Stripe ZA merchant-of-record written confirmation first among them.
+8. **The 10 tracked risks** with owners and early indicators (Phase 1 plan view 21).
+
+## Pre-activation checklist (runs Feb 22–28, 2027 — the Phase 0 master gate review)
+
+- [ ] All 8 gates G1–G8 pass or carry written founder waivers (`platform/ops/gate-review/gates.json`)
+- [ ] Master gate evidence bundle filed (`platform/ops/reports/`)
+- [ ] Waived gates (if any) converted to named Phase 1 risks with owners
+- [ ] This runway re-dated to "ACTIVE" and the Phase 1 plan unsealed (S1 backlog unparked)
+- [ ] Clearance ticker entry for "Phase 1 opened" filed with proof link
+
+## Engineering lane — what can be prepared now (and what must NOT start)
+
+**May prepare (planning/artifacts only):**
+- [x] Phase 1 master plan written, filed and linked (2026-11-21 — this document's source of truth)
+- [x] Phase 1 runway staged (this file, 2026-11-21)
+- [ ] S1 staging runbook draft (Terraform af-south-1 + EU DR procedure, from `platform/ops/README.md`)
+- [ ] Sprint demo scripts for S1–S8 acceptance criteria (what exactly gets demonstrated, on what data)
+- [ ] Lighthouse event ops packs per city (from `platform/ops/field-kit/lighthouse-field-kit-runbook.md`)
+
+**Must NOT start while Phase 0 runs (parked S1 scope — Phase 0 plan view 25):**
+- af-south-1 staging environment wiring · GitHub Actions runner · load test against staging ·
+  any production-posture build. The plan forbids proceeding early; activation is the Feb 28 review.
+
+## Exit review — Phase 1 is done when (Sep 28–30, 2027)
+
+All of: 53/53 P1 capabilities delivered or dispositioned · 4/4 exit criteria met on derived data ·
+3/3 go-lives signed with evidence · 8/8 lighthouse field reports filed · evidence vault complete ·
+the Oct 1 automated gate review corroborates in GREEN. Phase 2 (KE + NG + GH entry, WhatsApp/USSD
+channels, resale marketplace) opens on this review — same gate discipline, next plan.
+
+**Milestones that matter most:** S3 oversell demo (Apr 9) · S8 MVP cut (Jun 18) ·
+first ZW go-live (mid-Jul) · 550k+ run-rate evidence (final week of Sep).

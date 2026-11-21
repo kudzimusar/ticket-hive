@@ -79,6 +79,7 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G7F", title: "Field kit + FD1 rehearsal", stamp: "CLEARED · NOV 21", status: "cleared", detail: "Offline scanner + cash POS + signed-manifest chain built (mirrors pass/ + edge/); FD1 lighthouse rehearsal PASS 12/12 — airplane mode, partitioned double-admit adjudicated, closeout GREEN. Live runs land W11–12.", proof: "platform/ops/reports/field-kit-fd1-2026-11-21.md", proofLabel: "FD1 report · PASS" },
   { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
+  { id: "P1", title: "Phase 1 plan staged", stamp: "ARMED · OPENS MAR 1", status: "armed", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8 with acceptance criteria, the 53-row P1 capability floor, 8 lighthouse events, 4 exit criteria — activates on Phase 0 exit (all 8 gates pass or waived, Feb 28). S1 scope stays parked until then.", proof: "platform/ops/reports/phase1-plan-staged-2026-11-21.md", proofLabel: "Staging report · R7" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
   { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed + legal-review brief staged for the Dec 18 counsel session — negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/legal-review-brief-2026-12-18.md", proofLabel: "Legal-review brief" },
   { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
@@ -560,6 +561,11 @@ export function TrackAConsole() {
             <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer">
               <Button variant="outline" size="sm" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Master plan (25 views)
+              </Button>
+            </a>
+            <a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer">
+              <Button variant="outline" size="sm" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10">
+                <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Phase 1 plan (24 views)
               </Button>
             </a>
             <a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer">

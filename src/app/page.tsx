@@ -160,6 +160,9 @@ export default function Home() {
             <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">
               Master plan
             </a>
+            <a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">
+              Phase 1 plan
+            </a>
             <a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">
               Blueprint
             </a>
