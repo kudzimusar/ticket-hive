@@ -29,6 +29,8 @@ const RANK: Record<Role, number> = { fan: 0, promoter: 1, staff: 2, admin: 3 };
 export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/promoter/events": "promoter",
   "GET /api/promoter/events": "promoter",
+  "GET /api/promoter/allocations": "promoter",
+  "POST /api/promoter/allocations": "promoter",
   "POST /api/gate/scan": "staff",
   "GET /api/gate/scans": "staff",
   "GET /api/gate/revocations": "staff",

@@ -1,8 +1,7 @@
 # Phase 1 runway — the working plan from Phase 0 exit to the September exit review
 
-> Status date: **2026-11-21** (long run OPENED under founder directive — 100 days
-> before the Mar 1, 2027 calendar opening; see
-> `platform/ops/reports/phase1-longrun-opened-2026-11-21.md`)
+> Status date: **2026-11-21** (S3 cleared same session — the long run continues under the founder directive; see
+> `platform/ops/reports/sprint-s3-2026-11-21.md`)
 > State: **ACTIVE — LONG RUN** (founder directive, 2026-11-21: "Lets start The
 > Phase 1 long plan … Go on a long run. If we hit a target before the planned
 > date, lets keep going."). Formal activation remains the Phase 0 master gate
@@ -83,15 +82,25 @@
 - [x] p75 server response — **discovery 74ms · event page 35ms (page-view model, budget < 300ms)**; c1/c2/c4 models preserved in `ops/loadtest/results/`
 - Report: `ops/reports/sprint-s2-2026-11-21.md`
 
-**S3 — OPEN (pull-forward rule fired on S2's clear):**
-- On-sale engine at sprint depth: holds/allocation/comp blocks, TTL + reclaim demo, waiting-room
-  admission → checkout-completion measured, per-token limits, bot-defense posture at origin
-  (much is drill-proven from Phase 0 — S3 hardens + demos at sprint scale: “5k-vs-1k zero-oversell
-  demo; TTL reclaim restores inventory”)
+**S3 — CLEARED 2026-11-21 (harness-proven + browser-verified; 129 days ahead of calendar):**
+- [x] 5k-vs-1k zero-oversell demo — **PASS**: 5,000 fans / 4s opening spike vs 1,000 seats; 4,916 queued; house full t=109s with sold+held = 1,000 EXACT; 4,143 answered sold-out from the queue at close (t=577s); conservation EXACT at every 5s probe; 187,610 requests, 0 violations, 0 errors (`ops/loadtest/results/onsale-5k-2026-11-21.json`)
+- [x] TTL reclaim circle — **CERTIFIED**: 6 abandoner holds (7 seats) expired at exactly +480s, 6 exactly-once ledger events, all 7 recaptured by waiters (close certificate: sold-out close at remaining=0 ∧ holds=0 with final sold=1,000)
+- [x] Randomized entry — out-of-order fraction 0.513 (FIFO≈1.0, random≈0.5); first-100 admitted span arrival indexes 363–4,999
+- [x] Admission → checkout-completion measured — n=727, p50 11.8s, p95 16.0s (direct-origin spike; S8 measures the edge-absorbed posture)
+- [x] Allocations & comp blocks (floor row, S3+S7) — guarded pools + standing invariant capacity == saleable + allocated + sold + held (0 violations / 196 tiers) + promoter console UI (browser-verified block/release)
+- [x] Fan queue page — live lottery position, honest inventory status, automatic admission handoff, sold-out answer; queue-status polling at 8–12s (the CDN-able pattern)
+- [x] Regression: D1–D4 + CD1 + FD1 all PASS post-change; checkout golden path browser-verified; lint + 3×tsc clean
+- Report: `ops/reports/sprint-s3-2026-11-21.md` (8 defects found and fixed — honestly listed, incl. the stale bun --hot job loop + the unstable-callback race)
+
+**S4 — OPEN (pull-forward rule fired on S3's clear):**
+- Paynow + Paystack end-to-end: webhook signature verify + dedup, webhook→ISSUED ≤ 5s,
+  replay = one ledger entry, delayed MoMo honored (D2 drill already proves the
+  mechanics at drill scale — S4 hardens + demos at sprint scale)
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
-- [ ] Sprint demo scripts S3–S8 (authored as each sprint opens)
+- [x] Sprint demo script S3 (sprint report "fan experience" + harness README; live staging sequence reproducible)
+- [ ] Sprint demo scripts S4–S8 (authored as each sprint opens)
 - [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
 ## Exit review — Phase 1 is done when (Sep 28–30, 2027)
@@ -101,5 +110,5 @@ All of: 53/53 P1 capabilities delivered or dispositioned · 4/4 exit criteria me
 the Oct 1 automated gate review corroborates in GREEN. Phase 2 (KE + NG + GH entry, WhatsApp/USSD
 channels, resale marketplace) opens on this review — same gate discipline, next plan.
 
-**Milestones that matter most:** S3 oversell demo (Apr 9) · S8 MVP cut (Jun 18) ·
+**Milestones that matter most:** S3 oversell demo (**cleared Nov 21, 129 days early**) · S8 MVP cut (Jun 18) ·
 first ZW go-live (mid-Jul) · 550k+ run-rate evidence (final week of Sep).

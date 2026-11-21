@@ -198,8 +198,8 @@ function createDrillEvent(
   db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, eventId, "Drill Zone"]);
   for (const t of tiersCfg) {
     db.run(
-      "INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,4)",
-      [`${t.id}_${stamp}`, eventId, zoneId, t.name, t.price, t.cap],
+      "INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
+      [`${t.id}_${stamp}`, eventId, zoneId, t.name, t.price, t.cap, t.cap],
     );
   }
   return { eventId, slug, tiers: tiersCfg.map((t) => `${t.id}_${stamp}`) };

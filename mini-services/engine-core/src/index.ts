@@ -11,7 +11,7 @@
  * Port 3021. Reached through the gateway: /api/...?XTransformPort=3021.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { db, now, PORT } from "./db";
+import { db, inventoryIntegrity, now, PORT } from "./db";
 import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
@@ -114,9 +114,9 @@ function sweepExpired() {
   }
 }
 
-/** Waiting-room admission — Smart Queue class (view 14 S3).
+/** Waiting-room admission — Smart Queue class (view 14 S3 / view 28 row).
  *
- * TWO bounds, both required (found by the S1 10k bursts, 2026-11-21):
+ * THREE bounds, all required:
  * 1. CONCURRENT ACTIVE holds ≤ WAITING_ROOM_THRESHOLD — the origin transaction
  *    path never runs wide (first implementation gated only this and stranded a
  *    10k queue: the 1s tick admitted ≤ threshold/s → 14-minute drain).
@@ -125,7 +125,12 @@ function sweepExpired() {
  *    meter: the whole crowd hit origin at once → holds p95 7.5s on a 2-core
  *    node). The bucket meters what the edge queue page would meter in
  *    production; event-driven refills (capture / sold-out / limit) draw from
- *    the same bucket, so they can pump but not stampede. */
+ *    the same bucket, so they can pump but not stampede.
+ * 3. RANDOMIZED ENTRY (S3, view 28: "Randomized entry") — admission order is
+ *    the lottery_key, NOT arrival order: bots gain nothing by arriving first.
+ *    Admission also requires per-order TIER HEADROOM (t.remaining ≥ o.qty):
+ *    once the house is fully held, admissions pause and the queue waits for
+ *    TTL reclaim instead of burning origin slots on guaranteed 409s. */
 const ADMIT_RATE_PER_SEC = 40; // origin-sustainable admission rate (sandbox-calibrated)
 const ADMIT_BURST = 80;
 const admitBucket = { tokens: ADMIT_BURST, last: Date.now() };
@@ -135,26 +140,41 @@ function admitQueue() {
   admitBucket.tokens = Math.min(ADMIT_BURST, admitBucket.tokens + ((nowMs - admitBucket.last) / 1000) * ADMIT_RATE_PER_SEC);
   admitBucket.last = nowMs;
   const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
-  let slots = Math.min(Math.floor(admitBucket.tokens), Math.max(0, WAITING_ROOM_THRESHOLD - activeHolds));
+  const slots = Math.min(Math.floor(admitBucket.tokens), Math.max(0, WAITING_ROOM_THRESHOLD - activeHolds));
   if (slots <= 0) return;
+  // lottery order + tier headroom in one pass — no pointless origin admissions.
+  // CLAIM-AWARE: within a batch, each admitted fan's qty is deducted from the
+  // tier's visible headroom, so a 12-slot batch against 5 remaining seats
+  // admits ~5 fans, not 12 (the rest would only race to a 409 at origin —
+  // found in the S3 5k run: 474 sold-out-after-admit from batch races).
   const waiting = db
-    .query("SELECT * FROM queue_tickets WHERE state = 'WAITING' ORDER BY position LIMIT ?")
-    .all(slots) as any[];
+    .query(`SELECT qt.id, qt.order_id, o.tier_id AS tier_id, o.qty AS qty, t.remaining AS remaining
+            FROM queue_tickets qt
+            JOIN orders o ON o.id = qt.order_id
+            JOIN tiers t ON t.id = o.tier_id
+            WHERE qt.state = 'WAITING' AND t.remaining >= o.qty
+            ORDER BY qt.lottery_key LIMIT ?`)
+    .all(slots * 3) as { id: string; order_id: string; tier_id: string; qty: number; remaining: number }[];
+  const claims = new Map<string, number>();
   for (const ticket of waiting) {
+    if (admitBucket.tokens < 1) break;
+    const claimed = claims.get(ticket.tier_id) ?? 0;
+    if (ticket.remaining - claimed < ticket.qty) continue;
+    claims.set(ticket.tier_id, claimed + ticket.qty);
     const tx = db.transaction(() => {
       db.run("UPDATE queue_tickets SET state = 'ADMITTED', admitted_at = ? WHERE id = ?", [now(), ticket.id]);
       db.run("UPDATE orders SET state = 'NEW', updated_at = ? WHERE id = ? AND state = 'NEW'", [now(), ticket.order_id]);
     });
     tx();
     admitBucket.tokens -= 1;
-    slots--;
   }
 }
 
-/** Sold-out sweep: a fully exhausted event closes its waiting room —
- * remaining WAITING tickets go CANCELLED and fans are answered "sold out"
- * from the queue status instead of queuing for a hold that cannot succeed
- * (Smart Queue class: the queue closes when the house is empty). */
+/** Sold-out sweep: an event closes its waiting room only when the house is
+ * TRULY empty — zero saleable remaining AND zero ACTIVE holds (S3: holds can
+ * expire and return seats, so a fully-held house keeps its queue waiting for
+ * possible returns; the queue closes when nothing can come back). Smart Queue
+ * class: the queue closes when the house is empty, not merely held. */
 function sweepSoldOutQueues() {
   const rows = db
     .query(`
@@ -162,6 +182,7 @@ function sweepSoldOutQueues() {
       WHERE EXISTS (SELECT 1 FROM queue_tickets qt JOIN orders o ON o.id = qt.order_id
                     WHERE qt.state = 'WAITING' AND o.event_id = e.id)
         AND (SELECT COALESCE(SUM(t.remaining), 0) FROM tiers t WHERE t.event_id = e.id) = 0
+        AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.event_id = e.id AND h.state = 'ACTIVE')
     `)
     .all() as { event_id: string }[];
   for (const r of rows) {
@@ -178,7 +199,16 @@ function sweepSoldOutQueues() {
   }
 }
 
+/** Liveness proof for the 1s background jobs (TTL sweep · sold-out sweep ·
+ * admission) — surfaced via /api/ops/stats so harnesses and automations can
+ * assert the loop is alive before trusting a run (found 2026-11-21: a
+ * bun --hot session can serve routes with a STALE job loop after many hot
+ * reloads; clean restart required — `bash platform/ops/gate-review/ensure-engine.sh restart`). */
+const jobsHeartbeat = { ticks: 0, lastTickAt: Date.now() };
+
 setInterval(() => {
+  jobsHeartbeat.ticks++;
+  jobsHeartbeat.lastTickAt = Date.now();
   try {
     sweepExpired();
     sweepSoldOutQueues();
@@ -290,7 +320,10 @@ route("POST", "/api/orders", ({ body, user }) => {
     db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
       [orderId, correlationId, event.id, tier.id, qty, "NEW", body?.device_token ?? "anon", user.id, now(), now()]);
     const ticketId = `qt_${randomBytes(6).toString("hex")}`;
-    db.run("INSERT INTO queue_tickets (id, order_id, state, position, enqueued_at) VALUES (?,?,?,?,?)", [ticketId, orderId, "WAITING", position, now()]);
+    // randomized entry (view 28): the entry number is informational; admission
+    // order is the private lottery key — arrival order ≠ admission order
+    db.run("INSERT INTO queue_tickets (id, order_id, event_id, state, position, enqueued_at, lottery_key) VALUES (?,?,?,?,?,?,?)",
+      [ticketId, orderId, event.id, "WAITING", position, now(), Math.random()]);
     return json({ queued: true, queue_ticket_id: ticketId, position, order_id: orderId }, 202);
   }
   db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -300,9 +333,44 @@ route("POST", "/api/orders", ({ body, user }) => {
 
 route("GET", "/api/queue/:id", ({ params }) => {
   const id = params.id;
-  const ticket = db.query("SELECT * FROM queue_tickets WHERE id = ?").get(id) as any;
-  if (!ticket) return err("NOT_FOUND", "queue ticket not found", 404);
-  return json({ state: ticket.state, position: ticket.position, order_id: ticket.order_id, admitted_at: ticket.admitted_at });
+  const t = db
+    .query(`SELECT qt.*, o.tier_id AS tier_id, o.qty AS qty, o.event_id AS event_id, e.slug AS event_slug, e.title AS event_title
+            FROM queue_tickets qt JOIN orders o ON o.id = qt.order_id JOIN events e ON e.id = o.event_id
+            WHERE qt.id = ?`)
+    .get(id) as any;
+  if (!t) return err("NOT_FOUND", "queue ticket not found", 404);
+  const eventId = t.event_id ?? (db.query("SELECT event_id FROM orders WHERE id = ?").get(t.order_id) as any)?.event_id;
+  let position: number | null = null;
+  if (t.state === "WAITING") {
+    // live lottery rank among this event's WAITING tickets (randomized entry) —
+    // single-table indexed scan (state, lottery_key) via denormalized event_id
+    position = 1 + (db
+      .query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING' AND event_id = ? AND lottery_key < ?")
+      .get(eventId, t.lottery_key) as { c: number }).c;
+  }
+  const waitingTotal = (db
+    .query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING' AND event_id = ?")
+    .get(eventId) as { c: number }).c;
+  const tier = db.query("SELECT remaining FROM tiers WHERE id = ?").get(t.tier_id) as { remaining: number } | null;
+  const activeHoldsTier = (db
+    .query("SELECT COUNT(*) AS c FROM holds WHERE tier_id = ? AND state = 'ACTIVE'")
+    .get(t.tier_id) as { c: number }).c;
+  // fan-facing inventory hint: seats to try · all held (may return on TTL) · tier exhausted
+  const inventoryStatus = !tier
+    ? "tier_exhausted"
+    : tier.remaining >= t.qty
+      ? "tickets_available"
+      : activeHoldsTier > 0 ? "all_tickets_held" : "tier_exhausted";
+  return json({
+    state: t.state,
+    entry_number: t.position, // insertion ordinal (informational)
+    position,                // live lottery rank (randomized entry)
+    waiting_total: waitingTotal,
+    order_id: t.order_id,
+    admitted_at: t.admitted_at,
+    event: { slug: t.event_slug, title: t.event_title },
+    inventory_status: inventoryStatus,
+  });
 });
 
 route("POST", "/api/holds", ({ body, user }) => {
@@ -536,13 +604,14 @@ route("GET", "/api/promoter/events", ({ user }) => {
   const events = rows.map((row) => {
     const tiers = db.query("SELECT id, name, price_minor, remaining FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];
     const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED'").get(row.id) as { c: number }).c;
-    const capacity = tiers.reduce((s, t) => s + t.remaining, 0) + sold;
+    const allocated = (db.query("SELECT COALESCE(SUM(qty - released),0) AS a FROM allocations WHERE event_id = ?").get(row.id) as { a: number }).a;
+    const capacity = tiers.reduce((s, t) => s + t.remaining, 0) + sold + allocated;
     return {
       id: row.id, slug: row.slug, title: row.title, category: row.category, city: row.city,
       country: row.country, market: row.market, venue: row.venue, starts_at: row.starts_at,
       status: row.status, organizer: row.organizer, currency: row.currency, cover: row.cover,
       tier_count: tiers.length, inventory_remaining: tiers.reduce((s, t) => s + t.remaining, 0),
-      tickets_sold: sold, capacity, from_price_minor: tiers[0]?.price_minor ?? null,
+      tickets_sold: sold, capacity, allocated, from_price_minor: tiers[0]?.price_minor ?? null,
     };
   });
   return json({ events });
@@ -598,12 +667,107 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
     }
     for (const t of tiersIn) {
       const zoneIdx = Math.max(0, zonesIn.findIndex((z) => z.name === (t.zone ?? zonesIn[0].name)));
-      db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,?)",
-        [`tier_${randomBytes(3).toString("hex")}`, id, zoneIds[zoneIdx] ?? zoneIds[0], t.name, t.price_minor, t.remaining, t.per_order_limit ?? 4]);
+      db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,?)",
+        [`tier_${randomBytes(3).toString("hex")}`, id, zoneIds[zoneIdx] ?? zoneIds[0], t.name, t.price_minor, t.remaining, t.remaining, t.per_order_limit ?? 4]);
     }
   });
   tx();
   return json({ created: { id, slug, venue_map: venueMap } }, 201);
+});
+
+/* -- promoter allocations (S3 floor row: holds, allocations & comp blocks —
+ * "Promoter/artist holdbacks up to 5–10% of house"; comp issuance from these
+ * pools is S7 door lists). Seats move OUT of saleable by the same guarded
+ * decrement that makes oversell impossible; releases move them back. */
+
+function tierPool(tierId: string) {
+  const t = db.query("SELECT * FROM tiers WHERE id = ?").get(tierId) as any;
+  if (!t) return null;
+  const allocated = (db
+    .query("SELECT COALESCE(SUM(qty - released),0) AS a FROM allocations WHERE tier_id = ?")
+    .get(tierId) as { a: number }).a;
+  const sold = (db
+    .query("SELECT COALESCE(SUM(qty),0) AS s FROM holds WHERE tier_id = ? AND state = 'CONSUMED'")
+    .get(tierId) as { s: number }).s;
+  const held = (db
+    .query("SELECT COALESCE(SUM(qty),0) AS h FROM holds WHERE tier_id = ? AND state = 'ACTIVE'")
+    .get(tierId) as { h: number }).h;
+  return {
+    tier_id: t.id, name: t.name, capacity: t.capacity ?? t.remaining + sold,
+    saleable: t.remaining, allocated, sold, held,
+    allocated_pct_of_house: t.capacity ? Math.round((allocated / t.capacity) * 1000) / 10 : 0,
+  };
+}
+
+route("GET", "/api/promoter/allocations", ({ url, user }) => {
+  void user;
+  const eventId = url.searchParams.get("event_id");
+  const rows = (
+    eventId
+      ? db.query("SELECT * FROM allocations WHERE event_id = ? ORDER BY created_at DESC").all(eventId)
+      : db.query("SELECT * FROM allocations ORDER BY created_at DESC LIMIT 100").all()
+  ) as any[];
+  const eventIds = [...new Set(rows.map((r) => r.event_id))];
+  const summaries = eventIds.map((eid) => {
+    const ev = db.query("SELECT id, slug, title FROM events WHERE id = ?").get(eid) as any;
+    const tiers = (db.query("SELECT id FROM tiers WHERE event_id = ?").all(eid) as { id: string }[]).map((x) => tierPool(x.id));
+    return {
+      event: ev,
+      tiers,
+      house: {
+        capacity: tiers.reduce((s, t) => s + (t?.capacity ?? 0), 0),
+        allocated: tiers.reduce((s, t) => s + (t?.allocated ?? 0), 0),
+        allocated_pct: tiers.length && tiers[0]?.capacity
+          ? Math.round((tiers.reduce((s, t) => s + (t?.allocated ?? 0), 0) / tiers.reduce((s, t) => s + (t?.capacity ?? 0), 0)) * 1000) / 10
+          : 0,
+      },
+    };
+  });
+  return json({
+    allocations: rows.map((r) => ({
+      id: r.id, event_id: r.event_id, tier_id: r.tier_id, kind: r.kind,
+      qty: r.qty, released: r.released, live: r.qty - r.released,
+      note: r.note, created_by: r.created_by, created_at: r.created_at,
+    })),
+    summaries,
+  });
+});
+
+route("POST", "/api/promoter/allocations", ({ body, user }) => {
+  const eventId = String(body?.event_id ?? "");
+  const tierId = String(body?.tier_id ?? "");
+  const kind = String(body?.kind ?? "COMP").toUpperCase();
+  const qty = Math.floor(Number(body?.qty ?? 0));
+  const note = String(body?.note ?? "").slice(0, 200);
+  if (!["COMP", "ARTIST", "PROMO", "HOLDBACK"].includes(kind)) {
+    return err("VALIDATION", "kind must be one of COMP | ARTIST | PROMO | HOLDBACK", 400);
+  }
+  const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(tierId, eventId) as any;
+  if (!tier) return err("NOT_FOUND", "tier not found for this event", 404);
+  if (!Number.isInteger(qty) || qty < 1) return err("VALIDATION", "qty must be a positive integer", 400);
+  // guarded move out of saleable — same construction that makes oversell impossible
+  const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [qty, tierId, qty]);
+  if (res.changes === 0) {
+    return err("INSUFFICIENT_SALEABLE", `only ${tier.remaining} saleable seats in this tier — allocation rejected, conservation holds`, 409);
+  }
+  const id = `alloc_${randomBytes(5).toString("hex")}`;
+  db.run("INSERT INTO allocations (id, event_id, tier_id, kind, qty, released, note, created_by, created_at) VALUES (?,?,?,?,?,0,?,?,?)",
+    [id, eventId, tierId, kind, qty, note, user?.name ?? "promoter", now()]);
+  return json({ allocation: { id, event_id: eventId, tier_id: tierId, kind, qty, live: qty, note }, tier_pool: tierPool(tierId) }, 201);
+});
+
+route("POST", "/api/promoter/allocations/:id/release", ({ params, body }) => {
+  const row = db.query("SELECT * FROM allocations WHERE id = ?").get(params.id) as any;
+  if (!row) return err("NOT_FOUND", "allocation not found", 404);
+  const live = row.qty - row.released;
+  const n = Math.min(Math.floor(Number(body?.qty ?? live)), live);
+  if (!Number.isInteger(n) || n < 1) return err("VALIDATION", `release qty must be between 1 and ${live}`, 400);
+  const tx = db.transaction(() => {
+    db.run("UPDATE allocations SET released = released + ? WHERE id = ?", [n, row.id]);
+    db.run("UPDATE tiers SET remaining = remaining + ? WHERE id = ?", [n, row.tier_id]); // seats return to saleable
+  });
+  tx();
+  return json({ released: n, tier_pool: tierPool(row.tier_id) });
 });
 
 /* -- ops & ledger (admin) -- */
@@ -619,6 +783,7 @@ route("GET", "/api/ops/stats", () => {
   const tierIntegrity = db
     .query("SELECT id, remaining FROM tiers WHERE remaining < 0")
     .all() as any[];
+  const inventory = inventoryIntegrity();
   return json({
     now: now(),
     orders: orderStates,
@@ -627,6 +792,7 @@ route("GET", "/api/ops/stats", () => {
     passes: Object.fromEntries(rights.map((r) => [r.status, r.c])),
     gate: Object.fromEntries(scans.map((s) => [s.result, s.c])),
     ledger: { journal_len: invariants.details.journal_len, invariants },
+    jobs: { ticks: jobsHeartbeat.ticks, last_tick_at: new Date(jobsHeartbeat.lastTickAt).toISOString(), alive: Date.now() - jobsHeartbeat.lastTickAt < 3000 },
     engine: {
       hold_ttl_secs: HOLD_TTL_SECS,
       payment_ttl_secs: PAYMENT_TTL_SECS,
@@ -634,6 +800,11 @@ route("GET", "/api/ops/stats", () => {
       per_token_limit: PER_TOKEN_LIMIT,
       negative_inventory_rows: tierIntegrity.length,
       holds_le_inventory: tierIntegrity.length === 0,
+      inventory_integrity: {
+        tiers_checked: inventory.tiers_checked,
+        violations: inventory.violations.length,
+        capacity_consistent: inventory.violations.length === 0, // capacity == saleable + allocated + sold (S3)
+      },
     },
   });
 });
@@ -754,8 +925,8 @@ route("POST", "/api/admin/loadtest-event", ({ body }) => {
        "Sandbox Arena", "2027-06-01T18:00:00+02:00", "Ops", "/brand/cat-music.png", `Burst fixture '${slug}' — created ${now()}`, market === "ZW" ? "USD" : "ZAR", "DRILL"]);
     db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, "Main"]);
     for (const t of tiersIn) {
-      db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,4)",
-        [`tier_lt_${randomBytes(3).toString("hex")}`, id, zoneId, t.name, t.price_minor, t.remaining]);
+      db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
+        [`tier_lt_${randomBytes(3).toString("hex")}`, id, zoneId, t.name, t.price_minor, t.remaining, t.remaining]);
     }
   });
   tx();
@@ -777,9 +948,11 @@ route("GET", "/api/admin/loadtest-event/:slug", ({ params }) => {
   const out = tiers.map((t) => {
     const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE tier_id = ? AND state IN ('PAID_ISSUED','REVERSED')").get(t.id) as { c: number }).c;
     const held = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM holds WHERE tier_id = ? AND state = 'ACTIVE'").get(t.id) as { c: number }).c;
+    const allocated = (db.query("SELECT COALESCE(SUM(qty - released),0) AS a FROM allocations WHERE tier_id = ?").get(t.id) as { a: number }).a;
     return {
       tier_id: t.id, name: t.name, remaining: t.remaining,
-      sold_qty: sold, held_qty: held,
+      capacity: t.capacity ?? t.remaining + sold + held + allocated,
+      sold_qty: sold, held_qty: held, allocated_qty: allocated,
       negative_remaining: t.remaining < 0,
     };
   });
@@ -787,6 +960,16 @@ route("GET", "/api/admin/loadtest-event/:slug", ({ params }) => {
   for (const r of db.query("SELECT state, COUNT(*) AS c FROM orders WHERE event_id = ? GROUP BY state").all(row.id) as any[]) orders[r.state] = r.c;
   const queue: Record<string, number> = {};
   for (const r of db.query("SELECT state, COUNT(*) AS c FROM queue_tickets WHERE order_id IN (SELECT id FROM orders WHERE event_id = ?) GROUP BY state").all(row.id) as any[]) queue[r.state] = r.c;
+  // TTL reclaim evidence (S3): expired holds for this event + the ledger events
+  // that restored their seats (hold_expired fires exactly once per hold)
+  const ttl = db
+    .query(`SELECT COUNT(*) AS n, COALESCE(SUM(h.qty),0) AS qty, MIN(h.expires_at) AS first_at, MAX(h.expires_at) AS last_at
+            FROM holds h WHERE h.event_id = ? AND h.state = 'EXPIRED'`)
+    .get(row.id) as { n: number; qty: number; first_at: string | null; last_at: string | null };
+  const ttlLedger = (db
+    .query(`SELECT COUNT(*) AS n FROM ledger_events e
+            WHERE e.kind = 'hold_expired' AND e.event_key IN (SELECT 'hold_expired:' || id FROM holds WHERE event_id = ?)`)
+    .get(row.id) as { n: number }).n;
   const invariants = checkInvariants();
   const invariantsOk = invariants.journal_monotonic && invariants.postings_balanced && invariants.no_negative_balances && invariants.refunds_within_captured;
   return json({
@@ -794,6 +977,12 @@ route("GET", "/api/admin/loadtest-event/:slug", ({ params }) => {
     tiers: out,
     orders,
     queue,
+    ttl_reclaim: {
+      expired_holds: ttl.n, expired_qty: ttl.qty,
+      first_expiry_at: ttl.first_at, last_expiry_at: ttl.last_at,
+      ledger_hold_expired_events: ttlLedger,
+      exactly_once: ttl.n === ttlLedger, // one ledger event per expired hold, no more
+    },
     invariants_ok: invariantsOk,
     invariants,
     negative_inventory_rows: out.filter((t) => t.negative_remaining).length,
@@ -837,6 +1026,7 @@ const server = Bun.serve({
 
 /** Map a concrete path to its guarded route key (e.g. /api/orders/x → none). */
 function normalizePath(path: string): string {
+  if (path.startsWith("/api/promoter/allocations")) return "/api/promoter/allocations";
   if (path.startsWith("/api/promoter")) return "/api/promoter/events";
   if (path.startsWith("/api/gate/scan")) return "/api/gate/scan";
   if (path.startsWith("/api/gate/scans")) return "/api/gate/scans";

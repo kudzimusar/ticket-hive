@@ -1,0 +1,159 @@
+{
+ "run": {
+  "date": "2026-11-21T09:58:45.405Z",
+  "fans": 800,
+  "seats": 200,
+  "ramp_ms": 600,
+  "workers": 800,
+  "abandoner_every": 10000,
+  "smoke": true,
+  "wall_sec": 15,
+  "slug": "onsale-smoke-arena"
+ },
+ "outcomes": {
+  "completed": 158,
+  "sold_out_after_admit": 91,
+  "sold_out_queue": 551
+ },
+ "requests": {
+  "total": 3479,
+  "statuses": {
+   "200": 2271,
+   "201": 336,
+   "202": 781,
+   "409": 91
+  }
+ },
+ "latency_ms": {
+  "endpoints_p95": {
+   "GET /api/:id": 80,
+   "GET /api/ops/stats": 51,
+   "POST /api/admin/:id": 11,
+   "GET /api/admin/:id/onsale-smoke-arena": 50,
+   "POST /api/:id": 76,
+   "GET /api/:id/replay": 50,
+   "POST /api/holds": 14,
+   "POST /api/:id/intents": 42,
+   "POST /api/:id/pay": 77,
+   "GET /api/queue/:id": 8
+  },
+  "queue_wait": {
+   "p50": 7025,
+   "p95": 8033,
+   "max": 8480
+  },
+  "admission_to_checkout_completion": {
+   "n": 139,
+   "p50": 7,
+   "p95": 25,
+   "max": 28
+  },
+  "arrival_delay_behind_ramp_p95_ms": -28
+ },
+ "probe": {
+  "samples": 3,
+  "violations": 0
+ },
+ "house": {
+  "house_full_at_ms": 7475,
+  "inventory_restored_at_ms": null,
+  "queue_closed_at_ms": null,
+  "peak_concurrent_active_holds": 0,
+  "completions_after_restore": 0
+ },
+ "zero_oversell": {
+  "conservation": {
+   "capacity": 200,
+   "remaining": 0,
+   "sold": 200,
+   "held": 0,
+   "allocated": 0,
+   "ok": true
+  },
+  "negative_inventory_rows": 0,
+  "ledger_invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "details": {
+    "journal_len": 790,
+    "unbalanced_events": [],
+    "negative_accounts": [],
+    "refund_violations": []
+   }
+  }
+ },
+ "ttl_reclaim": {
+  "expired_holds": 0,
+  "expired_qty": 0,
+  "first_expiry_at": null,
+  "last_expiry_at": null,
+  "ledger_hold_expired_events": 0,
+  "exactly_once": true
+ },
+ "randomized_entry": {
+  "admitted_with_evidence": 230,
+  "adjacent_pairs_out_of_arrival_order": 120,
+  "adjacent_pairs_total": 229,
+  "out_of_order_fraction": 0.524,
+  "first_100_admitted_arrival_index_spread": {
+   "min": 21,
+   "median": 355,
+   "max": 797
+  }
+ },
+ "errors": {
+  "unexpected": 0
+ },
+ "timeline": [
+  {
+   "second": 0,
+   "arrivals": 800,
+   "admitted": 0,
+   "completed": 19,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 3,
+   "arrivals": 0,
+   "admitted": 124,
+   "completed": 120,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 4,
+   "arrivals": 0,
+   "admitted": 97,
+   "completed": 19,
+   "soldOut": 126,
+   "errors": 0
+  },
+  {
+   "second": 6,
+   "arrivals": 0,
+   "admitted": 1,
+   "completed": 0,
+   "soldOut": 34,
+   "errors": 0
+  },
+  {
+   "second": 7,
+   "arrivals": 0,
+   "admitted": 6,
+   "completed": 0,
+   "soldOut": 321,
+   "errors": 0
+  },
+  {
+   "second": 8,
+   "arrivals": 0,
+   "admitted": 2,
+   "completed": 0,
+   "soldOut": 161,
+   "errors": 0
+  }
+ ]
+}

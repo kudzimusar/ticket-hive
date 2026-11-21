@@ -333,6 +333,7 @@ export function seed() {
     for (const table of [
       "scan_keys", "scans", "revocations", "admission_rights", "ledger_postings", "ledger_events",
       "webhook_receipts", "intents", "holds", "orders", "queue_tickets", "captcha",
+      "allocations", // S3 comp/holdback pools belong to the reset
       "tiers", "zones", "events", "users", "psp_report", "bank_statement", "rails_state",
       // field-kit demo state (references events — belongs to the reset);
       // drill_runs is deliberately NOT here: it is the immutable evidence vault
@@ -374,8 +375,8 @@ export function seed() {
       }
       for (const t of e.tiers) {
         db.run(
-          "INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,4)",
-          [t.id, e.id, t.zone, t.name, t.price, t.remaining],
+          "INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
+          [t.id, e.id, t.zone, t.name, t.price, t.remaining, t.remaining],
         );
       }
     }

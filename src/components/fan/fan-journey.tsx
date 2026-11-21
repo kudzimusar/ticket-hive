@@ -10,8 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { motion } from "framer-motion";
 import {
   ArrowLeft, ArrowRight, Banknote, CalendarDays, CheckCircle2, ChevronLeft, Clock,
-  Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
-  Timer, User, Wallet, XCircle, Zap,
+  Hourglass, Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
+  Timer, User, Users, Wallet, XCircle, Zap,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -22,7 +22,7 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import {
   EngineError, engineFetch, fmtDate, fmtMinor, fmtTime, LINE_LABELS,
-  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type Tier,
+  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type QueueStatus, type Tier,
 } from "@/lib/engine";
 
 const CITIES = ["All", "Harare", "Bulawayo", "Johannesburg", "Cape Town"];
@@ -513,17 +513,22 @@ export function Checkout({
   const [rail, setRail] = useState<string>(event.rails[0]?.id ?? "paynow");
   const [sandboxMsg, setSandboxMsg] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // S3 waiting room: the fan's live queue ticket + last known status
+  const [queue, setQueue] = useState<{ ticketId: string; entryNumber: number; orderId: string } | null>(null);
+  const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
 
   const startOrder = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
-      const data = await engineFetch<{ queued: boolean; order?: OrderView }>("/api/orders", {
+      const data = await engineFetch<{ queued: boolean; order?: OrderView; queue_ticket_id?: string; position?: number; order_id?: string }>("/api/orders", {
         method: "POST",
         body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken() },
       });
-      if (data.queued) {
-        setError({ code: "QUEUED", message: "High demand — you are in the virtual waiting room (bounded admission, view 14 S3). Position saved; try again shortly." });
+      if (data.queued && data.queue_ticket_id) {
+        // virtual waiting room (view 14 S3 / view 28): entry number recorded,
+        // admission order randomized — the polling effect below takes over
+        setQueue({ ticketId: data.queue_ticket_id, entryNumber: data.position ?? 0, orderId: data.order_id ?? "" });
       } else if (data.order) {
         setOrder(data.order);
         const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
@@ -539,6 +544,51 @@ export function Checkout({
   useEffect(() => {
     if (!order) void startOrder();
   }, [order, startOrder]);
+
+  // Waiting-room polling (S3): bounded fan-realistic cadence (2.5s → 4s with
+  // jitter — the CDN-able queue-page pattern: a static page polling a cheap
+  // status endpoint; the origin admission rate is engine-bounded). On
+  // ADMITTED the fan is handed straight into captcha → hold → checkout; on
+  // CANCELLED the queue has closed (house empty) and the sold-out panel shows.
+  const admittedRef = useRef(false);
+  useEffect(() => {
+    if (!queue) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async (polls: number) => {
+      try {
+        const st = await engineFetch<QueueStatus>(`/api/queue/${queue.ticketId}`);
+        if (cancelled) return;
+        setQueueStatus(st);
+        if (st.state === "ADMITTED") {
+          // Idempotent handoff (admittedRef guards double-run). Deliberately
+          // NOT gated on `cancelled`: a parent re-render (e.g. an unstable
+          // onOrderUpdated callback) can tear this effect down mid-handoff —
+          // the state sets below must still land or the fan is stranded on a
+          // NEW order with no captcha. The component stays mounted; only the
+          // effect re-ran. (Found live in the S3 browser demo, 2026-11-21.)
+          if (!admittedRef.current) {
+            admittedRef.current = true;
+            const o = await engineFetch<{ order: OrderView }>(`/api/orders/${queue.orderId}`);
+            setOrder(o.order);
+            onOrderUpdated?.(o.order);
+            const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
+            setCaptcha(cap);
+          }
+          return; // admitted — polling ends, the checkout flow owns the journey
+        }
+        if (st.state === "CANCELLED") return; // sold out — panel renders the answer
+        timer = setTimeout(() => void tick(polls + 1), Math.min(4000, 2500 + polls * 100) + Math.random() * 500);
+      } catch {
+        if (!cancelled) timer = setTimeout(() => void tick(polls + 1), 4000);
+      }
+    };
+    void tick(0);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [queue, onOrderUpdated]);
 
   const refreshOrder = useCallback(async (orderId: string) => {
     const data = await engineFetch<{ order: OrderView }>(`/api/orders/${orderId}`);
@@ -638,6 +688,98 @@ export function Checkout({
   };
 
   if (!order) {
+    if (queue) {
+      // the sold-out answer: the queue closed because the house is empty
+      if (queueStatus?.state === "CANCELLED") {
+        return (
+          <div className="max-w-xl mx-auto">
+            <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-[#C9B896] hover:text-[#F6C453] mb-4">
+              <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
+            </button>
+            <Card className="border-[#3A2E1E] bg-[#2A2117]">
+              <CardContent className="p-8 text-center">
+                <XCircle className="h-12 w-12 text-[#E8505A] mx-auto mb-3" aria-hidden />
+                <h2 className="font-outfit text-2xl font-bold text-[#FAF5EC]">Sold out</h2>
+                <p className="text-sm text-[#A89878] mt-2 max-w-sm mx-auto">
+                  The queue closed — every seat for {event.title} is sold and nothing was returned.
+                  Your place was kept to the end; you were never charged.
+                </p>
+                <p className="text-[11px] font-mono text-[#6E6148] mt-3">
+                  entry #{queue.entryNumber} · queue closed by the sold-out sweep (Smart Queue, view 28)
+                </p>
+                <Button className="mt-5 bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" onClick={onCancel}>
+                  Back to event
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        );
+      }
+      // the fan-facing queue page (view 28, Smart Queue row): live lottery
+      // position, honest inventory status, bounded-rate status polling
+      const position = queueStatus?.position ?? queue.entryNumber;
+      const waitingTotal = queueStatus?.waiting_total ?? 0;
+      const inventoryLine =
+        queueStatus?.inventory_status === "all_tickets_held"
+          ? "All tickets are currently held by other fans. Unpaid holds release automatically after 8 minutes — released seats come back to this queue."
+          : queueStatus?.inventory_status === "tier_exhausted"
+            ? "Your tier is sold out. If held seats are released they come back here; the queue closes if the house stays empty."
+            : "Tickets are being released in waves. Admission is randomized — your place is saved.";
+      return (
+        <div className="max-w-xl mx-auto">
+          <Card className="border-[#3A2E1E] bg-[#2A2117] overflow-hidden">
+            <div className="h-1 bg-gradient-to-r from-[#E8821E] via-[#F6C453] to-[#E8821E]" aria-hidden />
+            <CardContent className="p-8 text-center">
+              <p className="text-[11px] uppercase tracking-widest text-[#8A7A5C] mb-1">Virtual waiting room</p>
+              <h2 className="font-outfit text-xl font-bold text-[#FAF5EC] mb-6">{event.title}</h2>
+              <div className="relative mx-auto mb-4 h-28 w-28" aria-hidden>
+                <motion.span
+                  className="absolute inset-0 rounded-full border-2 border-[#F6C453]/40"
+                  animate={{ scale: [1, 1.15, 1], opacity: [0.7, 0.15, 0.7] }}
+                  transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+                  style={{ display: "block" }}
+                />
+                <span className="absolute inset-3 rounded-full bg-[#221A12] border border-[#3A2E1E] flex items-center justify-center">
+                  {queueStatus ? (
+                    <span className="font-outfit text-4xl font-bold text-[#F6C453]">{position}</span>
+                  ) : (
+                    <Loader2 className="h-6 w-6 animate-spin text-[#8A7A5C]" />
+                  )}
+                </span>
+              </div>
+              <div aria-live="polite">
+                <p className="text-sm text-[#C9B896]">
+                  {queueStatus ? (
+                    <>Your position in line: <span className="font-semibold text-[#FAF5EC]">{position}</span>
+                      {waitingTotal > 0 && <> of {waitingTotal} waiting</>}</>
+                  ) : (
+                    "Saving your place…"
+                  )}
+                </p>
+              </div>
+              <div className="mt-5 rounded-xl border border-[#E8821E]/30 bg-[#E8821E]/10 p-3.5 text-sm text-[#F2C48D] flex items-start gap-2.5 text-left">
+                <Hourglass className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
+                <span>{inventoryLine}</span>
+              </div>
+              <p className="mt-4 text-xs text-[#8A7A5C] flex items-center justify-center gap-1.5">
+                <Users className="h-3.5 w-3.5" aria-hidden />
+                Entry #{queue.entryNumber} — admission order is randomized: arriving first doesn&apos;t decide who gets in (fair queue, view 28).
+              </p>
+              <p className="mt-2 text-[11px] text-[#6E6148]">
+                Keep this tab open — your place is held on the server. Low-data friendly: a ~1 KB status check every few seconds.
+              </p>
+              <button
+                onClick={onCancel}
+                className="mt-5 text-xs text-[#8A7A5C] underline underline-offset-2 hover:text-[#C9B896]"
+              >
+                Leave queue (your place is not transferable)
+              </button>
+            </CardContent>
+          </Card>
+          {error && <p className="mt-3 text-center text-sm text-[#F0A8AC]">{error.message}</p>}
+        </div>
+      );
+    }
     return (
       <div className="max-w-lg mx-auto rounded-2xl border border-[#3A2E1E] bg-[#2A2117] p-10 text-center text-[#8A7A5C]">
         <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" aria-hidden /> Creating order intent…

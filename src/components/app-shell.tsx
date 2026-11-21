@@ -44,6 +44,10 @@ export function AppShell({
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("discover");
   const [passesKey, setPassesKey] = useState(0);
+  // stable identity — Checkout's queue-polling effect depends on this callback;
+  // an unstable inline arrow tears the effect down mid-admission-handoff
+  // (found live in the S3 browser demo, 2026-11-21)
+  const handleOrderUpdated = useCallback(() => setPassesKey((k) => k + 1), []);
   const [checkout, setCheckout] = useState<{ event: EventDetail; tier: Tier; qty: number } | null>(null);
   const [confirmation, setConfirmation] = useState<OrderView | null>(null);
 
@@ -133,7 +137,7 @@ export function AppShell({
               setCheckout(null);
             }}
             onCancel={goDiscover}
-            onOrderUpdated={() => setPassesKey((k) => k + 1)}
+            onOrderUpdated={handleOrderUpdated}
           />
         )}
 

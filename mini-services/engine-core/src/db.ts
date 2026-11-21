@@ -166,7 +166,25 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
   state TEXT NOT NULL CHECK (state IN ('WAITING','ADMITTED','CANCELLED')),
   position INTEGER NOT NULL,
   enqueued_at TEXT NOT NULL,
-  admitted_at TEXT
+  admitted_at TEXT,
+  lottery_key REAL
+);
+
+/* S3 (floor view 28, row "Holds, allocations & comp blocks"): promoter/artist
+ * holdback pools, removed from the saleable inventory by a guarded move.
+ * A row's live pool is qty - released (releases return seats to saleable).
+ * Comp ISSUANCE from these pools is S7 (door lists + comps); S3 delivers the
+ * inventory-side model + the conservation invariant it must satisfy. */
+CREATE TABLE IF NOT EXISTS allocations (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  tier_id TEXT NOT NULL REFERENCES tiers(id),
+  kind TEXT NOT NULL CHECK (kind IN ('COMP','ARTIST','PROMO','HOLDBACK')),
+  qty INTEGER NOT NULL,
+  released INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS psp_report (
@@ -282,4 +300,62 @@ const eventCols = (db.query("PRAGMA table_info(events)").all() as { name: string
 if (!eventCols.includes("venue_map_json")) {
   db.exec("ALTER TABLE events ADD COLUMN venue_map_json TEXT");
   console.log("[migrate] events.venue_map_json added (schema v1.1)");
+}
+
+/* ---- additive migrations (schema v1.2 — S3) ----
+ * tiers.capacity: the immutable per-tier house size, making inventory
+ * conservation a STANDING invariant (capacity == remaining + allocated + sold)
+ * instead of a per-run fixture check.
+ * queue_tickets.lottery_key: randomized entry (view 28 Smart Queue row —
+ * arrival order ≠ admission order; bots gain nothing by arriving first).
+ * allocations: comp/holdback pools (see table DDL above). */
+const tierCols = (db.query("PRAGMA table_info(tiers)").all() as { name: string }[]).map((c) => c.name);
+if (!tierCols.includes("capacity")) {
+  db.exec("ALTER TABLE tiers ADD COLUMN capacity INTEGER");
+  // backfill: remaining + seats already consumed by sales (expired holds
+  // returned their seats to remaining, so they are already counted)
+  db.exec(`UPDATE tiers SET capacity = remaining + COALESCE(
+    (SELECT SUM(h.qty) FROM holds h WHERE h.tier_id = tiers.id AND h.state = 'CONSUMED'), 0)`);
+  console.log("[migrate] tiers.capacity added + backfilled (schema v1.2)");
+}
+const queueCols = (db.query("PRAGMA table_info(queue_tickets)").all() as { name: string }[]).map((c) => c.name);
+if (!queueCols.includes("lottery_key")) {
+  db.exec("ALTER TABLE queue_tickets ADD COLUMN lottery_key REAL");
+  db.exec("UPDATE queue_tickets SET lottery_key = random()"); // per-row backfill
+  console.log("[migrate] queue_tickets.lottery_key added + backfilled (schema v1.2)");
+}
+if (!queueCols.includes("event_id")) {
+  // denormalized event scope for the fan-facing hot path (the queue-page status
+  // poll) — found in the S3 5k run: ~1,200 polls/s joined queue↔orders for
+  // event scoping; a single-table indexed scan keeps the endpoint cheap at
+  // crowd scale (what the CDN-served queue page hammers in production)
+  db.exec("ALTER TABLE queue_tickets ADD COLUMN event_id TEXT");
+  db.exec(`UPDATE queue_tickets SET event_id = (SELECT event_id FROM orders WHERE orders.id = queue_tickets.order_id)`);
+  console.log("[migrate] queue_tickets.event_id added + backfilled (schema v1.2.1)");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_queue_state_lottery ON queue_tickets (state, lottery_key)");
+
+/** Standing inventory-conservation invariant (S3): for every tier,
+ * capacity == remaining (saleable) + allocated (live comp/holdback pools)
+ * + sold (holds CONSUMED by completed sales) + held (ACTIVE holds — seats
+ * taken from saleable but not yet paid) — EXACTLY, or drift exists. */
+export function inventoryIntegrity(): {
+  tiers_checked: number;
+  violations: { tier_id: string; name: string; capacity: number; expected: number; remaining: number; allocated: number; sold: number; held: number }[];
+} {
+  const soldByTier = new Map<string, number>();
+  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'CONSUMED' GROUP BY tier_id").all() as { tier_id: string; q: number }[]) soldByTier.set(r.tier_id, r.q);
+  const heldByTier = new Map<string, number>();
+  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'ACTIVE' GROUP BY tier_id").all() as { tier_id: string; q: number }[]) heldByTier.set(r.tier_id, r.q);
+  const allocByTier = new Map<string, number>();
+  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty - released),0) AS q FROM allocations GROUP BY tier_id").all() as { tier_id: string; q: number }[]) allocByTier.set(r.tier_id, r.q);
+  const tiers = db.query("SELECT id, name, remaining, capacity FROM tiers").all() as { id: string; name: string; remaining: number; capacity: number | null }[];
+  const violations = tiers
+    .filter((t) => t.capacity == null || t.capacity !== t.remaining + (allocByTier.get(t.id) ?? 0) + (soldByTier.get(t.id) ?? 0) + (heldByTier.get(t.id) ?? 0))
+    .map((t) => ({
+      tier_id: t.id, name: t.name, capacity: t.capacity ?? -1,
+      expected: t.remaining + (allocByTier.get(t.id) ?? 0) + (soldByTier.get(t.id) ?? 0) + (heldByTier.get(t.id) ?? 0),
+      remaining: t.remaining, allocated: allocByTier.get(t.id) ?? 0, sold: soldByTier.get(t.id) ?? 0, held: heldByTier.get(t.id) ?? 0,
+    }));
+  return { tiers_checked: tiers.length, violations };
 }

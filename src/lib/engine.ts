@@ -137,6 +137,21 @@ export interface OrderView {
   updated_at: string;
 }
 
+/** Fan-facing waiting-room status (S3, view 28 Smart Queue row): the live
+ * lottery rank replaces arrival order; inventory_status tells the fan page
+ * whether seats are being released, all held (TTL may return them), or the
+ * tier is exhausted (waiting for returns or the sold-out close). */
+export interface QueueStatus {
+  state: "WAITING" | "ADMITTED" | "CANCELLED";
+  entry_number: number; // insertion ordinal (informational)
+  position: number | null; // live lottery rank among this event's WAITING fans
+  waiting_total: number;
+  order_id: string;
+  admitted_at: string | null;
+  event: { slug: string; title: string };
+  inventory_status: "tickets_available" | "all_tickets_held" | "tier_exhausted";
+}
+
 export interface DisplayPass {
   right_id: string;
   event_id: string;
@@ -147,6 +162,61 @@ export interface DisplayPass {
   offline_expires_at: string;
   status: string;
   chain_count: number;
+}
+
+/* ---- promoter allocations (S3 floor row: holds, allocations & comp blocks) ---- */
+
+export type AllocationKind = "COMP" | "ARTIST" | "PROMO" | "HOLDBACK";
+
+export interface Allocation {
+  id: string;
+  event_id: string;
+  tier_id: string;
+  kind: AllocationKind;
+  qty: number;
+  released: number;
+  live: number; // qty - released (seats still blocked)
+  note: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface TierPool {
+  tier_id: string;
+  name: string;
+  capacity: number;
+  saleable: number;
+  allocated: number;
+  sold: number;
+  held: number;
+  allocated_pct_of_house: number; // e.g. 5.2
+}
+
+export interface AllocationEventRef {
+  id: string;
+  slug: string;
+  title: string;
+}
+
+export interface AllocationSummary {
+  event: AllocationEventRef | null;
+  tiers: Array<TierPool | null>;
+  house: { capacity: number; allocated: number; allocated_pct: number };
+}
+
+export interface AllocationsResponse {
+  allocations: Allocation[];
+  summaries: AllocationSummary[];
+}
+
+export interface CreateAllocationResponse {
+  allocation: Pick<Allocation, "id" | "event_id" | "tier_id" | "kind" | "qty" | "live" | "note">;
+  tier_pool: TierPool;
+}
+
+export interface ReleaseAllocationResponse {
+  released: number;
+  tier_pool: TierPool;
 }
 
 export function fmtMinor(minor: number | null | undefined, ccy?: string): string {
