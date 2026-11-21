@@ -27,6 +27,7 @@ packs (`platform/ops/psp-agreements/`) target **legal review by Dec 18,
 |---|---|---|
 | Repo hygiene audit | `platform/ops/clean-room/audit-2026-11-20.md` | Full-tree R5 audit: 214 files classified, method reproducible, 4 findings remediated same-day, verdict PASS |
 | Teardown target matrix | `platform/ops/clean-room/teardown-target-matrix.md` | The defined clean-room scope: what was studied vs. how it is re-expressed, prohibited classes, enforcement, sign-off block |
+| **Pass FTO tech brief** | `platform/ops/clean-room/pass-fto-tech-brief.md` | The rotating-code construction documented for the FTO memo (deliverable 3): exact math from `pass/` source, claim-chart distinctions, WCAG contingency, source map — no Rust reading required |
 | Governing rules | `RULES.md` | Founder directives R1–R7 (R5 = clean-room floor; R7 = plan-is-the-floor + proof rule, added 2026-11-21) |
 | Master plan | `public/blueprint/tickethive-phase0-master-plan.html` | 25-view Phase 0 execution plan (view 24 = gates, view 46 = day-90 exit) |
 | Venture blueprint | `public/blueprint/tickethive-venture-blueprint.html` | 51-view governing product doc (views 27–31 = the capability catalogs that define the floor) |
@@ -42,8 +43,10 @@ packs (`platform/ops/psp-agreements/`) target **legal review by Dec 18,
 4. **Sign or mark up the teardown matrix** (deliverable 2) — exceptions box
    provided.
 5. **FTO analysis on the Pass design** (deliverable 3): one focused area —
-   rotating entry codes. Our construction and the contingency (WCAG paper
-   fallback) are documented in matrix §5. Written memo filed to
+   rotating entry codes. The construction, claim-chart distinctions and the
+   contingency (WCAG paper fallback) are documented in the **Pass FTO tech
+   brief** (`platform/ops/clean-room/pass-fto-tech-brief.md`) — written for
+   legal review, source-mapped. Written memo filed to
    `platform/ops/clean-room/fto-memo-<date>.md`.
 6. **PSP packs review** (adjacent): target Dec 18 so negotiation round 1
    (Jan 15) and countersignatures (Feb 1 / Feb 5) hold to the calendar.

@@ -31,6 +31,8 @@
 - [x] **G1 counsel handoff bundle staged** (2026-11-21): cover brief `ops/clean-room/g1-counsel-handoff.md` + draft **teardown target matrix** `ops/clean-room/teardown-target-matrix.md` (studied floor vs. re-expression map, prohibited classes, Pass FTO review item, sign-off block) — counsel kickoff is a working session, not a document request
 - [x] **Clearance ticker live** (2026-11-21): Track A console opens with a proof-carrying stage ticker (Rule R7) — every cleared stage links to its filed evidence, viewable in-app via the evidence API (`/api/ops/evidence`)
 - [x] **Rule R7 added + project skill** (2026-11-21, founder directive): the Venture Blueprint (51 views) + Phase 0 Master Plan (25 views) + Ticketmaster teardown re-expression are the guide AND the minimum; no generalization; proof-or-it-didn't-happen. Skill: `skills/tickethive-plan-floor/SKILL.md`
+- [x] **Pass FTO tech brief staged** (2026-11-21): `ops/clean-room/pass-fto-tech-brief.md` — the rotating-code construction documented for counsel from `pass/` source (exact math, claim-chart distinctions, WCAG contingency, source map); feeds G1 deliverable 3 (FTO memo, W5–6)
+- [x] **PSP legal-review brief staged** (2026-11-21): `ops/psp-agreements/legal-review-brief-2026-12-18.md` — one-session review brief for the Dec 18 counsel review: four packs at a glance, per-pack + cross-cutting checklists, calendar it protects, amendment protocol
 
 ## Horizon 1 — Phase 0 (Dec 1, 2026 → Feb 28, 2027) · 13 weeks
 
@@ -39,8 +41,8 @@ Owner-side actions carry the dates; engineering prepares every artifact and veri
 | Week | Dates | What closes | Owner | Engineering supports with |
 |------|-------|-------------|-------|---------------------------|
 | W1–2 | Dec 1–14 | Counsel retained; clean-room program approved | Counsel (G1) | repo hygiene pass; teardown target matrix input — **handoff bundle staged 2026-11-21** (`ops/clean-room/g1-counsel-handoff.md`) |
-| W3–4 | Dec 15–28 | Counsel review of PSP packs (**Dec 18**); W4 financial baseline locked (**Dec 22–28**) | Counsel / Founder (G8) | pack amendments; baseline data exports |
-| W5–6 | Jan 4–17 | **G1 closes Week 6**: FTO memo for Pass design, teardown matrix sign-off | Counsel | Pass design docs (`pass/` crate + rotation specs) |
+| W3–4 | Dec 15–28 | Counsel review of PSP packs (**Dec 18**); W4 financial baseline locked (**Dec 22–28**) | Counsel / Founder (G8) | pack amendments; baseline data exports — **legal-review brief staged 2026-11-21** (`ops/psp-agreements/legal-review-brief-2026-12-18.md`) |
+| W5–6 | Jan 4–17 | **G1 closes Week 6**: FTO memo for Pass design, teardown matrix sign-off | Counsel | Pass design docs — **FTO tech brief staged 2026-11-21** (`ops/clean-room/pass-fto-tech-brief.md`) |
 | W7–8 | Jan 18–31 | G2 banking live, safeguarded accounts both markets; G3 negotiation round 1 (**Jan 15**) → countersignatures Paynow + Paynow-stack (**Feb 1**) | COO / CTO | promotion checklists staged per rail |
 | W9–10 | Feb 1–7 | **G3 closes Week 10** (Stripe + PayPal by Feb 5); **G2 closes Week 10** | CTO / COO | production credential handoff, three-way recon dry runs |
 | W11–12 | Feb 8–21 | G4 Core 8 onboarded; G5 40 LOIs signed (20 ZW incl. faith + 20 ZA); **G7 first field dry-run event** (offline scanner kit + POS + signed manifest) | Founder / COO | scanner kit software, drill script, evidence capture |

@@ -10,7 +10,7 @@
       "owner": "Counsel",
       "due": "Week 6",
       "status": "scheduled",
-      "note": "Counsel retained; clean-room program (repo hygiene audit PASS 2026-11-20); G1 handoff bundle staged 2026-11-21 (ops/clean-room/g1-counsel-handoff.md: audit + teardown target matrix draft + Pass FTO scope) — ready for kickoff W1-2; teardown matrix sign-off; Pass FTO memo"
+      "note": "Counsel retained; clean-room program (repo hygiene audit PASS 2026-11-20); G1 handoff bundle staged 2026-11-21 (ops/clean-room/g1-counsel-handoff.md: audit + teardown target matrix draft + Pass FTO tech brief) — ready for kickoff W1-2; teardown matrix sign-off; Pass FTO memo"
     },
     {
       "id": "G2",
@@ -26,7 +26,7 @@
       "owner": "CTO",
       "due": "Week 10",
       "status": "in_progress",
-      "note": "Engineering done + drill-verified (all four rails E2E); 4 agreement packs routed (ops/psp-agreements/); countersignatures vendor-side — Paynow + Paystack Feb 1, Stripe + PayPal Feb 5"
+      "note": "Engineering done + drill-verified (all four rails E2E); 4 agreement packs routed (ops/psp-agreements/) + legal-review brief staged for the Dec 18 counsel session (legal-review-brief-2026-12-18.md); countersignatures vendor-side — Paynow + Paystack Feb 1, Stripe + PayPal Feb 5"
     },
     {
       "id": "G4",
