@@ -1,0 +1,1 @@
+{"deployed_at": "2026-11-21T07:47:21Z", "commit": "71b663f", "pipeline": "sandbox (ci gate \u2192 engine self-heal \u2192 smoke) \u00b7 hosted runner on GitHub-org landing", "ci": "green", "smoke": {"web_status": 200, "web_ms": 240, "events_live": 100, "engine_health": true, "ledger_invariants": true}, "verdict": "GREEN"}

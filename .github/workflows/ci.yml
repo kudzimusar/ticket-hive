@@ -1,57 +1,79 @@
-# TicketHive CI — Phase 0 (master plan view 14 S1: "fresh clone → CI green").
-# Rust gates live in platform/; web lint runs at the repo root (the Next.js
-# PWA sources live at src/, mounted as platform/web/ in the monorepo map).
-name: CI
+# TicketHive CI — the S1 acceptance gate (Phase 1 plan view 5):
+#   "ci.yml fires on first push; fresh clone → CI green
+#    (fmt + clippy + tests + web build)"
+#
+# The identical gate executes locally via `bash platform/ops/ci/run-ci.sh`
+# (sandbox substitution documented there: `next build` → lint + typecheck).
+# S1 production-posture residual: this workflow fires on the hosted runner the
+# day the GitHub org lands (Phase 0 master gate review tracks it).
+
+name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust:
-    name: Rust (fmt + clippy + test)
+    name: Rust workspace — fmt + clippy + tests
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: platform
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust (stable + rustfmt + clippy)
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Cache cargo build
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "platform"
-
-      - name: Format check
+          workspaces: platform
+      - name: fmt
         run: cargo fmt --all -- --check
-
-      - name: Clippy (deny warnings)
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Tests
-        run: cargo test --workspace
+      - name: clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: tests
+        run: cargo test --all --all-features
 
   web:
-    name: Web (lint)
+    name: Web — lint + typecheck + build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bunx tsc --noEmit
+      - run: bunx tsc -p mini-services/engine-core/tsconfig.json
+      - run: bunx tsc -p platform/ops/tsconfig.json
+      - run: bun run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      # Web build is intentionally not run in CI at Phase 0;
-      # it is added at S1 staging-deploy wiring.
-      - name: Lint
-        run: bun run lint
+  engine:
+    name: Engine-core — compile + smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: compile
+        run: bun build mini-services/engine-core/src/index.ts --target bun --outdir /tmp/engine-ci-dist
+      - name: smoke (boot + health + events + invariants)
+        run: |
+          (cd mini-services/engine-core && bun src/index.ts &) 
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3021/api/health >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3021/api/health
+          curl -sf http://127.0.0.1:3021/api/events | head -c 400
+          curl -sf http://127.0.0.1:3021/api/ledger/replay

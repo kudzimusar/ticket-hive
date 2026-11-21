@@ -1,9 +1,11 @@
 /**
  * TicketHive engine-core — seed data.
  *
- * Eight anchor events across the Wave 1 co-anchors (Rule R1): Zimbabwe
- * (Harare/Bulawayo — live music, comedy, gospel, festivals) and South
- * Africa (Joburg/Cape Town). TrailBase schema v1.
+ * Eight curated anchor events across the Wave 1 co-anchors (Rule R1) plus a
+ * deterministic generated catalog to the S2 scale target ("100 seeded events
+ * (est.) render SSR" — Phase 1 plan view 5). Zimbabwe (Harare/Bulawayo — live
+ * music, comedy, gospel, festivals) and South Africa (Joburg/Cape Town and
+ * beyond). TrailBase schema v1 + v1.1 venue-map JSON.
  */
 import { db, now } from "./db";
 
@@ -20,9 +22,12 @@ type SeedEvent = {
   organizer: string;
   description: string;
   currency: "USD" | "ZAR";
+  cover?: string;
   artist_share_bps?: number;
   venue_share_bps?: number;
   transfer_enabled?: boolean;
+  status?: string;
+  venue_map?: { version: number; kind: string; sections: { id: string; name: string; kind: string; rows?: number; seats_per_row?: number; zone: string }[] };
   zones: { id: string; name: string }[];
   tiers: SeedTier[];
 };
@@ -210,7 +215,120 @@ const EVENTS: SeedEvent[] = [
   },
 ];
 
+/* ---- deterministic catalog generation to the S2 scale target -------------
+ * 100 total events (8 curated + 92 generated). A seeded PRNG keeps reseed()
+ * idempotent: same slugs, same inventory, same dates on every run. */
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const GEN = (() => {
+  const rnd = mulberry32(20270301); // S1 opens Mar 1, 2027
+  const pick = <T,>(arr: T[]): T => arr[Math.floor(rnd() * arr.length)];
+  const between = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
+
+  const CITIES: { city: string; country: "ZW" | "ZA"; venues: string[] }[] = [
+    { city: "Harare", country: "ZW", venues: ["Harare International Conference Centre", "Reprieve Theatre", "Alex Sports Club", "Belgravia Sports Club", "Avondale Amphitheatre"] },
+    { city: "Bulawayo", country: "ZW", venues: ["Bulawayo City Hall", "Large City Hall", "Centenary Park", "Familiar Stage"] },
+    { city: "Mutare", country: "ZW", venues: ["Mutare Civic Centre", "Sakubva Community Hall"] },
+    { city: "Gweru", country: "ZW", venues: ["Gweru Theatre", "Mkoba Stadium Grounds"] },
+    { city: "Johannesburg", country: "ZA", venues: ["The Barnyard Parktown", "Zone 6 Venue, Soweto", "Marks Park Sports Club", "Apollo Theatre Auckland Park"] },
+    { city: "Cape Town", country: "ZA", venues: ["Kirstenbosch Amphitheatre", "The Baxter Theatre", "GrandWest Grand Arena", "Good Hope Centre"] },
+    { city: "Durban", country: "ZA", venues: ["Durban Botanic Gardens", "uShaka Marine Amphitheatre", "The Playhouse"] },
+    { city: "Pretoria", country: "ZA", venues: ["Voortrekker Monument Grounds", "Atterbury Theatre"] },
+    { city: "Soweto", country: "ZA", venues: ["Soweto Theatre", "Maponya Mall Piazza"] },
+  ];
+  const CATEGORIES: Record<string, { names: string[]; covers: string[]; seated?: boolean }> = {
+    music: { names: ["Sungura Spectacular", "Afrobeat Live", "Amapiano Sessions", "Jazz Under Stars", "Rumba Nights", "Reggae Roast", "Hip Hop Cypher", "Maskuri Extravaganza"], covers: ["/brand/cat-music.png", "/events/harare-afrobeat-nights.svg"] },
+    festivals: { names: ["Spring Family Festival", "Youth Arts Festival", "Heritage Food & Music Fest", "Countdown Festival", "Street Culture Fest"], covers: ["/brand/cat-festivals.png", "/events/daisies-countdown-festival.svg", "/events/jacaranda-music-festival.svg"] },
+    comedy: { names: ["Comedy Sessions", "Laugh Riot", "Stand-Up Fridays", "The Roast Room"], covers: ["/brand/cat-comedy.png", "/events/bulawayo-comedy-sessions.svg", "/events/soweto-comedy-nights.svg"] },
+    sports: { names: ["Castle Derby", "Champions Cup Night", "Rugby Sevens Series", "Boxing Title Night", "Athletics Meet"], covers: ["/brand/cat-sports.png"], seated: true },
+    faith: { names: ["Praise & Worship Night", "Gospel Explosion", "All-Night Prayer Convention", "Youth Revival", "Sunday Glory Live"], covers: ["/events/harare-praise-night.svg"] },
+    arts: { names: ["Theatre Premiere", "Poetry & Expression", "Dance Ensemble Gala", "Art Exhibition Evening"], covers: ["/brand/cat-arts.png", "/events/cape-town-jazz-collective.svg"], seated: true },
+  };
+  const ORGANIZERS = ["Mhamba Live", "Kasi Laughs", "Baobab Events", "Sunbird Promotions", "Unity Faith Ministries", "Mzansi Nights", "Great Zimbabwe Arts", "Delta Entertainment", "Cape Concert Co.", "Jabulani Festivals"];
+  const MONTHS = [3, 4, 5, 6, 7, 8, 9]; // the Phase 1 window
+  const usedSlugs = new Set<string>();
+  const out: SeedEvent[] = [];
+
+  for (let i = 0; out.length < 92; i++) {
+    const city = pick(CITIES);
+    const catKeys = Object.keys(CATEGORIES);
+    const cat = pick(catKeys);
+    const catDef = CATEGORIES[cat];
+    const name = pick(catDef.names);
+    const ordinal = i + 1;
+    const title = `${name} №${ordinal}`;
+    const slugBase = `${city.city}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const slug = `${slugBase}-${String(ordinal).padStart(2, "0")}`;
+    if (usedSlugs.has(slug)) continue;
+    usedSlugs.add(slug);
+
+    const isZW = city.country === "ZW";
+    const month = pick(MONTHS);
+    const day = between(1, 28);
+    const hour = pick([15, 17, 18, 19, 20]);
+    const startsAt = `2027-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:00:00+02:00`;
+
+    const seated = !!catDef.seated;
+    const zoneCount = between(1, 3);
+    const zones = Array.from({ length: zoneCount }, (_, z) => ({
+      id: `zone_${slug}_z${z + 1}`,
+      name: seated ? ["Stalls", "Balcony", "Box"][z] ?? `Section ${z + 1}` : ["Main Floor", "Golden Circle", "VIP Deck"][z] ?? `Zone ${z + 1}`,
+    }));
+    const tierNames = isZW
+      ? ["Early Bird", "Standard", "VIP", "VIP Meet & Greet"]
+      : ["Early Bird", "Standard", "Golden Circle", "VIP Meet & Greet"];
+    const tierCount = between(1, Math.min(4, zoneCount + 1));
+    const basePrice = isZW ? between(800, 6000) : between(12000, 65000);
+    const tiers: SeedTier[] = Array.from({ length: tierCount }, (_, t) => ({
+      id: `tier_${slug}_t${t + 1}`,
+      zone: zones[Math.min(t, zoneCount - 1)].id,
+      name: tierNames[t],
+      price: basePrice * (t + 1) + (isZW ? 500 : 5000) * t,
+      remaining: between(60, 1200),
+    }));
+
+    out.push({
+      id: `evt_gen_${String(ordinal).padStart(3, "0")}`,
+      slug,
+      title,
+      category: cat,
+      city: city.city,
+      country: city.country,
+      venue: pick(city.venues),
+      starts_at: startsAt,
+      organizer: pick(ORGANIZERS),
+      cover: pick(catDef.covers),
+      description: `${title} — live at ${city.city}. All-in pricing from the first tap: ticket, service fee and payment cost itemized before checkout. Doors 60 minutes early; rotating-code passes on your phone.`,
+      currency: isZW ? "USD" : "ZAR",
+      artist_share_bps: pick([0, 500, 1000]),
+      venue_share_bps: pick([0, 300, 700]),
+      venue_map: {
+        version: 1,
+        kind: seated ? "seated" : "ga",
+        sections: zones.map((z, zI) => ({
+          id: `s${zI + 1}`, name: z.name, kind: seated ? "seated" : "ga",
+          ...(seated ? { rows: between(8, 16), seats_per_row: between(16, 30) } : {}),
+          zone: z.name,
+        })),
+      },
+      zones,
+      tiers,
+    });
+  }
+  return out;
+})();
+
 export function seed() {
+  const all = [...EVENTS, ...GEN];
   const tx = db.transaction(() => {
     for (const table of [
       "scan_keys", "scans", "revocations", "admission_rights", "ledger_postings", "ledger_events",
@@ -234,15 +352,21 @@ export function seed() {
       db.run("INSERT INTO users (id, email, name, role, token) VALUES (?,?,?,?,?)", u);
     }
 
-    for (const e of EVENTS) {
+    for (const e of all) {
       db.run(
         `INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at,
-          organizer, cover, description, currency, transfer_enabled, artist_share_bps, venue_share_bps, status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          organizer, cover, description, currency, transfer_enabled, artist_share_bps, venue_share_bps, status, venue_map_json)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           e.id, e.slug, e.title, e.category, e.city, e.country, e.country, e.venue, e.starts_at,
-          e.organizer, `/events/${e.slug}.svg`, e.description, e.currency,
-          e.transfer_enabled === false ? 0 : 1, e.artist_share_bps ?? 0, e.venue_share_bps ?? 0, "ON_SALE",
+          e.organizer, e.cover ?? `/events/${e.slug}.svg`, e.description, e.currency,
+          e.transfer_enabled === false ? 0 : 1, e.artist_share_bps ?? 0, e.venue_share_bps ?? 0,
+          e.status ?? "ON_SALE",
+          JSON.stringify(e.venue_map ?? {
+            version: 1,
+            kind: "ga",
+            sections: e.zones.map((z, i) => ({ id: `s${i + 1}`, name: z.name, kind: "ga", zone: z.name })),
+          }),
         ],
       );
       for (const z of e.zones) {
@@ -261,7 +385,8 @@ export function seed() {
     }
   });
   tx();
-  console.log(`[seed] ${EVENTS.length} events · 4 RBAC users · schema v1 ready at ${now()}`);
+  const seated = all.filter((e) => e.venue_map?.kind === "seated").length;
+  console.log(`[seed] ${all.length} events (${EVENTS.length} curated + ${GEN.length} generated · ${seated} seated venue maps) · 4 RBAC users · schema v1.1 ready at ${now()}`);
 }
 
 /** Boot path: destructive seed ONLY when the database is empty. `bun --hot`

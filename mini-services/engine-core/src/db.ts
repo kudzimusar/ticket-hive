@@ -274,3 +274,12 @@ CREATE TABLE IF NOT EXISTS pos_sales (
 `);
 
 export const now = () => new Date().toISOString();
+
+/* ---- additive migrations (schema v1.1 — S2: venue-map JSON, view 28) ----
+ * Clean venue-map JSON format from day one: {version, sections:[{id,name,
+ * kind:ga|seated, rows?, seats_per_row?, zone_id}]} — stored per event. */
+const eventCols = (db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name);
+if (!eventCols.includes("venue_map_json")) {
+  db.exec("ALTER TABLE events ADD COLUMN venue_map_json TEXT");
+  console.log("[migrate] events.venue_map_json added (schema v1.1)");
+}

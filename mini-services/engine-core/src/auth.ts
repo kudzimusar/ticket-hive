@@ -45,6 +45,8 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/ledger/replay": "admin",
   "POST /api/admin/reseed": "admin",
   "POST /api/admin/refund": "admin",
+  "POST /api/admin/loadtest-event": "admin",
+  "GET /api/admin/loadtest-event": "admin",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

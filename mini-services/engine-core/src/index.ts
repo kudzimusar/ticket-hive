@@ -114,11 +114,29 @@ function sweepExpired() {
   }
 }
 
-/** Waiting-room admission: admit WAITING orders up to capacity. */
+/** Waiting-room admission — Smart Queue class (view 14 S3).
+ *
+ * TWO bounds, both required (found by the S1 10k bursts, 2026-11-21):
+ * 1. CONCURRENT ACTIVE holds ≤ WAITING_ROOM_THRESHOLD — the origin transaction
+ *    path never runs wide (first implementation gated only this and stranded a
+ *    10k queue: the 1s tick admitted ≤ threshold/s → 14-minute drain).
+ * 2. ADMISSION RATE ≤ ADMIT_RATE_PER_SEC (token bucket) — the origin request
+ *    path never runs hot (second implementation refilled per-event with no
+ *    meter: the whole crowd hit origin at once → holds p95 7.5s on a 2-core
+ *    node). The bucket meters what the edge queue page would meter in
+ *    production; event-driven refills (capture / sold-out / limit) draw from
+ *    the same bucket, so they can pump but not stampede. */
+const ADMIT_RATE_PER_SEC = 40; // origin-sustainable admission rate (sandbox-calibrated)
+const ADMIT_BURST = 80;
+const admitBucket = { tokens: ADMIT_BURST, last: Date.now() };
+
 function admitQueue() {
+  const nowMs = Date.now();
+  admitBucket.tokens = Math.min(ADMIT_BURST, admitBucket.tokens + ((nowMs - admitBucket.last) / 1000) * ADMIT_RATE_PER_SEC);
+  admitBucket.last = nowMs;
   const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
-  let slots = Math.max(0, WAITING_ROOM_THRESHOLD - activeHolds);
-  if (slots === 0) return;
+  let slots = Math.min(Math.floor(admitBucket.tokens), Math.max(0, WAITING_ROOM_THRESHOLD - activeHolds));
+  if (slots <= 0) return;
   const waiting = db
     .query("SELECT * FROM queue_tickets WHERE state = 'WAITING' ORDER BY position LIMIT ?")
     .all(slots) as any[];
@@ -128,13 +146,42 @@ function admitQueue() {
       db.run("UPDATE orders SET state = 'NEW', updated_at = ? WHERE id = ? AND state = 'NEW'", [now(), ticket.order_id]);
     });
     tx();
+    admitBucket.tokens -= 1;
     slots--;
+  }
+}
+
+/** Sold-out sweep: a fully exhausted event closes its waiting room —
+ * remaining WAITING tickets go CANCELLED and fans are answered "sold out"
+ * from the queue status instead of queuing for a hold that cannot succeed
+ * (Smart Queue class: the queue closes when the house is empty). */
+function sweepSoldOutQueues() {
+  const rows = db
+    .query(`
+      SELECT e.id AS event_id FROM events e
+      WHERE EXISTS (SELECT 1 FROM queue_tickets qt JOIN orders o ON o.id = qt.order_id
+                    WHERE qt.state = 'WAITING' AND o.event_id = e.id)
+        AND (SELECT COALESCE(SUM(t.remaining), 0) FROM tiers t WHERE t.event_id = e.id) = 0
+    `)
+    .all() as { event_id: string }[];
+  for (const r of rows) {
+    const res = db.run(
+      `UPDATE queue_tickets SET state = 'CANCELLED', admitted_at = ?
+       WHERE state = 'WAITING' AND order_id IN (SELECT id FROM orders WHERE event_id = ?)`,
+      [now(), r.event_id],
+    );
+    if (res.changes > 0) {
+      // Operational state, not financial — deliberately NOT a ledger event
+      // (R3: the journal is the financial authority; queue state is ops).
+      console.log(`[queue] event ${r.event_id} sold out — ${res.changes} waiting tickets cancelled`);
+    }
   }
 }
 
 setInterval(() => {
   try {
     sweepExpired();
+    sweepSoldOutQueues();
     admitQueue();
   } catch (e) {
     console.error("[jobs]", e);
@@ -184,9 +231,16 @@ route("GET", "/api/events/:slug", ({ params }) => {
   if (!row) return err("NOT_FOUND", "event not found", 404);
   const zones = db.query("SELECT * FROM zones WHERE event_id = ?").all(row.id) as any[];
   const evt = publicEvent(row);
+  let venueMap: unknown = null;
+  try {
+    venueMap = row.venue_map_json ? JSON.parse(row.venue_map_json) : null;
+  } catch {
+    venueMap = null;
+  }
   return json({
     ...evt,
     zones: zones.map((z) => ({ id: z.id, name: z.name })),
+    venue_map: venueMap,
     rails: railsForMarket(row.market).map((r) => ({ id: r.id, label: r.label, method: r.method, capture: r.capture })),
   });
 });
@@ -226,7 +280,12 @@ route("POST", "/api/orders", ({ body, user }) => {
   const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
   const orderId = `ord_${randomBytes(8).toString("hex")}`;
   const correlationId = `corr_${randomBytes(8).toString("hex")}`;
-  if (activeHolds >= WAITING_ROOM_THRESHOLD) {
+  const queueDepth = (db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c;
+  // Smart Queue: once anyone is waiting, everyone lines up — no direct
+  // admission past a formed queue (the crowd never stampedes origin; the
+  // token bucket meters entry). Quiet system (no queue, holds under
+  // threshold) → direct admission, the normal one-fan journey.
+  if (activeHolds >= WAITING_ROOM_THRESHOLD || queueDepth > 0) {
     const position = ((db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c) + 1;
     db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
       [orderId, correlationId, event.id, tier.id, qty, "NEW", body?.device_token ?? "anon", user.id, now(), now()]);
@@ -261,11 +320,15 @@ route("POST", "/api/holds", ({ body, user }) => {
     .query("SELECT COALESCE(SUM(h.qty),0) AS c FROM holds h JOIN orders o ON o.id = h.order_id WHERE o.device_token = ? AND h.tier_id = ? AND h.state IN ('ACTIVE','CONSUMED')")
     .get(order.device_token, order.tier_id) as { c: number }).c;
   if (already + order.qty > PER_TOKEN_LIMIT) {
+    admitQueue(); // limit rejection frees an origin slot — refill admission
     return err("LIMIT_EXCEEDED", `per-payment-token limit is ${PER_TOKEN_LIMIT} per tier`, 429);
   }
   // atomic reserve — oversell impossible by construction (zero oversell, view 16)
   const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [order.qty, order.tier_id, order.qty]);
-  if (res.changes === 0) return err("SOLD_OUT", "insufficient inventory — hold rejected, zero oversell invariant", 409);
+  if (res.changes === 0) {
+    admitQueue(); // sold-out attempt freed nothing at origin — refill admission (event-driven pump)
+    return err("SOLD_OUT", "insufficient inventory — hold rejected, zero oversell invariant", 409);
+  }
 
   const holdId = `hold_${randomBytes(8).toString("hex")}`;
   const expiresAt = new Date(Date.now() + HOLD_TTL_SECS * 1000).toISOString();
@@ -345,6 +408,7 @@ route("POST", "/api/sandbox/pay", ({ body, user }) => {
   if (intent.state !== "LIVE") return err("INVALID_STATE", `intent is ${intent.state}`, 409);
   const outcome = (body?.outcome ?? "approve") as "approve" | "decline" | "delayed" | "duplicate";
   const result = sandboxPay(intent.rail as RailId, intent, outcome);
+  admitQueue(); // a capture consumed a hold — refill admission (event-driven pump)
   return json({ outcome, ...result, order: orderView(intent.order_id) });
 });
 
@@ -359,6 +423,7 @@ route("POST", "/api/webhooks/:rail", async ({ params, req, user }) => {
   const rawBody = await req.text();
   const result = handleWebhookInternal(rail, headers, rawBody);
   if (!result.received) return err("SIGNATURE_INVALID", result.error ?? "verification failed", 400);
+  admitQueue(); // verified webhook may have captured a payment — refill admission
   return json({ received: true, deduped: result.deduped });
 });
 
@@ -465,20 +530,80 @@ route("POST", "/api/field/exceptions/:id/adjudicate", ({ params, body }) => {
 
 route("GET", "/api/promoter/events", ({ user }) => {
   void user;
-  const rows = db.query("SELECT id, slug, title, city, starts_at, status, organizer FROM events ORDER BY starts_at").all() as any[];
-  return json({ events: rows });
+  const rows = db
+    .query("SELECT id, slug, title, category, city, country, market, venue, starts_at, status, organizer, currency, cover FROM events WHERE status != 'DRILL' ORDER BY starts_at")
+    .all() as any[];
+  const events = rows.map((row) => {
+    const tiers = db.query("SELECT id, name, price_minor, remaining FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];
+    const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED'").get(row.id) as { c: number }).c;
+    const capacity = tiers.reduce((s, t) => s + t.remaining, 0) + sold;
+    return {
+      id: row.id, slug: row.slug, title: row.title, category: row.category, city: row.city,
+      country: row.country, market: row.market, venue: row.venue, starts_at: row.starts_at,
+      status: row.status, organizer: row.organizer, currency: row.currency, cover: row.cover,
+      tier_count: tiers.length, inventory_remaining: tiers.reduce((s, t) => s + t.remaining, 0),
+      tickets_sold: sold, capacity, from_price_minor: tiers[0]?.price_minor ?? null,
+    };
+  });
+  return json({ events });
 });
 
-route("POST", "/api/promoter/events", ({ body }) => {
-  const slug = String(body?.title ?? "New Event").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+/** Promoter self-service setup (S2): zones, price tiers, venue-map JSON in one
+ * call — a created event is live in discovery immediately (no approval step:
+ * status ON_SALE from the start, per the ≤1-min acceptance demo). */
+route("POST", "/api/promoter/events", ({ body, user }) => {
+  const title = String(body?.title ?? "").trim();
+  if (title.length < 3) return err("VALIDATION", "title must be at least 3 characters", 400);
+  const baseSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "event";
+  let slug = baseSlug;
+  for (let i = 2; db.query("SELECT 1 FROM events WHERE slug = ?").get(slug); i++) slug = `${baseSlug}-${i}`;
+  const market = body?.market === "ZA" ? "ZA" : "ZW";
   const id = `evt_${randomBytes(4).toString("hex")}`;
-  db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id, slug, body?.title ?? "New Event", body?.category ?? "music", body?.city ?? "Harare", body?.country ?? "ZW", body?.country ?? "ZW", body?.venue ?? "TBA", body?.starts_at ?? "2027-04-01T18:00:00+02:00", body?.organizer ?? "Promoter", "/events/jacaranda-music-festival.svg", body?.description ?? "Promoter-created event", body?.currency ?? "USD"]);
-  const zoneId = `zone_${randomBytes(3).toString("hex")}`;
-  db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, "Main"]);
-  db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,4)",
-    [`tier_${randomBytes(3).toString("hex")}`, id, zoneId, "GA", Number(body?.price_minor ?? 1000), Number(body?.remaining ?? 200)]);
-  return json({ created: { id, slug } }, 201);
+  const startsAt = String(body?.starts_at ?? "2027-05-01T18:00:00+02:00");
+  const zonesIn: { name: string }[] = Array.isArray(body?.zones) && body.zones.length
+    ? body.zones.map((z: any) => ({ name: String(z?.name ?? "Main") }))
+    : [{ name: "Main" }];
+  const tiersIn: { name: string; zone?: string; price_minor: number; remaining: number; per_order_limit?: number }[] =
+    Array.isArray(body?.tiers) && body.tiers.length
+      ? body.tiers.map((t: any) => ({
+          name: String(t?.name ?? "GA"), zone: t?.zone ? String(t.zone) : undefined,
+          price_minor: Math.max(0, Math.floor(Number(t?.price_minor ?? 1000))),
+          remaining: Math.max(0, Math.floor(Number(t?.remaining ?? 200))),
+          per_order_limit: Math.min(8, Math.max(1, Math.floor(Number(t?.per_order_limit ?? 4)))),
+        }))
+      : [{ name: "GA", price_minor: 1000, remaining: 200, per_order_limit: 4 }];
+  for (const t of tiersIn) {
+    if (t.price_minor < 0 || t.remaining < 0) return err("VALIDATION", "tier price/remaining must be >= 0", 400);
+  }
+  // venue-map JSON (clean format from day one — view 28): sections map to zones
+  const zoneIds: string[] = [];
+  const venueMap = {
+    version: 1,
+    kind: body?.venue_map_kind === "seated" ? "seated" : "ga",
+    sections: zonesIn.map((z, i) => ({
+      id: `s${i + 1}`, name: z.name, kind: body?.venue_map_kind === "seated" ? "seated" : "ga",
+      ...(body?.venue_map_kind === "seated" ? { rows: 12, seats_per_row: 24 } : {}),
+      zone: z.name,
+    })),
+  };
+  const tx = db.transaction(() => {
+    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, venue_map_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, slug, title, String(body?.category ?? "music"), String(body?.city ?? (market === "ZW" ? "Harare" : "Johannesburg")), market, market,
+       String(body?.venue ?? "TBA"), startsAt, String(body?.organizer ?? user?.name ?? "Promoter"),
+       String(body?.cover ?? "/brand/cat-music.png"), String(body?.description ?? ""), String(body?.currency ?? (market === "ZW" ? "USD" : "ZAR")), JSON.stringify(venueMap)]);
+    for (const z of zonesIn) {
+      const zoneId = `zone_${randomBytes(3).toString("hex")}`;
+      zoneIds.push(zoneId);
+      db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, z.name]);
+    }
+    for (const t of tiersIn) {
+      const zoneIdx = Math.max(0, zonesIn.findIndex((z) => z.name === (t.zone ?? zonesIn[0].name)));
+      db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,?)",
+        [`tier_${randomBytes(3).toString("hex")}`, id, zoneIds[zoneIdx] ?? zoneIds[0], t.name, t.price_minor, t.remaining, t.per_order_limit ?? 4]);
+    }
+  });
+  tx();
+  return json({ created: { id, slug, venue_map: venueMap } }, 201);
 });
 
 /* -- ops & ledger (admin) -- */
@@ -604,6 +729,77 @@ route("POST", "/api/admin/refund", ({ body }) => {
 
 route("GET", "/api/health", () => json({ ok: true, service: "tickethive-engine-core", port: PORT, time: now() }));
 
+/* -- loadtest fixtures (S1/S3: burst + zero-oversell demos; admin-gated;
+ * status DRILL keeps fixtures out of public discovery) -- */
+
+route("POST", "/api/admin/loadtest-event", ({ body }) => {
+  const slug = String(body?.slug ?? "burst-arena");
+  if (db.query("SELECT 1 FROM events WHERE slug = ?").get(slug)) {
+    return err("ALREADY_EXISTS", `fixture '${slug}' exists — POST /api/admin/reseed first for a clean run`, 409);
+  }
+  const market = body?.market === "ZA" ? "ZA" : "ZW";
+  const tiersIn: { name: string; price_minor: number; remaining: number }[] =
+    Array.isArray(body?.tiers) && body.tiers.length
+      ? body.tiers.map((t: any) => ({ name: String(t?.name ?? "GA"), price_minor: Number(t?.price_minor ?? 2500), remaining: Number(t?.remaining ?? 1000) }))
+      : [{ name: "GA", price_minor: 2500, remaining: 2000 }];
+  for (const t of tiersIn) {
+    if (!Number.isInteger(t.price_minor) || t.price_minor < 0) return err("BAD_TIER", `tier '${t.name}': price_minor must be a non-negative integer (minor units)`, 400);
+    if (!Number.isInteger(t.remaining) || t.remaining < 0) return err("BAD_TIER", `tier '${t.name}': remaining must be a non-negative integer`, 400);
+  }
+  const id = `evt_lt_${randomBytes(4).toString("hex")}`;
+  const zoneId = `zone_lt_${randomBytes(3).toString("hex")}`;
+  const tx = db.transaction(() => {
+    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, slug, String(body?.title ?? "Loadtest Arena"), "drill", market === "ZW" ? "Harare" : "Johannesburg", market, market,
+       "Sandbox Arena", "2027-06-01T18:00:00+02:00", "Ops", "/brand/cat-music.png", `Burst fixture '${slug}' — created ${now()}`, market === "ZW" ? "USD" : "ZAR", "DRILL"]);
+    db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, "Main"]);
+    for (const t of tiersIn) {
+      db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, per_order_limit) VALUES (?,?,?,?,?,?,4)",
+        [`tier_lt_${randomBytes(3).toString("hex")}`, id, zoneId, t.name, t.price_minor, t.remaining]);
+    }
+  });
+  tx();
+  return json({
+    created: {
+      id, slug, market,
+      tiers: tiersIn.map((t) => ({ name: t.name, price_minor: t.price_minor, initial: t.remaining, per_order_limit: 4 })),
+      total_inventory: tiersIn.reduce((s, t) => s + t.remaining, 0),
+    },
+  }, 201);
+});
+
+/** Per-tier conservation stats for a burst fixture — the zero-oversell math:
+ * initial == remaining + sold(PAID_ISSUED|REVERSED) + ACTIVE holds, exactly. */
+route("GET", "/api/admin/loadtest-event/:slug", ({ params }) => {
+  const row = db.query("SELECT * FROM events WHERE slug = ?").get(params.slug) as any;
+  if (!row) return err("NOT_FOUND", "fixture not found", 404);
+  const tiers = db.query("SELECT * FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];
+  const out = tiers.map((t) => {
+    const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE tier_id = ? AND state IN ('PAID_ISSUED','REVERSED')").get(t.id) as { c: number }).c;
+    const held = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM holds WHERE tier_id = ? AND state = 'ACTIVE'").get(t.id) as { c: number }).c;
+    return {
+      tier_id: t.id, name: t.name, remaining: t.remaining,
+      sold_qty: sold, held_qty: held,
+      negative_remaining: t.remaining < 0,
+    };
+  });
+  const orders: Record<string, number> = {};
+  for (const r of db.query("SELECT state, COUNT(*) AS c FROM orders WHERE event_id = ? GROUP BY state").all(row.id) as any[]) orders[r.state] = r.c;
+  const queue: Record<string, number> = {};
+  for (const r of db.query("SELECT state, COUNT(*) AS c FROM queue_tickets WHERE order_id IN (SELECT id FROM orders WHERE event_id = ?) GROUP BY state").all(row.id) as any[]) queue[r.state] = r.c;
+  const invariants = checkInvariants();
+  const invariantsOk = invariants.journal_monotonic && invariants.postings_balanced && invariants.no_negative_balances && invariants.refunds_within_captured;
+  return json({
+    slug: row.slug,
+    tiers: out,
+    orders,
+    queue,
+    invariants_ok: invariantsOk,
+    invariants,
+    negative_inventory_rows: out.filter((t) => t.negative_remaining).length,
+  });
+});
+
 /* ---------------- server ---------------- */
 
 const server = Bun.serve({
@@ -657,6 +853,7 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/ledger/replay")) return "/api/ledger/replay";
   if (path.startsWith("/api/admin/reseed")) return "/api/admin/reseed";
   if (path.startsWith("/api/admin/refund")) return "/api/admin/refund";
+  if (path.startsWith("/api/admin/loadtest-event")) return "/api/admin/loadtest-event";
   return path;
 }
 

@@ -1,0 +1,167 @@
+{
+ "run": {
+  "date": "2026-11-21T07:34:36.728Z",
+  "fans": 500,
+  "ramp_ms": 8000,
+  "workers": 160,
+  "smoke": true,
+  "wall_sec": 10,
+  "slug": "burst-arena-10k",
+  "total_inventory": 320
+ },
+ "outcomes": {
+  "completed": 259,
+  "sold_out": 241
+ },
+ "requests": {
+  "total": 2029,
+  "statuses": {
+   "200": 769,
+   "201": 1019,
+   "409": 241
+  }
+ },
+ "latency_ms": {
+  "endpoints_p95": {
+   "GET /api/:id": 1,
+   "POST /api/admin/:id": 5,
+   "GET /api/admin/:id/burst-arena-10k": 136,
+   "GET /api/:id/burst-arena-10k": 1,
+   "GET /api/ops/stats": 131,
+   "GET /api/:id/replay": 144,
+   "POST /api/:id": 1,
+   "POST /api/holds": 1,
+   "POST /api/:id/intents": 1,
+   "POST /api/:id/pay": 1
+  },
+  "endpoints_max": {
+   "GET /api/:id": 272,
+   "POST /api/admin/:id": 5,
+   "GET /api/admin/:id/burst-arena-10k": 136,
+   "GET /api/:id/burst-arena-10k": 1,
+   "GET /api/ops/stats": 131,
+   "GET /api/:id/replay": 144,
+   "POST /api/:id": 4,
+   "POST /api/holds": 9,
+   "POST /api/:id/intents": 5,
+   "POST /api/:id/pay": 5
+  },
+  "queue_wait": {
+   "p50": 0,
+   "p95": 0,
+   "max": 0
+  },
+  "checkout_segment": {
+   "p50": 2,
+   "p95": 2,
+   "p99": 7,
+   "max": 10
+  },
+  "arrival_delay_behind_ramp_p95_ms": -383
+ },
+ "probe": {
+  "samples": 2,
+  "violations": 0
+ },
+ "zero_oversell": {
+  "conservation": {
+   "GA Field": {
+    "initial": 260,
+    "remaining": 0,
+    "sold": 260,
+    "held": 0,
+    "ok": true
+   },
+   "Golden Circle": {
+    "initial": 60,
+    "remaining": 0,
+    "sold": 60,
+    "held": 0,
+    "ok": true
+   }
+  },
+  "conservation_ok": true,
+  "negative_inventory_rows": 0,
+  "ledger_invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "details": {
+    "journal_len": 1295,
+    "unbalanced_events": [],
+    "negative_accounts": [],
+    "refund_violations": []
+   }
+  }
+ },
+ "errors": {
+  "unexpected": 0
+ },
+ "timeline": [
+  {
+   "second": 0,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 63,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 1,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 62,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 2,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 63,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 3,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 61,
+   "soldOut": 1,
+   "errors": 0
+  },
+  {
+   "second": 4,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 6,
+   "soldOut": 57,
+   "errors": 0
+  },
+  {
+   "second": 5,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 4,
+   "soldOut": 58,
+   "errors": 0
+  },
+  {
+   "second": 6,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 63,
+   "errors": 0
+  },
+  {
+   "second": 7,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 62,
+   "errors": 0
+  }
+ ]
+}

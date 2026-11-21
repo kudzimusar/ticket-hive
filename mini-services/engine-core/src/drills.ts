@@ -130,7 +130,7 @@ async function call(
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function assert(cond: unknown, fail: string, pass: string): string {
+function assert(cond: unknown, fail: string, pass = ""): string {
   if (!cond) throw new Error(fail);
   return pass;
 }
@@ -363,8 +363,8 @@ async function drillOnsale(rec: Recorder, runId: string): Promise<string> {
     const balanced = !!avail && avail.cr - avail.dr === escrowQty;
     return assert(
       inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && balanced && noNegativeTiers() && drillActiveQty === 14,
-      `at-rest check failed: available ${avail?.cr - avail?.dr} vs escrow ${escrowQty} (drill active ${drillActiveQty}); invariants ${JSON.stringify(inv)}`,
-      `Inventory.Available ${avail?.cr - avail?.dr} == Σ hold escrow ${escrowQty} · drill holds active ${drillActiveQty}/14 · all ledger invariants pass`,
+      `at-rest check failed: available ${(avail?.cr ?? 0) - (avail?.dr ?? 0)} vs escrow ${escrowQty} (drill active ${drillActiveQty}); invariants ${JSON.stringify(inv)}`,
+      `Inventory.Available ${(avail?.cr ?? 0) - (avail?.dr ?? 0)} == Σ hold escrow ${escrowQty} · drill holds active ${drillActiveQty}/14 · all ledger invariants pass`,
     );
   });
 
@@ -860,7 +860,7 @@ async function drillChaosDay(rec: Recorder, runId: string): Promise<string> {
     const r = reconcile();
     return assert(
       inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured && balanced && noNegativeTiers() && r.ok,
-      `at-rest failed: escrow ${avail?.cr - avail?.dr} vs Σ holds ${escrowQty}; invariants ${JSON.stringify(inv)}; recon ${JSON.stringify(r.discrepancies)}`,
+      `at-rest failed: escrow ${(avail?.cr ?? 0) - (avail?.dr ?? 0)} vs Σ holds ${escrowQty}; invariants ${JSON.stringify(inv)}; recon ${JSON.stringify(r.discrepancies)}`,
       `surge + failover + slow money + storm + gate partition all settled on one journal: Inventory.Available == Σ escrow (${escrowQty}) · all four invariants · three-way recon zero discrepancies`,
     );
   });

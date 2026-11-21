@@ -1,8 +1,16 @@
 # Phase 1 runway — the working plan from Phase 0 exit to the September exit review
 
-> Status date: **2026-11-21** (staged 99 days before Phase 1 opens)
-> State: **ARMED — activates Mar 1, 2027**, only when the Phase 0 master gate review
-> (Feb 22–28, 2027) passes all eight gates or files written founder waivers.
+> Status date: **2026-11-21** (long run OPENED under founder directive — 100 days
+> before the Mar 1, 2027 calendar opening; see
+> `platform/ops/reports/phase1-longrun-opened-2026-11-21.md`)
+> State: **ACTIVE — LONG RUN** (founder directive, 2026-11-21: "Lets start The
+> Phase 1 long plan … Go on a long run. If we hit a target before the planned
+> date, lets keep going."). Formal activation remains the Phase 0 master gate
+> review (Feb 22–28, 2027): sprint acceptance demonstrated in-sandbox before
+> that review is labelled SANDBOX-VERIFIED; production-posture re-proof on
+> af-south-1 executes on credential/gate landing.
+> **Pull-forward rule (campaign rule):** when a sprint's acceptance demo passes,
+> the next sprint opens immediately — every date below is a no-later-than bound.
 > Governing sources: **Phase 1 Master Plan (24 views, `public/blueprint/tickethive-phase1-master-plan.html`)**
 > + Venture Blueprint (51 views) + Phase 0 Master Plan (25 views) + Rules R1–R7.
 > Change authority: founder sign-off only. This file is the live checklist;
@@ -50,18 +58,36 @@
 - [ ] This runway re-dated to "ACTIVE" and the Phase 1 plan unsealed (S1 backlog unparked)
 - [ ] Clearance ticker entry for "Phase 1 opened" filed with proof link
 
-## Engineering lane — what can be prepared now (and what must NOT start)
+## Engineering lane — the long run (opened 2026-11-21)
 
-**May prepare (planning/artifacts only):**
+**S1 — CLEARED 2026-11-21 (sandbox-verified, ~100 days ahead of calendar; production-posture residuals named):**
 - [x] Phase 1 master plan written, filed and linked (2026-11-21 — this document's source of truth)
 - [x] Phase 1 runway staged (this file, 2026-11-21)
-- [ ] S1 staging runbook draft (Terraform af-south-1 + EU DR procedure, from `platform/ops/README.md`)
-- [ ] Sprint demo scripts for S1–S8 acceptance criteria (what exactly gets demonstrated, on what data)
-- [ ] Lighthouse event ops packs per city (from `platform/ops/field-kit/lighthouse-field-kit-runbook.md`)
+- [x] **Long run OPENED** under founder directive (2026-11-21) — S1 backlog unparked; report filed
+- [x] S1-a `ci.yml` + local CI runner — **GREEN**: fmt + clippy + 66 tests + eslint + 3 scoped typechecks + engine compile/smoke (`ops/reports/sprint-s1-2026-11-21.md`; two real defects found by the burst on the way — see report)
+- [x] S1-b 10k-fan burst — **PASS**: 34,443 requests · 76s · holds p95 138ms · checkout segment p95 221ms · per-tier conservation EXACT · 0 invariant violations · 0 errors (`ops/loadtest/results/burst-2026-11-21.json`; runs 1–2 FAIL → metered Smart Queue fixes, honestly recorded)
+- [x] S1-c Terraform af-south-1 + EU DR — authored, HCL-validated 8/8 (`ops/infra/`); apply = fire-on-landing · S1 staging runbook filed (`ops/runbooks/s1-staging-runbook.md`)
+- [x] S1-d Deploy pipeline — demonstrated GREEN @ 71b663f (`ops/deploy/deploys.jsonl`)
 
-**Must NOT start while Phase 0 runs (parked S1 scope — Phase 0 plan view 25):**
-- af-south-1 staging environment wiring · GitHub Actions runner · load test against staging ·
-  any production-posture build. The plan forbids proceeding early; activation is the Feb 28 review.
+**S1 production-posture residuals (execute on owner-side landing — not sandbox-blockers):**
+- af-south-1 `terraform apply` (needs AWS credentials) · GitHub hosted runner firing `ci.yml` on
+  first push (needs the GitHub org) · hosted auto-deploy from main (needs the above). Each has
+  its artifact authored and verified as far as the sandbox allows; the Feb 22–28 master gate
+  review tracks them to landing.
+
+**S2 — OPEN (pull-forward rule fired on S1's clear):**
+- [x] Event + inventory model upgrade: venue-map JSON (schema v1.1), zones, price tiers, per-tier limits (2026-11-21)
+- [x] 100-event seed (8 curated + 92 deterministic) — live in engine discovery
+- [ ] SSR discovery + event pages: zones, tiers, all-in price preview
+- [ ] Promoter self-service UI: created event live in discovery ≤ 1 min (demo)
+- [ ] p75 server response < 300ms (est., measured)
+
+**S3+ — open under the pull-forward rule the moment S2's acceptance demo passes.**
+
+**Standing artifacts (prepared in Phase 0, executed on their dates):**
+- [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
+- [ ] Sprint demo scripts S3–S8 (authored as each sprint opens)
+- [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
 ## Exit review — Phase 1 is done when (Sep 28–30, 2027)
 
