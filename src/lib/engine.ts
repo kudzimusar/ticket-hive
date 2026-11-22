@@ -27,16 +27,17 @@ export class EngineError extends Error {
 
 export async function engineFetch<T = any>(
   path: string,
-  options: { method?: string; body?: unknown; role?: Role } = {}
+  options: { method?: string; body?: unknown; role?: Role; token?: string } = {}
 ): Promise<T> {
   const role = options.role ?? "fan";
+  const token = options.token ?? ROLE_TOKENS[role];
   const url = new URL(path, window.location.origin);
   url.searchParams.set("XTransformPort", String(ENGINE_PORT));
   const res = await fetch(url.toString(), {
     method: options.method ?? "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${ROLE_TOKENS[role]}`,
+      Authorization: `Bearer ${token}`,
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -308,6 +309,8 @@ export interface SettlementResponse {
     wht_minor: number;
     artist_payable_minor: number;
     venue_payable_minor: number;
+    promoter_earned_minor: number;
+    payouts_executed_minor: number;
     promoter_payable_minor: number;
     identity_diff_minor: number;
   };
@@ -336,6 +339,131 @@ export interface PromoterPulse {
   remaining: number;
   held: number;
   recent: { at: string; kind: "SALE" | "COMP" | "SCAN" | "REFUND"; label: string; amount_minor?: number }[];
+}
+
+/* ---- S8: box-office POS + ESC/POS · T+3 payouts · fraud v1 (the release gate) ---- */
+
+export interface PosShiftView {
+  event_id: string;
+  lane: string;
+  serial_start: number;
+  serial_next: number;
+  pos_seats: number;
+  pool_live: number;
+  opened_at: string | null;
+  closed_at: string | null;
+  tiers: { id: string; name: string; price_minor: number; ccy: string }[];
+  tally: { sales: number; qty: number; total_minor: number; ccy: string };
+}
+
+export interface PosSaleResponse {
+  sale: {
+    id: number;
+    order_id: string;
+    event_id: string;
+    lane: string;
+    tier_id: string;
+    qty: number;
+    amount_minor: number;
+    ccy: string;
+    float_serial: number;
+    tender: string;
+    tendered_minor: number;
+    change_minor: number;
+    receipt_code: string;
+    sold_at: string;
+    source: "ONLINE" | "OFFLINE";
+  };
+  receipt: { hex: string; sha256: string; len: number; preview: string[] };
+  rights: { right_id: string; code: string; window_remaining: number }[];
+}
+
+export interface PosReceiptResponse {
+  sale_id: number;
+  regenerated_sha256: string;
+  stored_sha256: string | null;
+  byte_identical: boolean;
+  len: number;
+  hex: string;
+  preview: string[];
+}
+
+export interface PosCloseoutResponse {
+  event_id: string;
+  lane: string;
+  sales: number;
+  cash_total_minor: number;
+  ledger_cash_total_minor: number;
+  tied: number;
+  drift: string[];
+  ok: boolean;
+  serials: { first: number | null; last: number | null; contiguous: boolean };
+  tally: { sales: number; qty: number; total_minor: number; ccy: string };
+}
+
+export interface PayoutMatchView {
+  amount_minor: number;
+  sheet_promoter_payable_minor: number;
+  ledger_promoter_payable_minor: number;
+  diff_minor: number;
+  identity_diff_minor: number;
+  gross_captured_minor: number;
+  refunds_minor: number;
+  net_sales_minor: number;
+  equals_ledger_to_cent: boolean;
+  prepared_at: string;
+}
+
+export interface PayoutView {
+  id: string;
+  event_id: string;
+  event_title?: string;
+  payee: string;
+  account_ref: string;
+  amount_minor: number;
+  ccy: string;
+  payout_date: string;
+  status: "DRAFT" | "APPROVED_A" | "DRY_RUN" | "EXECUTED";
+  dry_run: number;
+  approver_a: string | null;
+  approver_b: string | null;
+  match: PayoutMatchView;
+  created_at: string;
+  approved_at: string | null;
+  executed_at: string | null;
+  dual_control_ok?: boolean;
+}
+
+export interface PayoutMetrics {
+  payouts: { by_status: Record<string, number>; total: number; executed: number; dry_runs: number };
+  matches: {
+    id: string; event_id: string; event_title: string; status: string; dry_run: boolean;
+    amount_minor: number; payout_date: string; sheet_payable_minor: number; ledger_payable_minor: number;
+    diff_minor: number; three_way_match: boolean; dual_control_ok: boolean;
+  }[];
+  all_match: boolean;
+  single_approver_releases: number;
+  executed_total_minor: number;
+  dry_run_total_minor: number;
+  rules: { settlement: string; dual_control: string };
+}
+
+export interface FraudMetrics {
+  rules: {
+    velocity: { limit: number; window_ms: number };
+    blocklist_cooldown_ms: number;
+    captcha_max_attempts: number;
+    supervised_channel: string;
+  };
+  events: { by_kind: Record<string, number>; total: number };
+  blocklist: { tokens: number; currently_blocked: number };
+  captcha: { invalidated_by_abuse: number };
+  bot_blocked: {
+    blocked_tokens: number;
+    paid_orders_from_blocked_tokens: number;
+    verdict: string;
+  };
+  recent: { id: number; kind: string; device_token: string; detail: string; action: string; created_at: string }[];
 }
 
 export function fmtMinor(minor: number | null | undefined, ccy?: string): string {

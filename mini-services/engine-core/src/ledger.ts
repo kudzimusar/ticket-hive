@@ -24,7 +24,10 @@ export type EconomicEvent =
   | { kind: "fees_and_splits_accrued"; payment_id: string; gross: number; fan_fee: number; client_fee: number; payments_margin: number; rail_fee: number; artist_royalty: number; venue_fee: number; wht: number; vat: number }
   | { kind: "fees_and_splits_reversed"; refund_id: string; payment_id: string; reason_code: string; lines: { account: string; amount: number }[] }
   | { kind: "refund_issued"; refund_id: string; payment_id: string; rail: string; ccy: string; amount: number; reason: string }
-  | { kind: "payout_executed"; payout_id: string; payee: string; account_ref: string; amount: number; ccy: string; approver_a: string; approver_b: string }
+  // S8: event_id scopes the payout into the event's settlement sheet (the
+  // sheet nets executed payouts — outstanding payable drops to exactly 0 and
+  // both S7 equalities still hold). Additive: pre-S8 payloads simply lack it.
+  | { kind: "payout_executed"; payout_id: string; payee: string; account_ref: string; amount: number; ccy: string; approver_a: string; approver_b: string; event_id?: string }
   | { kind: "escrow_movement"; escrow_tx_id: string; event_id: string; milestone: string; amount: number };
 
 export function eventKey(e: EconomicEvent): string {

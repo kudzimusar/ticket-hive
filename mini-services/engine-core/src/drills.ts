@@ -18,6 +18,8 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { db, now, PORT } from "./db";
 import { appendEvent, checkInvariants, reconcile, replay } from "./ledger";
+import { settlementExactness } from "./settlement";
+import { payoutMetrics } from "./payout";
 import { displayCode, OFFLINE_VALIDITY_SECS, ROTATION_WINDOW_SECS, verifyCode } from "./pass";
 import { canonicalRecords, FieldDevice, verifyAdmissionManifest, type BootstrapResponse, type FieldRecord, type SignedBatch } from "./field";
 
@@ -94,9 +96,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "S8",
+    name: "Sprint 8 release-gate drill — POS + ESC/POS, T+3 payout dry run, fraud v1 at sprint depth",
+    runbook: "platform/ops/runbooks/pos-payout-runbook.md",
+    description:
+      "Box-office shift opens → online POS cash sale full depth (PAID_ISSUED order + cash intent + ledger capture/accrual/commit + rotating-code rights + byte-exact ESC/POS receipt: ESC @ init · Code128 · partial cut, sha pinned) → card sale + byte-identical regeneration → POS splits exact (auditor re-derivation) → settlement sheet mixes online + box-office cash, still == ledger to the cent → offline lane provisioned with a RESERVED walk-up pool → airplane-mode sales (anti-forgery receipt codes, local seat guard) → causal sync: offline sales land exactly-once as REAL sales (money + order + rights), forged receipt 422, replay benign → shift closeout ties cash to the ledger → T+3 payout dry run matches the sheet to the cent (three-way, weekend-skipping date math) → dual control (self-approval 409, dry-run posts nothing) → payout EXECUTES: payable zeroes, sheet recomputes STILL exact → fraud v1 battery: velocity bot blocked + blocklisted + captcha abuse invalidated + the honest fan passes → invariants + conservation + three-way recon (cash rail included) green at rest",
+    gate: "G7",
+    cadence: "sprint",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8";
 
 export interface DrillStep {
   name: string;
@@ -1598,7 +1609,7 @@ async function drillS7(rec: Recorder, runId: string): Promise<string> {
 
   await rec.step("At rest — ledger invariants · inventory conservation (with comp_issued) · three-way recon", () => {
     const inv = checkInvariants();
-    const integrity = (db.query("SELECT COUNT(*) AS c FROM (SELECT 1 FROM tiers WHERE id = ? AND capacity != remaining + (SELECT COALESCE(SUM(qty - released - issued),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(issued),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'CONSUMED') + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'ACTIVE'))").get(fx.tiers[0]) as { c: number }).c;
+    const integrity = (db.query("SELECT COUNT(*) AS c FROM (SELECT 1 FROM tiers WHERE id = ? AND capacity != remaining + (SELECT COALESCE(SUM(qty - released - issued),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(CASE WHEN kind != 'POS' THEN issued ELSE 0 END),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'CONSUMED') + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'ACTIVE'))").get(fx.tiers[0]) as { c: number }).c;
     const recon = reconcile();
     const drain = (db.query("SELECT COUNT(*) AS c FROM comp_requests WHERE status = 'PENDING' AND event_id = ?").get(fx.eventId) as { c: number }).c;
     return assert(
@@ -1620,6 +1631,353 @@ async function lastBatch(deviceId: string): Promise<{ prev_hash: string; state_d
   return row;
 }
 
+/* ---------------- S8 — POS + ESC/POS · T+3 payouts · fraud v1 (the release gate) ---------------- */
+
+async function drillS8(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  // ZA fixture (VAT/WHT live) with a FRIDAY show date so the T+3 business-day
+  // math must skip a weekend: Fri 2027-06-04 → T+3 = Wed 2027-06-09
+  const fx = createDrillEvent("s8", "ZA", [{ id: "t_drill_s8", name: "GA", price: 40000, cap: 60 }]);
+  db.run("UPDATE events SET artist_share_bps = 1500, venue_share_bps = 500, starts_at = '2027-06-04T18:00:00+02:00' WHERE id = ?", [fx.eventId]);
+
+  await rec.step("Box-office shift opens — serialized float + live tier list (staff channel)", async () => {
+    const r = await call("POST", "/api/pos/shift", { body: { event_id: fx.eventId, lane: "box-office" }, actor: "staff" });
+    assert(r.status === 201, `shift open failed: ${r.status} ${r.data?.message}`);
+    const shift = r.data.shift;
+    return assert(
+      shift.serial_start >= 10_000 && shift.tiers.length === 1 && shift.tally.sales === 0,
+      `shift wrong: ${JSON.stringify(shift)}`,
+      `box-office shift live: serialized float from #${shift.serial_start} · tier list loaded · empty tally`,
+    );
+  });
+  if (rec.failCount) return "aborted at shift open";
+
+  await rec.step("Online POS cash sale — full depth in ONE transaction (order + cash intent + ledger + rights + ESC/POS receipt)", async () => {
+    const r = await call("POST", "/api/pos/sale", {
+      body: { event_id: fx.eventId, tier_id: fx.tiers[0], qty: 2, tender: "CASH", tendered_minor: 100000, buyer_name: "Walk-up Tendai" },
+      actor: "staff",
+    });
+    assert(r.status === 201, `pos sale failed: ${r.status} ${r.data?.message}`);
+    const s = r.data.sale;
+    const order = db.query("SELECT state, qty, device_token FROM orders WHERE id = ?").get(s.order_id) as { state: string; qty: number; device_token: string };
+    const rights = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE order_id = ?").get(s.order_id) as { c: number }).c;
+    const receipt = r.data.receipt;
+    const hex = String(receipt.hex ?? "");
+    return assert(
+      s.amount_minor === 80000 && s.change_minor === 20000 && s.tender === "CASH" &&
+        order.state === "PAID_ISSUED" && order.qty === 2 && rights === 2 && order.device_token === "pos:box-office" &&
+        receipt.len > 200 && String(receipt.sha256).length === 64 &&
+        hex.startsWith("1b40") && hex.includes("1d564203") && hex.includes("1d6b49") &&
+        (receipt.preview as string[]).some((l) => l.includes("CHANGE")),
+      `sale=${JSON.stringify(s)} order=${JSON.stringify(order)} rights=${rights} receiptLen=${receipt.len}`,
+      `2 × GA @ R400, R1000 tendered → R200 change · PAID_ISSUED order + 2 rotating-code rights · ESC/POS receipt ${receipt.len} bytes (ESC @ init · GS ! double header · Code128 barcode · partial cut), sha256 pinned at sale time`,
+    );
+  });
+  if (rec.failCount) return "aborted at cash sale";
+
+  await rec.step("Card sale + ESC/POS determinism — the regenerated byte stream is BYTE-IDENTICAL", async () => {
+    const r = await call("POST", "/api/pos/sale", {
+      body: { event_id: fx.eventId, tier_id: fx.tiers[0], qty: 1, tender: "CARD", buyer_name: "Walk-up Nomvula" },
+      actor: "staff",
+    });
+    assert(r.status === 201, `card sale failed: ${r.status} ${r.data?.message}`);
+    const reprint = await call("GET", `/api/pos/receipt/${r.data.sale.id}`, { actor: "staff" });
+    return assert(
+      r.data.sale.tender === "CARD" && r.data.sale.change_minor === 0 &&
+        reprint.status === 200 && reprint.data.byte_identical === true && reprint.data.regenerated_sha256 === r.data.receipt.sha256,
+      `reprint=${JSON.stringify(reprint.data).slice(0, 200)}`,
+      `card sale (no change due) · GET /api/pos/receipt re-derives the stream: sha256 byte-identical — a receipt is a deterministic function of its sale`,
+    );
+  });
+
+  await rec.step("POS accrual exactness — cash-rail splits re-derived by the auditor (pinned math)", () => {
+    const posOrders = db.query("SELECT id, qty FROM orders WHERE event_id = ? AND device_token = 'pos:box-office'").all(fx.eventId) as { id: string; qty: number }[];
+    assert(posOrders.length === 2, `expected 2 POS orders, got ${posOrders.length}`);
+    let faceTotal = 0;
+    let clientTotal = 0;
+    let promoterTotal = 0;
+    for (const o of posOrders) {
+      const intent = db.query("SELECT id FROM intents WHERE order_id = ? AND rail = 'cash' AND state = 'CAPTURED'").get(o.id) as { id: string };
+      assert(!!intent, `no cash intent for POS order ${o.id}`);
+      const cap = JSON.parse((db
+        .query("SELECT payload_json FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') = ?")
+        .get(intent.id) as { payload_json: string }).payload_json) as { amount: number; rail: string; payment_id: string };
+      const acc = JSON.parse((db
+        .query("SELECT payload_json FROM ledger_events WHERE kind = 'fees_and_splits_accrued' AND json_extract(payload_json, '$.payment_id') = ?")
+        .get(cap.payment_id) as { payload_json: string }).payload_json) as { gross: number; fan_fee: number; client_fee: number; artist_royalty: number; venue_fee: number; wht: number; vat: number };
+      const face = 40000 * o.qty;
+      faceTotal += face;
+      clientTotal += acc.client_fee;
+      promoterTotal += Math.max(0, face - acc.client_fee - acc.artist_royalty - acc.venue_fee);
+      const wantClient = Math.floor((face * 300 + 5000) / 10000);
+      const wantArtist = Math.floor((face * 1500 + 5000) / 10000);
+      const wantVenue = Math.floor((face * 500 + 5000) / 10000);
+      const wantWht = Math.floor((wantArtist * 1000 + 5000) / 10000);
+      if (!(cap.rail === "cash" && cap.amount === face && acc.fan_fee === 0 && acc.vat === 0 &&
+            acc.client_fee === wantClient && acc.artist_royalty === wantArtist && acc.venue_fee === wantVenue && acc.wht === wantWht)) {
+        throw new Error(`POS accrual drift on ${o.id}: ${JSON.stringify({ cap, acc })}`);
+      }
+    }
+    return assert(
+      faceTotal === 120000 && clientTotal === 3600 && promoterTotal === 92400,
+      `face=${faceTotal} client=${clientTotal} promoter=${promoterTotal}`,
+      `cash rail posts the pinned split math on both sales: face R1200.00 · client fee 3% R36.00 · artist 15% + WHT 10% · venue 5% · promoter R924.00 · fan fee 0 (the door charges face) · VAT 0 (pinned rule: 15% of a fan fee that is not charged)`,
+    );
+  });
+
+  await rec.step("One online (Paystack) sale joins the fixture — the sheet must mix both channels", async () => {
+    const orderId = await orderAndHold(fx.slug, fx.tiers[0], 1, `s8-${runId}-online`);
+    const intent = await call("POST", "/api/payments/intents", { body: { order_id: orderId, rail: "paystack" } });
+    assert(intent.status === 201, `intent failed: ${intent.status}`);
+    const pay = await call("POST", "/api/sandbox/pay", { body: { intent_id: intent.data.intent.intent_id, outcome: "approve" } });
+    assert(pay.status === 200 && pay.data?.order?.state === "PAID_ISSUED", `pay failed: ${pay.status}`);
+    const s = await call("GET", `/api/promoter/settlement?event_id=${fx.eventId}`, { actor: "promoter" });
+    const sheet = s.data.sheet;
+    const check = s.data.ledger_check;
+    return assert(
+      s.status === 200 && sheet.gross_captured_minor === 165429 && sheet.promoter_earned_minor === 123200 &&
+        check.equals_ledger_to_cent === true && sheet.identity_diff_minor === 0 && sheet.vat_minor === 480 && sheet.wht_minor === 2400,
+      `gross=${sheet.gross_captured_minor} earned=${sheet.promoter_earned_minor} diff=${check.diff_minor} identity=${sheet.identity_diff_minor}`,
+      `settlement mixes channels: gross R1654.29 = online R454.29 + box-office cash R1200.00 · promoter earned R1232.00 · sheet == ledger to the cent · identity exact · VAT R4.80 (online fee line) + WHT R24.00 both live`,
+    );
+  });
+  if (rec.failCount) return "aborted at settlement mix";
+
+  let offlineBoot: BootstrapResponse | null = null;
+  await rec.step("Offline lane provisioned — RESERVED walk-up pool carved by a guarded move", async () => {
+    const r = await call("POST", "/api/field/bootstrap", {
+      body: { event_id: fx.eventId, lane: `s8-pos-${stamp}`, steward_id: `s8-${stamp}-steward`, pos_seats: 8 },
+      actor: "staff",
+    });
+    assert(r.status === 200, `bootstrap failed: ${r.status} ${r.data?.message}`);
+    offlineBoot = r.data.bootstrap as BootstrapResponse;
+    const tier = db.query("SELECT remaining FROM tiers WHERE id = ?").get(fx.tiers[0]) as { remaining: number };
+    const pool = db.query("SELECT qty, released, issued FROM allocations WHERE event_id = ? AND kind = 'POS'").get(fx.eventId) as { qty: number; released: number; issued: number };
+    const bootView: BootstrapResponse = offlineBoot;
+    return assert(
+      bootView.pos_seats === 8 && tier.remaining === 48 && pool.qty === 8 && pool.issued === 0,
+      `pos_seats=${bootView.pos_seats} remaining=${tier.remaining} pool=${JSON.stringify(pool)}`,
+      `lane reserved 8 walk-up seats (guarded move: saleable 56 → 48, POS pool 8) — the offline device sells ONLY what it owns; online + offline can never oversell the same seat`,
+    );
+  });
+  if (rec.failCount) return "aborted at offline provision";
+
+  let offlineSales: { serial: number; code: string }[] = [];
+  await rec.step("Airplane-mode sales — anti-forgery receipt codes + the LOCAL seat guard", () => {
+    const boot: BootstrapResponse = offlineBoot!;
+    const dev = new FieldDevice(boot);
+    for (let i = 0; i < 8; i++) {
+      const s = dev.posSale(fx.tiers[0], 1);
+      offlineSales.push({ serial: s.float_serial, code: s.receipt_code });
+    }
+    let guard = false;
+    try {
+      dev.posSale(fx.tiers[0], 1); // the 9th — beyond the reservation
+    } catch {
+      guard = true;
+    }
+    const codesOk = offlineSales.every((s) => /^[0-9A-Z]{8}$/.test(s.code));
+    const serialsOk = offlineSales.every((s, i) => s.serial === boot.manifest.serial_start + i);
+    return assert(
+      offlineSales.length === 8 && guard && codesOk && serialsOk && dev.pendingCount() === 8,
+      `sales=${offlineSales.length} guard=${guard} codesOk=${codesOk} serialsOk=${serialsOk}`,
+      `8 offline cash sales: serialized float #${offlineSales[0].serial}→#${offlineSales[7].serial}, each receipt carrying its 8-char device-key HMAC code · the 9th sale (beyond the reservation) is REFUSED ON-DEVICE — offline inventory is finite by construction`,
+    );
+  });
+  if (rec.failCount) return "aborted at airplane sales";
+
+  await rec.step("Causal sync — offline sales land EXACTLY-ONCE as real sales; forged receipt 422; replay benign", async () => {
+    const dev = new FieldDevice(offlineBoot!);
+    for (let i = 0; i < 8; i++) dev.posSale(fx.tiers[0], 1);
+    const batch = dev.buildBatch();
+    const sync = await call("POST", "/api/field/sync", { body: { batch }, actor: "staff" });
+    assert(sync.status === 200 && sync.data.pos_sales === 8, `sync failed: ${sync.status} ${JSON.stringify(sync.data)}`);
+    // auditor: every offline sale is a REAL sale now
+    const orders = (db.query("SELECT COUNT(*) AS c FROM orders WHERE event_id = ? AND device_token = ?").get(fx.eventId, `pos:s8-pos-${stamp}`) as { c: number }).c;
+    const rights = (db.query("SELECT COUNT(*) AS c FROM admission_rights r JOIN orders o ON o.id = r.order_id WHERE o.event_id = ? AND o.device_token = ?").get(fx.eventId, `pos:s8-pos-${stamp}`) as { c: number }).c;
+    const cashCaps = (db.query(`SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.rail') = 'cash' AND json_extract(payload_json, '$.intent_id') IN (SELECT i.id FROM intents i JOIN orders o ON o.id = i.order_id WHERE o.event_id = ? AND o.device_token = ?)`).get(fx.eventId, `pos:s8-pos-${stamp}`) as { c: number }).c;
+    const pool = db.query("SELECT qty, released, issued FROM allocations WHERE event_id = ? AND kind = 'POS'").get(fx.eventId) as { qty: number; released: number; issued: number };
+    // replay the SAME batch — network retry — must be benign
+    const replay = await call("POST", "/api/field/sync", { body: { batch }, actor: "staff" });
+    const posRowsAfterReplay = (db.query("SELECT COUNT(*) AS c FROM pos_sales WHERE event_id = ? AND lane = ?").get(fx.eventId, `s8-pos-${stamp}`) as { c: number }).c;
+    // forged receipt probe: a fresh device sells one, then the batch is
+    // tampered (wrong receipt code) and RE-SIGNED with the device key — every
+    // chain check passes, only the receipt code is wrong → 422
+    const forgeBoot = (await call("POST", "/api/field/bootstrap", { body: { event_id: fx.eventId, lane: `s8-forge-${stamp}`, steward_id: `s8-${stamp}-forge`, pos_seats: 1 }, actor: "staff" })).data.bootstrap as BootstrapResponse;
+    const forgeDev = new FieldDevice(forgeBoot);
+    forgeDev.posSale(fx.tiers[0], 1);
+    const forged = forgeDev.buildBatch();
+    const tampered = {
+      ...forged,
+      records: [forged.records[0] as FieldRecord],
+    };
+    (tampered.records[0] as any).receipt_code = "FORGED99";
+    const digest = createHash("sha256").update(canonicalRecords(tampered.records)).digest("hex");
+    const signature = createHmac("sha256", Buffer.from(forgeDev.deviceKey, "hex")).update(`${forged.device_id}|${forged.seq}|${forged.prev_hash}|${digest}`).digest("hex");
+    const forgeSync = await call("POST", "/api/field/sync", {
+      body: { batch: { ...tampered, state_digest: digest, signature } },
+      actor: "staff",
+    });
+    return assert(
+      orders === 8 && rights === 8 && cashCaps === 8 && pool.issued === 8 &&
+        replay.status === 200 && replay.data.outcome === "duplicate_batch_benign" && posRowsAfterReplay === 8 &&
+        forgeSync.status === 422 && String(forgeSync.data?.message ?? "").includes("receipt code mismatch"),
+      `orders=${orders} rights=${rights} caps=${cashCaps} pool=${JSON.stringify(pool)} replay=${replay.data?.outcome} forge=${forgeSync.status}`,
+      `8 offline sales sync into REAL sales: 8 PAID_ISSUED orders + 8 rights + 8 cash captures, POS pool issued 8→0 (seats reserved→sold, conservation holds) · replayed batch = benign duplicate, still exactly 8 rows · a re-signed batch with a forged receipt code → 422 (the device-key HMAC proves the receipt's origin)`,
+    );
+  });
+  if (rec.failCount) return "aborted at sync";
+
+  await rec.step("Shift closeout — the drawer ties to the LEDGER to the cent", async () => {
+    const r = await call("POST", "/api/pos/shift/close", { body: { event_id: fx.eventId, lane: "box-office" }, actor: "staff" });
+    assert(r.status === 200, `closeout failed: ${r.status} ${r.data?.message}`);
+    const c = r.data;
+    return assert(
+      c.ok === true && c.sales === 2 && c.tally.qty === 3 && c.cash_total_minor === 120000 && c.ledger_cash_total_minor === 120000 && c.tied === 2 && c.serials.contiguous === true && c.drift.length === 0,
+      `closeout=${JSON.stringify(c)}`,
+      `box-office closeout: 2 sales / 3 tickets · drawer R1200.00 == ledger cash captures R1200.00 · every sale individually tied · float serials contiguous — the shift is the ledger`,
+    );
+  });
+
+  let dryRunId = "";
+  await rec.step("T+3 payout dry run — three-way match, weekend-skipping date math", async () => {
+    const r = await call("POST", "/api/admin/payouts/prepare", { body: { event_id: fx.eventId, dry_run: true }, actor: "admin" });
+    assert(r.status === 201, `prepare failed: ${r.status} ${r.data?.message}`);
+    const p = r.data.payout;
+    dryRunId = p.id;
+    return assert(
+      p.payout_date === "2027-06-09" && p.amount_minor === 369600 &&
+        p.match.amount_minor === p.match.sheet_promoter_payable_minor && p.match.ledger_promoter_payable_minor === 369600 && p.match.diff_minor === 0 && p.match.identity_diff_minor === 0,
+      `payout=${JSON.stringify(p)}`,
+      `payout line prepared from the LIVE sheet: R3696.00 (online R454.29 + box-office R1200.00 + offline lane R3200.00 → promoter net) == sheet promoter payable == ledger Promoter.Payable (diff 0, identity 0) · T+3 = 2027-06-09 (Fri show → Mon/Tue/Wed, weekend skipped)`,
+    );
+  });
+  if (rec.failCount) return "aborted at payout prepare";
+
+  await rec.step("Payout dual control — self-approval 409; the DRY RUN posts NOTHING", async () => {
+    const a1 = await call("POST", `/api/admin/payouts/${dryRunId}/approve`, { body: {}, actor: "admin" });
+    assert(a1.status === 200 && a1.data.payout.status === "APPROVED_A", `first approve failed: ${a1.status} ${JSON.stringify(a1.data)}`);
+    const self = await call("POST", `/api/admin/payouts/${dryRunId}/approve`, { body: {}, actor: "admin" });
+    const b = await call("POST", `/api/admin/payouts/${dryRunId}/approve`, { body: {}, actor: "drill" });
+    // fixture-scoped: the DRY RUN posts nothing — other events' legitimate
+    // payouts (e.g. the promoter-console demo) don't count against this drill
+    const payoutEvents = (db
+      .query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'payout_executed' AND json_extract(payload_json, '$.event_id') = ?")
+      .get(fx.eventId) as { c: number }).c;
+    const s = await call("GET", `/api/promoter/settlement?event_id=${fx.eventId}`, { actor: "promoter" });
+    return assert(
+      self.status === 409 && self.data?.error === "PAYOUT_DUAL_CONTROL" &&
+        b.status === 200 && b.data.payout.status === "DRY_RUN" &&
+        payoutEvents === 0 && s.data.sheet.payouts_executed_minor === 0 && s.data.ledger_check.ledger_promoter_payable_minor === 369600,
+      `self=${self.status}/${self.data?.error} b=${b.status}/${b.data?.payout?.status} events=${payoutEvents} payable=${s.data.ledger_check.ledger_promoter_payable_minor}`,
+      `the first approver CANNOT release their own payout (409 PAYOUT_DUAL_CONTROL) · a distinct admin approves → DRY_RUN recorded · zero payout_executed events, payable untouched at R3696.00 — the rehearsal moved no money`,
+    );
+  });
+  if (rec.failCount) return "aborted at payout dual control";
+
+  await rec.step("Payout EXECUTES on dual control — payable zeroes, the sheet recomputes STILL exact", async () => {
+    const prep = await call("POST", "/api/admin/payouts/prepare", { body: { event_id: fx.eventId, dry_run: false }, actor: "admin" });
+    assert(prep.status === 201, `prepare failed: ${prep.status} ${prep.data?.message}`);
+    // house-wide balances BEFORE (the ledger may legitimately carry other
+    // events' payouts — the assertions below are DELTAS, fixture-scoped)
+    const before = Object.fromEntries(replay().map((r) => [r.account, r.cr - r.dr]));
+    const a = await call("POST", `/api/admin/payouts/${prep.data.payout.id}/approve`, { body: {}, actor: "admin" });
+    assert(a.status === 200, `approve A failed: ${a.status}`);
+    const b = await call("POST", `/api/admin/payouts/${prep.data.payout.id}/approve`, { body: {}, actor: "drill" });
+    assert(b.status === 200 && b.data.payout.status === "EXECUTED", `execute failed: ${b.status} ${JSON.stringify(b.data)}`);
+    const s = await call("GET", `/api/promoter/settlement?event_id=${fx.eventId}`, { actor: "promoter" });
+    const sheet = s.data.sheet;
+    const check = s.data.ledger_check;
+    const balances = Object.fromEntries(replay().map((r) => [r.account, r.cr - r.dr]));
+    const ev = JSON.parse((db.query("SELECT payload_json FROM ledger_events WHERE kind = 'payout_executed' ORDER BY seq DESC LIMIT 1").get() as { payload_json: string }).payload_json) as { amount: number; approver_a: string; approver_b: string; event_id: string };
+    return assert(
+      sheet.payouts_executed_minor === 369600 && sheet.promoter_payable_minor === 0 &&
+        check.equals_ledger_to_cent === true && sheet.identity_diff_minor === 0 &&
+        (balances["Promoter.Payable"] ?? 0) === (before["Promoter.Payable"] ?? 0) - 369600 &&
+        (balances["Safeguarded.Bank"] ?? 0) === (before["Safeguarded.Bank"] ?? 0) + 369600 &&
+        ev.amount === 369600 && ev.approver_a !== ev.approver_b && ev.event_id === fx.eventId,
+      `payouts=${sheet.payouts_executed_minor} outstanding=${sheet.promoter_payable_minor} diff=${check.diff_minor} bankDelta=${(balances["Safeguarded.Bank"] ?? 0) - (before["Safeguarded.Bank"] ?? 0)}`,
+      `payout_executed posts Dr Promoter.Payable / Cr Safeguarded.Bank R3696.00 (two DISTINCT approvers, event-scoped; house balances moved by exactly the payout) · outstanding payable → 0 · the sheet recomputes STILL == ledger to the cent · the bank account carries the payout — the full T+3 circle closed`,
+    );
+  });
+  if (rec.failCount) return "aborted at payout execute";
+
+  await rec.step("Fraud v1 — velocity bot BLOCKED, blocklist enforced, captcha abuse invalidated", async () => {
+    const botToken = `s8-bot-${stamp}`;
+    const codes: number[] = [];
+    const errors: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const r = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: botToken }, actor: "fan" });
+      codes.push(r.status);
+      if (r.status >= 400) errors.push(r.data?.error ?? "?");
+    }
+    const saw429 = codes.filter((c) => c === 429).length;
+    const saw403 = codes.filter((c) => c === 403).length;
+    const ok201 = codes.filter((c) => c === 201).length;
+    // captcha abuse: one challenge, three wrong answers, then even the RIGHT answer fails
+    const capOrder = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: `s8-cap-${stamp}` }, actor: "fan" });
+    assert(capOrder.status === 201, `captcha-abuse order failed: ${capOrder.status}`);
+    const cap = await solveCaptcha();
+    const right = cap.captcha_answer;
+    let wrongHolds = 0;
+    for (let i = 0; i < 3; i++) {
+      const h = await call("POST", "/api/holds", { body: { order_id: capOrder.data.order.order_id, captcha_id: cap.captcha_id, captcha_answer: "0" } });
+      if (h.status === 400) wrongHolds++;
+    }
+    const rightAfterAbuse = await call("POST", "/api/holds", { body: { order_id: capOrder.data.order.order_id, captcha_id: cap.captcha_id, captcha_answer: right } });
+    const abuseEvents = (db.query("SELECT COUNT(*) AS c FROM fraud_events WHERE kind = 'CAPTCHA_ABUSE'").get() as { c: number }).c;
+    return assert(
+      ok201 === 3 && saw429 >= 1 && saw403 >= 1 && errors.includes("FRAUD_VELOCITY") && errors.includes("FRAUD_BLOCKED") &&
+        wrongHolds === 3 && rightAfterAbuse.status === 400 && abuseEvents >= 1,
+      `codes=${codes.join(",")} wrongHolds=${wrongHolds} rightAfter=${rightAfterAbuse.status} abuse=${abuseEvents}`,
+      `bot battery: 12 rapid orders from one device token — first 3 pass (the honest retry margin), the 4th is 429 FRAUD_VELOCITY + blocklisted, all later attempts 403 FRAUD_BLOCKED · captcha battery: 3 wrong answers on one challenge invalidate it (even the right answer is refused) and the abuse is filed`,
+    );
+  });
+
+  await rec.step("Bot blocked — ZERO completed orders from blocked tokens; the honest fan passes untouched", async () => {
+    const fm = await call("GET", "/api/admin/fraud-metrics", { actor: "admin" });
+    assert(fm.status === 200, `fraud metrics failed: ${fm.status}`);
+    const bb = fm.data.bot_blocked;
+    // the honest fan: fresh token, normal journey, full payment — must pass
+    const orderId = await orderAndHold(fx.slug, fx.tiers[0], 1, `s8-${runId}-goodfan`);
+    const intent = await call("POST", "/api/payments/intents", { body: { order_id: orderId, rail: "paystack" } });
+    const pay = await call("POST", "/api/sandbox/pay", { body: { intent_id: intent.data.intent.intent_id, outcome: "approve" } });
+    return assert(
+      bb.blocked_tokens >= 1 && bb.paid_orders_from_blocked_tokens === 0 && bb.verdict === "BOTS BLOCKED" &&
+        pay.status === 200 && pay.data?.order?.state === "PAID_ISSUED",
+      `bot_blocked=${JSON.stringify(bb)} goodFan=${pay.data?.order?.state}`,
+      `fraud v1 verdict: BOTS BLOCKED — zero completed orders from every blocklisted token (asserted from the orders table, not assumed) · the honest fan's journey completes PAID_ISSUED in the same minute — no over-blocking`,
+    );
+  });
+  if (rec.failCount) return "aborted at bot proof";
+
+  await rec.step("At rest — invariants · conservation (POS sold + reserved pools) · three-way recon (cash rail) · every settlement sheet exact", () => {
+    const inv = checkInvariants();
+    const integrity = (db.query(`SELECT COUNT(*) AS c FROM (SELECT 1 FROM tiers WHERE id = ? AND capacity != remaining + (SELECT COALESCE(SUM(qty - released - issued),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(CASE WHEN kind != 'POS' THEN issued ELSE 0 END),0) FROM allocations WHERE tier_id = tiers.id) + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'CONSUMED') + (SELECT COALESCE(SUM(qty),0) FROM holds WHERE tier_id = tiers.id AND state = 'ACTIVE'))`).get(fx.tiers[0]) as { c: number }).c;
+    const recon = reconcile();
+    const cashRow = recon.rows.find((r) => r.rail === "cash");
+    // fixture-scoped cash gross (the house may carry other events' POS money)
+    const fixtureCash = (db
+      .query(`SELECT COALESCE(SUM(json_extract(payload_json, '$.amount')),0) AS a FROM ledger_events
+              WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.rail') = 'cash' AND json_extract(payload_json, '$.intent_id') IN
+                (SELECT i.id FROM intents i JOIN orders o ON o.id = i.order_id WHERE o.event_id = ?)`)
+      .get(fx.eventId) as { a: number }).a;
+    const pm = payoutMetrics();
+    // settlementExactness recomputes EVERY event with captures — incl. this fixture with its executed payout
+    const se = settlementExactness();
+    return assert(
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+        integrity === 0 && recon.ok && cashRow && cashRow.match === true && fixtureCash === 440000 &&
+        pm.single_approver_releases === 0 && pm.all_match === true &&
+        se.events_checked > 0 && se.exact === se.events_checked && se.identity_ok === se.events_checked,
+      `inv=${JSON.stringify(inv)} integrity=${integrity} recon=${recon.ok} cash=${JSON.stringify(cashRow)} pm_single=${pm.single_approver_releases} se=${JSON.stringify(se)}`,
+      `all four ledger invariants green · conservation EXACT (60 = saleable + POS pools live + sold across online, box-office, offline channels) · three-way recon green with the CASH rail (ledger R4400.00 == PSP-report rows == bank rows) · every payout dual-controlled (single-approver releases: 0) · every settlement sheet in the house == ledger to the cent`,
+    );
+  });
+
+  return "POS + ESC/POS at sprint depth (online cash/card full-depth sales, byte-exact receipts, offline reserved-pool sales with anti-forgery codes, causal exactly-once sync, forged-receipt 422, closeout = ledger) ∥ T+3 payout dry run three-way match to the cent (weekend-skipping math, dual control, dry-run posts nothing) + EXECUTED payout zeroes the payable with the sheet STILL exact ∥ fraud v1: velocity + blocklist + captcha abuse, bots blocked with zero completions, honest fans pass ∥ invariants + conservation + cash-rail recon green at rest — the release-gate drill";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -1639,6 +1997,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "FD1") summary = await drillField(rec, runId);
     else if (drillId === "S6") summary = await drillS6(rec, runId);
     else if (drillId === "S7") summary = await drillS7(rec, runId);
+    else if (drillId === "S8") summary = await drillS8(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

@@ -47,6 +47,9 @@ export interface FieldBootstrap {
   manifest: AdmissionManifest;
   tiers: { id: string; name: string; price_minor: number; ccy: string }[];
   offline_valid_until: string;
+  /** S8: reserved walk-up seats for offline POS sales on this lane (0 = scan-only). */
+  pos_seats: number;
+  pos_tier_id: string | null;
 }
 
 export type FieldScanResult =
@@ -70,7 +73,7 @@ export interface FieldScanOutcome {
 
 export type FieldRecord =
   | { type: "scan"; right_id: string; lane: string; steward_id: string; result: FieldScanResult; classification: string; scanned_at: string }
-  | { type: "pos_sale"; lane: string; float_serial: number; tier_id: string; qty: number; amount_minor: number; ccy: string; sold_at: string }
+  | { type: "pos_sale"; lane: string; float_serial: number; tier_id: string; qty: number; amount_minor: number; ccy: string; sold_at: string; receipt_code?: string }
   | { type: "paper"; lane: string; note: string; recorded_at: string };
 
 export interface SignedBatch {
@@ -145,6 +148,27 @@ export async function verifyCode(seedHex: string, code: string, at: Date = new D
 function canonicalRecords(records: FieldRecord[]): string {
   const canon = (obj: Record<string, unknown>) => JSON.stringify(Object.keys(obj).sort().map((k) => [k, obj[k]]));
   return JSON.stringify(records.map((r) => canon(r as unknown as Record<string, unknown>)));
+}
+
+const CROCKFORD_8 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/** The offline POS receipt's anti-forgery code (mirror of field.ts
+ * offlineReceiptCode): HMAC-SHA256(device key, event|lane|serial) → 8
+ * Crockford chars. The engine verifies it at sync — a forged code 422s. */
+async function offlineReceiptCode(deviceKeyHex: string, eventId: string, lane: string, serial: number): Promise<string> {
+  const mac = await hmacSha256(hexToBytes(deviceKeyHex), new TextEncoder().encode(`${eventId}|${lane}|${serial}`));
+  let code = "";
+  let acc = 0n;
+  let bits = 0;
+  for (const byte of mac.subarray(0, 6)) {
+    acc = (acc << 8n) | BigInt(byte);
+    bits += 8;
+    while (bits >= 5 && code.length < 8) {
+      bits -= 5;
+      code += CROCKFORD_8[Number((acc >> BigInt(bits)) & 0x1fn)];
+    }
+  }
+  return code;
 }
 
 /* ---------------- the device ---------------- */
@@ -284,15 +308,22 @@ export class FieldDeviceClient {
     return { result: "ADMITTED", right_id: matched.right_id, classification: "first_scan", ...base };
   }
 
-  /** Cash-gate sale OFFLINE — next serialized float serial. */
-  async posSale(tierId: string, qty: number): Promise<{ float_serial: number; amount_minor: number; ccy: string }> {
+  /** Cash-gate sale OFFLINE (S8 sprint depth) — serialized float serial +
+   * anti-forgery receipt code + the reserved-walk-up seat guard (reserved
+   * lanes sell only what they own; scan-only lanes keep the S6 float). */
+  async posSale(tierId: string, qty: number): Promise<{ float_serial: number; amount_minor: number; ccy: string; receipt_code: string; seats_left: number }> {
     const tier = this.state.bootstrap.tiers.find((t) => t.id === tierId);
     if (!tier) throw new Error(`unknown tier: ${tierId}`);
+    const posSeats = this.state.bootstrap.pos_seats ?? 0;
+    if (posSeats > 0 && this.state.localSales >= posSeats) {
+      throw new Error(`offline seat reservation exhausted (${posSeats} seats) — switch to assisted/paper entry or re-bootstrap with a larger pool`);
+    }
     const serial = this.state.bootstrap.manifest.serial_start + this.state.localSales;
     this.state.localSales++;
     const amount = tier.price_minor * qty;
-    await this.push({ type: "pos_sale", lane: this.lane, float_serial: serial, tier_id: tierId, qty, amount_minor: amount, ccy: tier.ccy, sold_at: new Date().toISOString() });
-    return { float_serial: serial, amount_minor: amount, ccy: tier.ccy };
+    const receiptCode = await offlineReceiptCode(this.state.bootstrap.device_key, this.state.bootstrap.device.event_id, this.lane, serial);
+    await this.push({ type: "pos_sale", lane: this.lane, float_serial: serial, tier_id: tierId, qty, amount_minor: amount, ccy: tier.ccy, sold_at: new Date().toISOString(), receipt_code: receiptCode });
+    return { float_serial: serial, amount_minor: amount, ccy: tier.ccy, receipt_code: receiptCode, seats_left: posSeats > 0 ? posSeats - this.state.localSales : -1 };
   }
 
   /** Assisted/paper entry (WCAG 2.1 AA — no fan turned away). */

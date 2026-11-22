@@ -1,0 +1,209 @@
+{
+ "run": {
+  "date": "2026-11-22T00:29:10.622Z",
+  "fans": 500,
+  "ramp_ms": 8000,
+  "workers": 160,
+  "smoke": true,
+  "wall_sec": 10,
+  "slug": "burst-s8-10k",
+  "total_inventory": 340,
+  "posture": "RELEASE GATE — crowd + bot storm + live box office"
+ },
+ "outcomes": {
+  "completed": 279,
+  "sold_out": 221
+ },
+ "requests": {
+  "total": 2116,
+  "statuses": {
+   "200": 799,
+   "201": 1070,
+   "403": 20,
+   "409": 225,
+   "429": 2
+  }
+ },
+ "latency_ms": {
+  "endpoints_p95": {
+   "GET /api/:id": 1,
+   "POST /api/admin/:id": 7,
+   "GET /api/admin/:id/burst-s8-10k": 157,
+   "GET /api/:id/burst-s8-10k": 0,
+   "GET /api/ops/stats": 158,
+   "GET /api/:id/replay": 157,
+   "POST /api/:id": 1,
+   "POST /api/holds": 1,
+   "POST /api/:id/intents": 1,
+   "POST /api/:id/pay": 1,
+   "POST /api/pos/shift": 1,
+   "POST /api/pos/sale": 2,
+   "GET /api/pos/:id/63": 0,
+   "GET /api/pos/:id/64": 1,
+   "GET /api/pos/:id/65": 1,
+   "GET /api/pos/:id/66": 1,
+   "GET /api/admin/:id": 1,
+   "POST /api/pos/shift/close": 2
+  },
+  "endpoints_max": {
+   "GET /api/:id": 312,
+   "POST /api/admin/:id": 7,
+   "GET /api/admin/:id/burst-s8-10k": 157,
+   "GET /api/:id/burst-s8-10k": 0,
+   "GET /api/ops/stats": 158,
+   "GET /api/:id/replay": 157,
+   "POST /api/:id": 10,
+   "POST /api/holds": 6,
+   "POST /api/:id/intents": 4,
+   "POST /api/:id/pay": 3,
+   "POST /api/pos/shift": 1,
+   "POST /api/pos/sale": 2,
+   "GET /api/pos/:id/63": 0,
+   "GET /api/pos/:id/64": 1,
+   "GET /api/pos/:id/65": 1,
+   "GET /api/pos/:id/66": 1,
+   "GET /api/admin/:id": 1,
+   "POST /api/pos/shift/close": 2
+  },
+  "queue_wait": {
+   "p50": 0,
+   "p95": 0,
+   "max": 0
+  },
+  "checkout_segment": {
+   "p50": 2,
+   "p95": 2,
+   "p99": 3,
+   "max": 6
+  },
+  "arrival_delay_behind_ramp_p95_ms": -383
+ },
+ "probe": {
+  "samples": 2,
+  "violations": 0
+ },
+ "fraud_v1": {
+  "attempts": 28,
+  "blocked429": 2,
+  "blocked403": 20,
+  "passed": 6,
+  "errors": [],
+  "fraudEvents": 2,
+  "paidFromBlocked": 0,
+  "verdict": "BOTS BLOCKED",
+  "false_positives_on_honest_fans": 0,
+  "bots_blocked": true
+ },
+ "pos": {
+  "sales": 4,
+  "totalMinor": 10000,
+  "receipts": 4,
+  "byteIdentical": 4,
+  "ledgerCash": 10000,
+  "drawer": 10000,
+  "ok": true,
+  "errors": []
+ },
+ "zero_oversell": {
+  "conservation": {
+   "GA Field": {
+    "initial": 280,
+    "remaining": 0,
+    "sold": 280,
+    "held": 0,
+    "ok": true
+   },
+   "Golden Circle": {
+    "initial": 60,
+    "remaining": 0,
+    "sold": 60,
+    "held": 0,
+    "ok": true
+   }
+  },
+  "conservation_ok": true,
+  "negative_inventory_rows": 0,
+  "ledger_invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "details": {
+    "journal_len": 1411,
+    "unbalanced_events": [],
+    "negative_accounts": [],
+    "refund_violations": []
+   }
+  }
+ },
+ "errors": {
+  "unexpected": 0,
+  "bot_anomalies": []
+ },
+ "timeline": [
+  {
+   "second": 0,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 63,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 1,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 62,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 2,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 63,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 3,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 46,
+   "soldOut": 16,
+   "errors": 0
+  },
+  {
+   "second": 4,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 45,
+   "soldOut": 18,
+   "errors": 0
+  },
+  {
+   "second": 5,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 62,
+   "errors": 0
+  },
+  {
+   "second": 6,
+   "arrivals": 63,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 63,
+   "errors": 0
+  },
+  {
+   "second": 7,
+   "arrivals": 62,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 62,
+   "errors": 0
+  }
+ ]
+}

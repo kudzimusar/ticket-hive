@@ -85,7 +85,8 @@ export function GateConsole() {
   /* cash + paper */
   const [posTier, setPosTier] = useState("");
   const [posQty, setPosQty] = useState(1);
-  const [lastSale, setLastSale] = useState<{ float_serial: number; amount_minor: number; ccy: string } | null>(null);
+  const [posSeats, setPosSeats] = useState("");
+  const [lastSale, setLastSale] = useState<{ float_serial: number; amount_minor: number; ccy: string; receipt_code?: string; seats_left?: number } | null>(null);
 
   /* sync + housekeeping */
   const [syncBusy, setSyncBusy] = useState(false);
@@ -120,7 +121,7 @@ export function GateConsole() {
       const r = await engineFetch<{ bootstrap: FieldBootstrap }>("/api/field/bootstrap", {
         method: "POST",
         role: "staff",
-        body: { lane: lane.trim(), steward_id: steward.trim() },
+        body: { lane: lane.trim(), steward_id: steward.trim(), ...(posSeats.trim() ? { pos_seats: Math.max(0, Math.floor(Number(posSeats))) } : {}) },
       });
       const d = new FieldDeviceClient(r.bootstrap);
       setDevice(d);
@@ -298,6 +299,16 @@ export function GateConsole() {
                 />
               </div>
             </div>
+            <div>
+              <label htmlFor="sc-pos-seats" className="text-xs font-mono text-[#8A7A5C]">
+                Walk-up seats to reserve for this lane's POS (optional, S8)
+              </label>
+              <Input
+                id="sc-pos-seats" value={posSeats} onChange={(e) => setPosSeats(e.target.value)} inputMode="numeric"
+                placeholder="e.g. 8 — the offline device then sells ONLY these seats"
+                className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC] font-mono mt-1"
+              />
+            </div>
             {error && <p className="text-sm text-[#F0A8AC]" role="alert">{error}</p>}
             <Button
               className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11"
@@ -470,9 +481,21 @@ export function GateConsole() {
             </Button>
           </div>
           {lastSale && (
-            <p className="text-xs text-[#8A7A5C] font-mono">
-              float serial #{lastSale.float_serial} · {fmtMinor(lastSale.amount_minor, lastSale.ccy)} — serialized, no gaps
-            </p>
+            <div className="rounded-lg border border-[#3A2E1E] bg-[#221A12] px-3 py-2 space-y-1">
+              <p className="text-xs text-[#8A7A5C] font-mono">
+                float serial #{lastSale.float_serial} · {fmtMinor(lastSale.amount_minor, lastSale.ccy)} — serialized, no gaps
+              </p>
+              {lastSale.receipt_code && (
+                <p className="text-xs text-[#C9B896] font-mono">
+                  receipt code <span className="text-[#F6C453] tracking-[0.2em]">{lastSale.receipt_code}</span> — printed on the ESC/POS receipt; the engine verifies it at sync (a forged code 422s)
+                </p>
+              )}
+              {typeof lastSale.seats_left === "number" && lastSale.seats_left >= 0 && (
+                <p className="text-[11px] text-[#6E6148] font-mono">
+                  reserved walk-up pool: {lastSale.seats_left} seat(s) left — the device sells only what it owns
+                </p>
+              )}
+            </div>
           )}
           <Button
             variant="outline" onClick={() => void doPaperEntry()}

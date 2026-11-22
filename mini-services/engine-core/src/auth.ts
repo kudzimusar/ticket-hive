@@ -39,6 +39,8 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/field/closeout": "staff",
   "GET /api/field/exceptions": "staff",
   "POST /api/field/exceptions": "staff",
+  "POST /api/pos": "staff",
+  "GET /api/pos": "staff",
   "GET /api/ops/stats": "admin",
   "GET /api/ops/reconciliation": "admin",
   "GET /api/ops/drills": "admin",
@@ -55,6 +57,10 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/admin/recon": "admin",
   "POST /api/admin/recon/run": "admin",
   "POST /api/admin/recon-plant": "admin",
+  "GET /api/admin/payouts": "admin",
+  "POST /api/admin/payouts": "admin",
+  "GET /api/admin/payout-metrics": "admin",
+  "GET /api/admin/fraud-metrics": "admin",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

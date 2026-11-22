@@ -67,6 +67,12 @@ interface ReversalRow {
   lines: { account: string; amount: number }[];
 }
 
+interface PayoutRow {
+  seq: number;
+  payout_id: string;
+  amount: number;
+}
+
 export interface SettlementSheet {
   event: {
     id: string;
@@ -92,6 +98,8 @@ export interface SettlementSheet {
     wht_minor: number;
     artist_payable_minor: number;
     venue_payable_minor: number;
+    promoter_earned_minor: number;
+    payouts_executed_minor: number;
     promoter_payable_minor: number;
     identity_diff_minor: number;
   };
@@ -166,7 +174,17 @@ function eventMoneyFacts(eventId: string) {
         .all(...paymentIds) as (ReversalRow & { lines: string })[]).map((r) => ({ ...r, lines: JSON.parse(r.lines) as { account: string; amount: number }[] }))
     : [];
 
-  return { captures, accruals, refunds, reversals };
+  // S8: executed payouts scoped to the event (payout_executed carries
+  // event_id since S8) net the promoter payable in BOTH equalities
+  const payouts: PayoutRow[] = db
+    .query(
+      `SELECT seq, json_extract(payload_json, '$.payout_id') AS payout_id,
+              json_extract(payload_json, '$.amount') AS amount
+       FROM ledger_events WHERE kind = 'payout_executed' AND json_extract(payload_json, '$.event_id') = ? ORDER BY seq`,
+    )
+    .all(eventId) as PayoutRow[];
+
+  return { captures, accruals, refunds, reversals, payouts };
 }
 
 /** Live settlement sheet for one event — every line derived from the journal. */
@@ -174,7 +192,7 @@ export function settlementSheet(eventId: string): SettlementSheet {
   const event = db.query("SELECT * FROM events WHERE id = ?").get(eventId) as any;
   if (!event) throw new SettlementError("NOT_FOUND", "event not found", 404);
 
-  const { captures, accruals, refunds, reversals } = eventMoneyFacts(eventId);
+  const { captures, accruals, refunds, reversals, payouts } = eventMoneyFacts(eventId);
 
   // ---- sheet lines from the posted payload facts ----
   const gross = captures.reduce((a, c) => a + c.amount, 0);
@@ -212,11 +230,19 @@ export function settlementSheet(eventId: string): SettlementSheet {
   const venueNet = venueFee - reversalBy("Venue.Payable");
   const railNet = railFee - reversalBy("RailClearing.Psp.Fee");
 
-  // identity: net sales − every other net == promoter payable, EXACTLY
-  const identityDiff = net - platformNet - railNet - vatNet - whtNet - artistNet - venueNet - promoterNet;
+  // S8: executed payouts reduce the OUTSTANDING promoter payable; earned is
+  // the accrual-derived number (what the event generated for the promoter)
+  const payoutsExecuted = payouts.reduce((a, p) => a + p.amount, 0);
+  const promoterEarned = promoterNet;
+  const promoterOutstanding = promoterNet - payoutsExecuted;
 
-  // ---- ledger check: event-scoped posting balances (cr − dr) ----
-  const seqs = [...captures, ...accruals, ...refunds, ...reversals].map((x) => x.seq);
+  // identity: net sales − every other net − promoter paid − promoter still
+  // owed == 0, EXACTLY (after a payout, the paid leg carries the term; before
+  // it, the outstanding leg does — the identity holds across the payout)
+  const identityDiff = net - platformNet - railNet - vatNet - whtNet - artistNet - venueNet - promoterOutstanding - payoutsExecuted;
+
+  // ---- ledger check: event-scoped posting balances (cr − dr), payouts included ----
+  const seqs = [...captures, ...accruals, ...refunds, ...reversals, ...payouts].map((x) => x.seq);
   const byAccount = new Map<string, number>();
   if (seqs.length) {
     const rows = db
@@ -225,7 +251,7 @@ export function settlementSheet(eventId: string): SettlementSheet {
     for (const r of rows) byAccount.set(r.account, r.cr - r.dr);
   }
   const ledgerPromoter = byAccount.get("Promoter.Payable") ?? 0;
-  const diff = promoterNet - ledgerPromoter;
+  const diff = promoterOutstanding - ledgerPromoter;
 
   // ---- comps memo (face value, no money rows) ----
   const compRows = db
@@ -257,12 +283,14 @@ export function settlementSheet(eventId: string): SettlementSheet {
       wht_minor: whtNet,
       artist_payable_minor: artistNet,
       venue_payable_minor: venueNet,
-      promoter_payable_minor: promoterNet,
+      promoter_earned_minor: promoterEarned,
+      payouts_executed_minor: payoutsExecuted,
+      promoter_payable_minor: promoterOutstanding,
       identity_diff_minor: identityDiff,
     },
     ledger_check: {
       by_account: [...byAccount.entries()].map(([account, net_minor]) => ({ account, net_minor })),
-      sheet_promoter_payable_minor: promoterNet,
+      sheet_promoter_payable_minor: promoterOutstanding,
       ledger_promoter_payable_minor: ledgerPromoter,
       diff_minor: diff,
       equals_ledger_to_cent: diff === 0,

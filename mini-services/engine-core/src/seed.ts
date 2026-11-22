@@ -331,6 +331,10 @@ export function seed() {
   const all = [...EVENTS, ...GEN];
   const tx = db.transaction(() => {
     for (const table of [
+      // S8 POS/payout/fraud state (children first — they reference events,
+      // tiers and users, which are reset below). drill_runs and recon_runs
+      // stay immune: the immutable evidence vaults.
+      "payouts", "fraud_events",
       // S7 door-list/comps state (children first — they reference events,
       // tiers and allocations, which are reset below)
       "door_list_entries", "comp_requests",
@@ -388,13 +392,13 @@ export function seed() {
       }
     }
 
-    for (const rail of ["paynow", "paystack", "stripe", "paypal", "ozow"]) {
+    for (const rail of ["paynow", "paystack", "stripe", "paypal", "ozow", "cash"]) {
       db.run("INSERT INTO rails_state (rail) VALUES (?)", [rail]);
     }
   });
   tx();
   const seated = all.filter((e) => e.venue_map?.kind === "seated").length;
-  console.log(`[seed] ${all.length} events (${EVENTS.length} curated + ${GEN.length} generated · ${seated} seated venue maps) · 4 RBAC users · schema v1.1 ready at ${now()}`);
+  console.log(`[seed] ${all.length} events (${EVENTS.length} curated + ${GEN.length} generated · ${seated} seated venue maps) · 5 RBAC users · cash rail + schema v1.7 ready at ${now()}`);
 }
 
 /** Boot path: destructive seed ONLY when the database is empty. `bun --hot`

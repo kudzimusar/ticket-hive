@@ -1,0 +1,564 @@
+{
+ "run": {
+  "date": "2026-11-22T00:31:24.098Z",
+  "fans": 10000,
+  "ramp_ms": 30000,
+  "workers": 160,
+  "smoke": false,
+  "wall_sec": 116,
+  "slug": "burst-s8-10k",
+  "total_inventory": 2500,
+  "posture": "RELEASE GATE — crowd + bot storm + live box office"
+ },
+ "outcomes": {
+  "completed": 1983,
+  "sold_out": 8017
+ },
+ "requests": {
+  "total": 35766,
+  "statuses": {
+   "200": 13829,
+   "201": 12879,
+   "202": 1103,
+   "403": 20,
+   "409": 7933,
+   "429": 2
+  }
+ },
+ "latency_ms": {
+  "endpoints_p95": {
+   "GET /api/:id": 195,
+   "POST /api/admin/:id": 6,
+   "GET /api/admin/:id/burst-s8-10k": 6988,
+   "GET /api/:id/burst-s8-10k": 13,
+   "GET /api/ops/stats": 7266,
+   "GET /api/:id/replay": 7148,
+   "POST /api/:id": 199,
+   "POST /api/holds": 199,
+   "POST /api/:id/intents": 76,
+   "POST /api/:id/pay": 83,
+   "POST /api/pos/shift": 28,
+   "POST /api/pos/sale": 5383,
+   "GET /api/pos/:id/67": 57,
+   "GET /api/queue/:id": 8376,
+   "GET /api/pos/:id/68": 17,
+   "GET /api/pos/:id/69": 3,
+   "GET /api/pos/:id/70": 48,
+   "GET /api/pos/:id/71": 1,
+   "GET /api/pos/:id/72": 1,
+   "GET /api/pos/:id/73": 1,
+   "GET /api/pos/:id/74": 51,
+   "GET /api/admin/:id": 16,
+   "POST /api/pos/shift/close": 23
+  },
+  "endpoints_max": {
+   "GET /api/:id": 7183,
+   "POST /api/admin/:id": 6,
+   "GET /api/admin/:id/burst-s8-10k": 6988,
+   "GET /api/:id/burst-s8-10k": 13,
+   "GET /api/ops/stats": 7266,
+   "GET /api/:id/replay": 7148,
+   "POST /api/:id": 7184,
+   "POST /api/holds": 7184,
+   "POST /api/:id/intents": 170,
+   "POST /api/:id/pay": 178,
+   "POST /api/pos/shift": 28,
+   "POST /api/pos/sale": 5383,
+   "GET /api/pos/:id/67": 57,
+   "GET /api/queue/:id": 9351,
+   "GET /api/pos/:id/68": 17,
+   "GET /api/pos/:id/69": 3,
+   "GET /api/pos/:id/70": 48,
+   "GET /api/pos/:id/71": 1,
+   "GET /api/pos/:id/72": 1,
+   "GET /api/pos/:id/73": 1,
+   "GET /api/pos/:id/74": 51,
+   "GET /api/admin/:id": 16,
+   "POST /api/pos/shift/close": 23
+  },
+  "queue_wait": {
+   "p50": 1716,
+   "p95": 14082,
+   "max": 16894
+  },
+  "checkout_segment": {
+   "p50": 23,
+   "p95": 151,
+   "p99": 162,
+   "max": 235
+  },
+  "arrival_delay_behind_ramp_p95_ms": 82420
+ },
+ "probe": {
+  "samples": 8,
+  "violations": 0
+ },
+ "fraud_v1": {
+  "attempts": 28,
+  "blocked429": 2,
+  "blocked403": 20,
+  "passed": 6,
+  "errors": [],
+  "fraudEvents": 2,
+  "paidFromBlocked": 0,
+  "verdict": "BOTS BLOCKED",
+  "false_positives_on_honest_fans": 0,
+  "bots_blocked": true
+ },
+ "pos": {
+  "sales": 8,
+  "totalMinor": 20000,
+  "receipts": 8,
+  "byteIdentical": 8,
+  "ledgerCash": 20000,
+  "drawer": 20000,
+  "ok": true,
+  "errors": []
+ },
+ "zero_oversell": {
+  "conservation": {
+   "GA Field": {
+    "initial": 2000,
+    "remaining": 0,
+    "sold": 2000,
+    "held": 0,
+    "ok": true
+   },
+   "Golden Circle": {
+    "initial": 500,
+    "remaining": 0,
+    "sold": 500,
+    "held": 0,
+    "ok": true
+   }
+  },
+  "conservation_ok": true,
+  "negative_inventory_rows": 0,
+  "ledger_invariants": {
+   "journal_monotonic": true,
+   "postings_balanced": true,
+   "no_negative_balances": true,
+   "refunds_within_captured": true,
+   "details": {
+    "journal_len": 9947,
+    "unbalanced_events": [],
+    "negative_accounts": [],
+    "refund_violations": []
+   }
+  }
+ },
+ "errors": {
+  "unexpected": 0,
+  "bot_anomalies": []
+ },
+ "timeline": [
+  {
+   "second": 0,
+   "arrivals": 334,
+   "admitted": 0,
+   "completed": 285,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 1,
+   "arrivals": 333,
+   "admitted": 1,
+   "completed": 283,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 2,
+   "arrivals": 308,
+   "admitted": 52,
+   "completed": 247,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 3,
+   "arrivals": 76,
+   "admitted": 77,
+   "completed": 76,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 4,
+   "arrivals": 56,
+   "admitted": 56,
+   "completed": 56,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 5,
+   "arrivals": 1,
+   "admitted": 0,
+   "completed": 1,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 8,
+   "arrivals": 110,
+   "admitted": 81,
+   "completed": 110,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 9,
+   "arrivals": 66,
+   "admitted": 68,
+   "completed": 66,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 10,
+   "arrivals": 70,
+   "admitted": 68,
+   "completed": 70,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 11,
+   "arrivals": 52,
+   "admitted": 53,
+   "completed": 52,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 12,
+   "arrivals": 39,
+   "admitted": 38,
+   "completed": 39,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 13,
+   "arrivals": 13,
+   "admitted": 13,
+   "completed": 13,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 19,
+   "arrivals": 91,
+   "admitted": 74,
+   "completed": 91,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 20,
+   "arrivals": 33,
+   "admitted": 34,
+   "completed": 33,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 21,
+   "arrivals": 105,
+   "admitted": 104,
+   "completed": 105,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 22,
+   "arrivals": 46,
+   "admitted": 47,
+   "completed": 46,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 23,
+   "arrivals": 35,
+   "admitted": 34,
+   "completed": 35,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 24,
+   "arrivals": 15,
+   "admitted": 15,
+   "completed": 15,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 33,
+   "arrivals": 77,
+   "admitted": 77,
+   "completed": 77,
+   "soldOut": 0,
+   "errors": 0
+  },
+  {
+   "second": 34,
+   "arrivals": 265,
+   "admitted": 0,
+   "completed": 251,
+   "soldOut": 14,
+   "errors": 0
+  },
+  {
+   "second": 35,
+   "arrivals": 222,
+   "admitted": 83,
+   "completed": 32,
+   "soldOut": 190,
+   "errors": 0
+  },
+  {
+   "second": 36,
+   "arrivals": 547,
+   "admitted": 43,
+   "completed": 0,
+   "soldOut": 547,
+   "errors": 0
+  },
+  {
+   "second": 37,
+   "arrivals": 518,
+   "admitted": 1,
+   "completed": 0,
+   "soldOut": 518,
+   "errors": 0
+  },
+  {
+   "second": 38,
+   "arrivals": 413,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 413,
+   "errors": 0
+  },
+  {
+   "second": 45,
+   "arrivals": 56,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 56,
+   "errors": 0
+  },
+  {
+   "second": 52,
+   "arrivals": 80,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 80,
+   "errors": 0
+  },
+  {
+   "second": 53,
+   "arrivals": 442,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 442,
+   "errors": 0
+  },
+  {
+   "second": 54,
+   "arrivals": 402,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 402,
+   "errors": 0
+  },
+  {
+   "second": 55,
+   "arrivals": 441,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 441,
+   "errors": 0
+  },
+  {
+   "second": 56,
+   "arrivals": 403,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 403,
+   "errors": 0
+  },
+  {
+   "second": 57,
+   "arrivals": 362,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 362,
+   "errors": 0
+  },
+  {
+   "second": 58,
+   "arrivals": 6,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 6,
+   "errors": 0
+  },
+  {
+   "second": 65,
+   "arrivals": 48,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 48,
+   "errors": 0
+  },
+  {
+   "second": 72,
+   "arrivals": 298,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 298,
+   "errors": 0
+  },
+  {
+   "second": 73,
+   "arrivals": 340,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 340,
+   "errors": 0
+  },
+  {
+   "second": 74,
+   "arrivals": 311,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 311,
+   "errors": 0
+  },
+  {
+   "second": 75,
+   "arrivals": 326,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 326,
+   "errors": 0
+  },
+  {
+   "second": 76,
+   "arrivals": 319,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 319,
+   "errors": 0
+  },
+  {
+   "second": 77,
+   "arrivals": 118,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 118,
+   "errors": 0
+  },
+  {
+   "second": 84,
+   "arrivals": 48,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 48,
+   "errors": 0
+  },
+  {
+   "second": 91,
+   "arrivals": 169,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 169,
+   "errors": 0
+  },
+  {
+   "second": 92,
+   "arrivals": 311,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 311,
+   "errors": 0
+  },
+  {
+   "second": 93,
+   "arrivals": 306,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 306,
+   "errors": 0
+  },
+  {
+   "second": 94,
+   "arrivals": 301,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 301,
+   "errors": 0
+  },
+  {
+   "second": 95,
+   "arrivals": 297,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 297,
+   "errors": 0
+  },
+  {
+   "second": 96,
+   "arrivals": 216,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 216,
+   "errors": 0
+  },
+  {
+   "second": 103,
+   "arrivals": 54,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 54,
+   "errors": 0
+  },
+  {
+   "second": 110,
+   "arrivals": 49,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 50,
+   "errors": 0
+  },
+  {
+   "second": 111,
+   "arrivals": 279,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 278,
+   "errors": 0
+  },
+  {
+   "second": 112,
+   "arrivals": 193,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 285,
+   "errors": 0
+  },
+  {
+   "second": 113,
+   "arrivals": 0,
+   "admitted": 0,
+   "completed": 0,
+   "soldOut": 68,
+   "errors": 0
+  }
+ ]
+}

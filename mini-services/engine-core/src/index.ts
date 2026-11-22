@@ -23,6 +23,9 @@ import {
 import { adjudicateException, fieldBootstrap, fieldCloseout, fieldSync, FieldSyncError, verifyDeviceChain } from "./field";
 import { CompsError, decideComp, doorList, listCompRequests, promoterPulse, requestComps } from "./comps";
 import { SettlementError, settlementExactness, settlementSheet } from "./settlement";
+import { posReceipt, posSale as posSaleCore, posShiftClose, posShiftOpen, posShiftStatus, PosError } from "./pos";
+import { approvePayout, listPayouts, payoutMetrics, preparePayout, PayoutError } from "./payout";
+import { checkOrderVelocity, fraudMetrics, recordCaptchaAttempt } from "./fraud";
 import { DRILL_CATALOG, runDrill } from "./drills";
 
 const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
@@ -326,6 +329,13 @@ route("POST", "/api/orders", ({ body, user }) => {
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
   if (!tier) return err("INVALID_EVENT", "tier not found", 400);
   const qty = Math.max(1, Math.min(tier.per_order_limit, Number(body?.qty ?? 1)));
+  // fraud v1 screen (S8): blocklist + per-token velocity on the unsupervised
+  // online channel — POS is the supervised staff path and never lands here
+  const deviceToken = String(body?.device_token ?? "anon");
+  const fraud = checkOrderVelocity(deviceToken);
+  if (!fraud.ok) {
+    return err(fraud.reason === "BLOCKED" ? "FRAUD_BLOCKED" : "FRAUD_VELOCITY", fraud.detail, fraud.reason === "BLOCKED" ? 403 : 429);
+  }
   // waiting room: bounded admission to origin (view 14 S3)
   const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
   const orderId = `ord_${randomBytes(8).toString("hex")}`;
@@ -338,7 +348,7 @@ route("POST", "/api/orders", ({ body, user }) => {
   if (activeHolds >= WAITING_ROOM_THRESHOLD || queueDepth > 0) {
     const position = ((db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c) + 1;
     db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-      [orderId, correlationId, event.id, tier.id, qty, "NEW", body?.device_token ?? "anon", user.id, now(), now()]);
+      [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, user.id, now(), now()]);
     const ticketId = `qt_${randomBytes(6).toString("hex")}`;
     // randomized entry (view 28): the entry number is informational; admission
     // order is the private lottery key — arrival order ≠ admission order
@@ -347,7 +357,7 @@ route("POST", "/api/orders", ({ body, user }) => {
     return json({ queued: true, queue_ticket_id: ticketId, position, order_id: orderId }, 202);
   }
   db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-    [orderId, correlationId, event.id, tier.id, qty, "NEW", body?.device_token ?? "anon", user.id, now(), now()]);
+    [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, user.id, now(), now()]);
   return json({ queued: false, order: orderView(orderId) }, 201);
 });
 
@@ -401,6 +411,9 @@ route("POST", "/api/holds", ({ body, user }) => {
   // captcha gate
   const captcha = db.query("SELECT * FROM captcha WHERE id = ?").get(body?.captcha_id) as any;
   if (!captcha || captcha.used || captcha.answer !== String(body?.captcha_answer ?? "").trim()) {
+    // fraud v1 (S8): wrong answers on one challenge are counted — three =
+    // scripted guessing, the challenge is invalidated + filed
+    if (captcha && !captcha.used) recordCaptchaAttempt(captcha.id, order.device_token, false);
     return err("CAPTCHA_FAILED", "captcha gate failed (view 12)", 400);
   }
   // per-payment-token purchase limit (view 14 S3)
@@ -585,8 +598,9 @@ route("POST", "/api/field/bootstrap", ({ body }) => {
     if (!latest) return err("NOT_FOUND", "no event with active rights to bootstrap a device against", 404);
     eventId = latest.event_id;
   }
+  const posSeats = Math.max(0, Math.floor(Number(body?.pos_seats ?? 0)) || 0);
   try {
-    return json({ bootstrap: fieldBootstrap(eventId, lane, stewardId) });
+    return json({ bootstrap: fieldBootstrap(eventId, lane, stewardId, posSeats) });
   } catch (e) {
     return err("BOOTSTRAP_FAILED", e instanceof Error ? e.message : "bootstrap failed", 400);
   }
@@ -874,6 +888,106 @@ route("GET", "/api/promoter/pulse", ({ url }) => {
     throw e;
   }
 });
+
+/* -- S8: box-office POS + ESC/POS receipts (staff; Phase 1 plan view 9) -- */
+
+route("POST", "/api/pos/shift", ({ body }) => {
+  const eventId = String(body?.event_id ?? "");
+  const lane = String(body?.lane ?? "box-office").trim() || "box-office";
+  try {
+    return json({ shift: posShiftOpen(eventId, lane) }, 201);
+  } catch (e) {
+    if (e instanceof PosError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/pos/shift", ({ url }) => {
+  const eventId = url.searchParams.get("event_id");
+  const lane = url.searchParams.get("lane") ?? "box-office";
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  try {
+    return json({ shift: posShiftStatus(eventId, lane) });
+  } catch (e) {
+    if (e instanceof PosError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("POST", "/api/pos/sale", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "staff authentication required", 401);
+  try {
+    const result = posSaleCore({
+      event_id: String(body?.event_id ?? ""),
+      tier_id: String(body?.tier_id ?? ""),
+      qty: Number(body?.qty ?? 1),
+      lane: String(body?.lane ?? "box-office").trim() || "box-office",
+      operatorName: user.name,
+      operatorUserId: user.id,
+      tender: {
+        kind: body?.tender === "CARD" ? "CARD" : "CASH",
+        tenderedMinor: body?.tendered_minor !== undefined && body?.tendered_minor !== null ? Number(body.tendered_minor) : undefined,
+      },
+      buyerName: body?.buyer_name ? String(body.buyer_name) : undefined,
+    });
+    return json(result, 201);
+  } catch (e) {
+    if (e instanceof PosError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("POST", "/api/pos/shift/close", ({ body }) => {
+  const eventId = String(body?.event_id ?? "");
+  const lane = String(body?.lane ?? "box-office").trim() || "box-office";
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  try {
+    return json(posShiftClose(eventId, lane));
+  } catch (e) {
+    if (e instanceof PosError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/pos/receipt/:id", ({ params }) => {
+  try {
+    return json(posReceipt(Number(params.id)));
+  } catch (e) {
+    if (e instanceof PosError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+/* -- S8: T+3 payouts (admin; dual control) + fraud v1 metrics -- */
+
+route("GET", "/api/admin/payouts", ({ url }) => {
+  return json({ payouts: listPayouts(url.searchParams.get("event_id") ?? undefined) });
+});
+
+route("POST", "/api/admin/payouts/prepare", ({ body }) => {
+  const eventId = String(body?.event_id ?? "");
+  if (!eventId) return err("BAD_REQUEST", "event_id is required", 400);
+  try {
+    return json({ payout: preparePayout(eventId, { dryRun: !!body?.dry_run }) }, 201);
+  } catch (e) {
+    if (e instanceof PayoutError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("POST", "/api/admin/payouts/:id/approve", ({ params, user }) => {
+  if (!user) return err("FORBIDDEN", "admin required", 403);
+  try {
+    return json({ payout: approvePayout(params.id, user) });
+  } catch (e) {
+    if (e instanceof PayoutError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/admin/payout-metrics", () => json(payoutMetrics()));
+
+route("GET", "/api/admin/fraud-metrics", () => json(fraudMetrics()));
 
 /* -- ops & ledger (admin) -- */
 
@@ -1244,7 +1358,7 @@ route("GET", "/api/ops/drills", () => {
 
 route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
   const id = params.id.toUpperCase();
-  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1, FD1, S6, S7)`, 404);
+  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1, FD1, S6, S7, S8)`, 404);
   const report = await runDrill(id);
   return json({ report }, report.verdict === "PASS" ? 201 : 200);
 });
@@ -1509,6 +1623,7 @@ const server = Bun.serve({
 
 /** Map a concrete path to its guarded route key (e.g. /api/orders/x → none). */
 function normalizePath(path: string): string {
+  if (path.startsWith("/api/pos")) return "/api/pos";
   if (path.startsWith("/api/promoter/allocations")) return "/api/promoter/allocations";
   if (path.startsWith("/api/promoter")) return "/api/promoter/events";
   if (path.startsWith("/api/gate/scan")) return "/api/gate/scan";
@@ -1530,6 +1645,9 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/admin/recon-plant")) return "/api/admin/recon-plant";
   if (path.startsWith("/api/admin/recon")) return "/api/admin/recon";
   if (path.startsWith("/api/admin/loadtest-event")) return "/api/admin/loadtest-event";
+  if (path.startsWith("/api/admin/payout-metrics")) return "/api/admin/payout-metrics";
+  if (path.startsWith("/api/admin/fraud-metrics")) return "/api/admin/fraud-metrics";
+  if (path.startsWith("/api/admin/payouts")) return "/api/admin/payouts";
   return path;
 }
 

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { S7PromoterOps } from "@/components/promoter/s7-promoter-ops";
+import { S8PosPayout } from "@/components/promoter/s8-pos-payout";
 import {
   engineFetch,
   fmtDate,
@@ -826,6 +827,11 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
       {/* S7: live promoter dashboard · door lists + dual-control comps · settlement sheets */}
       <S7PromoterOps
         events={(events ?? []).map((e) => ({ id: e.id, slug: e.slug, title: e.title, city: e.city, currency: e.currency }))}
+      />
+
+      {/* S8: box-office POS + ESC/POS receipts · T+3 payouts · fraud v1 (the release gate) */}
+      <S8PosPayout
+        events={(events ?? []).map((e) => ({ id: e.id, slug: e.slug, title: e.title, city: e.city, market: e.market, currency: e.currency }))}
       />
     </div>
   );

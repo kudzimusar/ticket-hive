@@ -24,6 +24,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { db, now } from "./db";
 import { ISSUER_KEY, OFFLINE_VALIDITY_SECS, verifyCode } from "./pass";
+import { posSale } from "./pos";
 
 export const FIELD_CONFLICT_WINDOW_SECS = 120; // edge/sync.rs CONFLICT_WINDOW_SECS
 const MANIFEST_VALIDITY_HOURS = 6; // pass/manifest.rs test posture: event-length window
@@ -108,12 +109,21 @@ export interface BootstrapResponse {
   manifest: AdmissionManifest;
   tiers: { id: string; name: string; price_minor: number; ccy: string }[];
   offline_valid_until: string;
+  /** S8: reserved walk-up inventory for offline POS sales on this lane — the
+   * device sells ONLY what it owns (allocation kind 'POS'); 0 = scan-only. */
+  pos_seats: number;
+  pos_tier_id: string | null;
 }
 
 /** Provision a field device for one event + lane: signed key-set snapshot,
  * revocation snapshot, the signed admission manifest (serialized float) and
- * the POS price list. The device key signs the device's batch chain. */
-export function fieldBootstrap(eventId: string, lane: string, stewardId: string): BootstrapResponse {
+ * the POS price list. The device key signs the device's batch chain.
+ *
+ * S8: posSeats > 0 also reserves walk-up inventory for the lane (allocation
+ * kind 'POS' on the event's cheapest tier, guarded move out of saleable) so
+ * the offline POS can sell without seeing live inventory — zero oversell by
+ * construction across online + offline channels at once. */
+export function fieldBootstrap(eventId: string, lane: string, stewardId: string, posSeats = 0): BootstrapResponse {
   const event = db.query("SELECT venue, currency FROM events WHERE id = ?").get(eventId) as { venue: string; currency: string } | undefined;
   if (!event) throw new Error(`unknown event: ${eventId}`);
   const deviceId = `fd_${lane.replace(/[^a-z0-9]/gi, "")}_${randomBytes(4).toString("hex")}`;
@@ -152,6 +162,40 @@ export function fieldBootstrap(eventId: string, lane: string, stewardId: string)
     );
   }
 
+  // S8: reserve the lane's walk-up pool (idempotent per float; extends on
+  // re-bootstrap with a larger ask, never shrinks — seats already sold stay sold)
+  let posSeatsReserved = 0;
+  let posTierId: string | null = null;
+  {
+    const floatRow = db.query("SELECT id, pos_seats, allocation_id FROM cash_floats WHERE event_id = ? AND lane = ?").get(eventId, lane) as
+      | { id: number; pos_seats: number; allocation_id: string | null }
+      | undefined;
+    if (floatRow && posSeats > floatRow.pos_seats) {
+      const tier = db.query("SELECT id, name FROM tiers WHERE event_id = ? ORDER BY price_minor LIMIT 1").get(eventId) as { id: string; name: string } | undefined;
+      if (tier) {
+        const want = posSeats - floatRow.pos_seats;
+        const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [want, tier.id, want]);
+        if (res.changes === 1) {
+          const allocId = `alloc_pos_${randomBytes(5).toString("hex")}`;
+          db.run(
+            "INSERT INTO allocations (id, event_id, tier_id, kind, qty, released, issued, note, created_by, created_at) VALUES (?,?,?,?,?,0,0,?,?,?)",
+            [allocId, eventId, tier.id, "POS", posSeats, `POS float — ${lane} walk-up (${tier.name})`, stewardId, now()],
+          );
+          db.run("UPDATE cash_floats SET pos_seats = ?, allocation_id = ? WHERE id = ?", [posSeats, allocId, floatRow.id]);
+          posSeatsReserved = posSeats;
+          posTierId = tier.id;
+        } else {
+          throw new Error(`insufficient saleable inventory to reserve ${want} POS walk-up seats for lane ${lane}`);
+        }
+      }
+    } else if (floatRow) {
+      posSeatsReserved = floatRow.pos_seats;
+      posTierId = floatRow.allocation_id
+        ? ((db.query("SELECT tier_id FROM allocations WHERE id = ?").get(floatRow.allocation_id) as { tier_id: string } | undefined)?.tier_id ?? null)
+        : null;
+    }
+  }
+
   db.run(
     "INSERT INTO field_devices (id, event_id, lane, steward_id, device_key, bootstrapped_at) VALUES (?,?,?,?,?,?)",
     [deviceId, eventId, lane, stewardId, deviceKey, now()],
@@ -170,6 +214,8 @@ export function fieldBootstrap(eventId: string, lane: string, stewardId: string)
     manifest,
     tiers: tiers.map((t) => ({ ...t, ccy: event.currency })),
     offline_valid_until: new Date(Date.now() + OFFLINE_VALIDITY_SECS * 1000).toISOString(),
+    pos_seats: posSeatsReserved,
+    pos_tier_id: posTierId,
   };
 }
 
@@ -222,7 +268,7 @@ export interface FieldScanOutcome {
 
 export type FieldRecord =
   | { type: "scan"; right_id: string; lane: string; steward_id: string; result: FieldScanResult; classification: string; scanned_at: string }
-  | { type: "pos_sale"; lane: string; float_serial: number; tier_id: string; qty: number; amount_minor: number; ccy: string; sold_at: string }
+  | { type: "pos_sale"; lane: string; float_serial: number; tier_id: string; qty: number; amount_minor: number; ccy: string; sold_at: string; receipt_code?: string }
   | { type: "paper"; lane: string; note: string; recorded_at: string };
 
 /** Deterministic canonical serialization for the batch state digest —
@@ -258,6 +304,9 @@ export class FieldDevice {
   readonly revocations: { entries: { right_id: string; reason: string; revoked_at: string }[]; valid_until: string; snapshot_hash: string };
   readonly manifest: AdmissionManifest;
   readonly tiers: { id: string; name: string; price_minor: number; ccy: string }[];
+  /** S8: the lane's reserved walk-up seats (0 = scan-only device). */
+  readonly posSeats: number;
+  readonly eventId: string;
 
   /** append-only local log — every local action, never rewritten */
   readonly log: FieldRecord[] = [];
@@ -278,6 +327,8 @@ export class FieldDevice {
     this.revocations = boot.revocations;
     this.manifest = boot.manifest;
     this.tiers = boot.tiers;
+    this.posSeats = boot.pos_seats ?? 0;
+    this.eventId = boot.device.event_id;
     this.lastDigest = createHash("sha256").update(`${this.deviceId}|genesis`).digest("hex");
   }
 
@@ -330,15 +381,26 @@ export class FieldDevice {
     return { result: "ADMITTED", right_id: matched.right_id, classification: "first_scan", ...base };
   }
 
-  /** Cash-gate sale OFFLINE: consumes the next serialized float serial. */
-  posSale(tierId: string, qty: number): { float_serial: number; amount_minor: number; ccy: string } {
+  /** Cash-gate sale OFFLINE (S8 sprint depth): consumes the next serialized
+   * float serial, prints an anti-forgery receipt code (HMAC of the device key
+   * over event|lane|serial — the engine verifies it at sync), and stays
+   * inside the lane's RESERVED walk-up pool — the device sells only what it
+   * owns, so the house can never be oversold from two channels at once. */
+  posSale(tierId: string, qty: number): { float_serial: number; amount_minor: number; ccy: string; receipt_code: string; seats_left: number } {
     const tier = this.tiers.find((t) => t.id === tierId);
     if (!tier) throw new Error(`unknown tier: ${tierId}`);
+    // reserved lanes (posSeats > 0) sell ONLY what they own; scan-only lanes
+    // (S6 posture, posSeats 0) keep the serialized-float cash gate — their
+    // seats draw from live saleable at sync (guarded, conserving)
+    if (this.posSeats > 0 && this.localSales >= this.posSeats) {
+      throw new Error(`offline seat reservation exhausted (${this.posSeats} seats) — switch to assisted/paper entry or re-bootstrap with a larger pool`);
+    }
     const serial = this.manifest.serial_start + this.localSales;
     this.localSales++;
     const amount = tier.price_minor * qty;
-    this.push({ type: "pos_sale", lane: this.lane, float_serial: serial, tier_id: tierId, qty, amount_minor: amount, ccy: tier.ccy, sold_at: now() });
-    return { float_serial: serial, amount_minor: amount, ccy: tier.ccy };
+    const receiptCode = offlineReceiptCode(this.deviceKey, this.eventId, this.lane, serial);
+    this.push({ type: "pos_sale", lane: this.lane, float_serial: serial, tier_id: tierId, qty, amount_minor: amount, ccy: tier.ccy, sold_at: now(), receipt_code: receiptCode });
+    return { float_serial: serial, amount_minor: amount, ccy: tier.ccy, receipt_code: receiptCode, seats_left: this.posSeats - this.localSales };
   }
 
   /** Assisted/paper entry (WCAG 2.1 AA — no fan turned away for lacking a
@@ -395,6 +457,25 @@ export class FieldSyncError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** The offline POS receipt's anti-forgery code (device-key HMAC over
+ * event|lane|serial → 8 Crockford chars). The browser mirror computes the
+ * identical bytes with Web Crypto — this is the authority. */
+export function offlineReceiptCode(deviceKeyHex: string, eventId: string, lane: string, serial: number): string {
+  const mac = createHmac("sha256", Buffer.from(deviceKeyHex, "hex")).update(`${eventId}|${lane}|${serial}`).digest();
+  let code = "";
+  let acc = 0n;
+  let bits = 0;
+  for (const byte of mac.subarray(0, 6)) {
+    acc = (acc << 8n) | BigInt(byte);
+    bits += 8;
+    while (bits >= 5 && code.length < 8) {
+      bits -= 5;
+      code += "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[Number((acc >> BigInt(bits)) & 0x1fn)];
+    }
+  }
+  return code;
 }
 
 /** Causal upload on reconnect: verify the batch chain (tamper evidence),
@@ -501,10 +582,31 @@ export function fieldSync(batch: SignedBatch): SyncResult {
       if (record.float_serial !== float.serial_next) {
         throw new FieldSyncError(`float serial violation on lane ${record.lane}: expected ${float.serial_next}, got ${record.float_serial} (serialized float — no gaps, no dupes)`, 422);
       }
-      db.run(
-        "INSERT INTO pos_sales (event_id, lane, float_serial, tier_id, qty, amount_minor, ccy, device_id, sold_at, batch_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        [device.event_id, record.lane, record.float_serial, record.tier_id, record.qty, record.amount_minor, record.ccy, batch.device_id, record.sold_at, batchId],
-      );
+      // S8: the offline sale is a REAL sale — receipt-code anti-forgery check
+      // (the device signs event|lane|serial with its key), stale-price check
+      // (the device's price list must still match), then the full-depth POS
+      // core: guarded seat move from the RESERVED pool, PAID_ISSUED order,
+      // cash intent, ledger capture + accrual + commit, real admission
+      // rights, money rows. Exactly-once by the serialized float UNIQUE.
+      const expectedCode = offlineReceiptCode(device.device_key, device.event_id, record.lane, record.float_serial);
+      if (record.receipt_code && record.receipt_code !== expectedCode) {
+        throw new FieldSyncError(`receipt code mismatch on lane ${record.lane} serial ${record.float_serial} — forged offline receipt suspected`, 422);
+      }
+      const tier = db.query("SELECT * FROM tiers WHERE id = ?").get(record.tier_id) as { price_minor: number; name: string } | undefined;
+      if (!tier) throw new FieldSyncError(`unknown tier on offline sale: ${record.tier_id}`, 422);
+      if (tier.price_minor * record.qty !== record.amount_minor) {
+        throw new FieldSyncError(`stale price list on lane ${record.lane}: device sold ${record.amount_minor}, current price is ${tier.price_minor * record.qty} — re-bootstrap the device`, 422);
+      }
+      posSale({
+        event_id: device.event_id,
+        tier_id: record.tier_id,
+        qty: record.qty,
+        lane: record.lane,
+        operatorName: device.steward_id,
+        operatorUserId: device.steward_id,
+        tender: { kind: "CASH", tenderedMinor: record.amount_minor },
+        offline: { float_serial: record.float_serial, receipt_code: record.receipt_code ?? expectedCode, device_id: batch.device_id, sold_at: record.sold_at },
+      });
       db.run("UPDATE cash_floats SET serial_next = ? WHERE event_id = ? AND lane = ?", [record.float_serial + 1, device.event_id, record.lane]);
       result.pos_sales++;
       continue;

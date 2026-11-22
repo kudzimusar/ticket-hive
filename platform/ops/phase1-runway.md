@@ -208,10 +208,43 @@
       replace the Google-fonts import (SSR 500 gone)
 - Report: `ops/reports/sprint-s7-2026-11-21.md` (1 engine defect found and fixed — honestly listed)
 
-**S8 — OPEN (pull-forward rule fired on S7's clear):**
-- POS + ESC/POS; T+3 payout dry run; fraud v1; 10k burst → **MVP CUT**
-  (offline POS sync; payout dry run matches the settlement sheet; bot blocked;
-  burst zero-oversell — the release gate)
+**S8 — CLEARED 2026-11-22 (pull-forward rule; ~198 days ahead of the Jun 7 calendar):**
+- [x] POS + ESC/POS at sprint depth — **PASS**: a box-office sale is a REAL sale (guarded seat move → PAID_ISSUED order +
+      cash intent → ledger capture/accrual/commit → rotating-code rights → money rows), and the receipt is a byte-exact
+      ESC/POS stream (ESC @ init · GS ! header · Code128 · partial cut; sha256 pinned, regeneration BYTE-IDENTICAL —
+      pass codes derive as-of sold_at). Offline POS sync: lanes provision with RESERVED walk-up pools (allocation kind
+      POS — the device sells only what it owns; online + offline can never oversell the same seat), airplane sales carry
+      anti-forgery receipt codes (device-key HMAC, verified at sync — forged code on a perfectly-signed batch → 422),
+      synced sales land exactly-once as real sales, and the shift closeout ties the drawer to the ledger cash captures
+      TO THE CENT (drill S8 15/15, `run_9fb5e42f3b52`)
+- [x] T+3 payout dry run — **PASS, three-way match to the cent**: payout == sheet promoter payable == ledger
+      Promoter.Payable (diff 0, identity 0, asserted at prepare — a drifting sheet never pays); T+3 in business days
+      (Fri fixture → 2027-06-09, weekend skipped); dual control (self-approval 409; DRY RUN posts NOTHING); EXECUTE posts
+      Dr Promoter.Payable / Cr Safeguarded.Bank by two DISTINCT approvers — outstanding zeroes and the settlement sheet
+      recomputes STILL exact on both equalities (payouts scoped into the sheet)
+- [x] Fraud v1 — **PASS, bots blocked**: per-device velocity (3/min; 4th → 429 + blocklist), blocklist cooldown 403s,
+      captcha-abuse invalidation, full fraud_events audit — ZERO completed orders from blocklisted tokens (asserted from
+      the orders table), honest fans untouched
+- [x] **THE 10K BURST — THE RELEASE GATE — PASS**: 10,000 fans · 35,766 requests · 116s · holds p95 199ms · checkout
+      p95 151ms (budget 1500ms) · per-tier conservation EXACT · 0 invariant violations (8 probes) · a concurrent 2-bot
+      storm blocked mid-burst · a live box office sold 8 POS tickets mid-burst (receipts byte-identical, drawer ==
+      ledger) — VERDICT PASS (`ops/loadtest/results/burst-s8-10k-2026-11-22.json`; smoke lineage kept)
+- [x] Regression: D1–D4 + CD1 + FD1 + S6 + S7 + S8 all PASS post-change · lint + 2×tsc clean · the S6-era offline cash
+      sales now land as real sales with every S6/FD1 closeout assertion still green
+- [x] **THE MVP CUT: EVIDENCE COMPLETE** — the go-live pack (`ops/reports/mvp-cut-2026-11-22.md`) indexes 8/8 sprints +
+      the gate burst + the honest exit-criteria posture; the five independent sign-offs (security · recon · offline UAT ·
+      privacy · country legal) + the explicit owner decision are the named owner-side step to GO, with six named
+      conditions carried to GA (public holidays on T+3, POS VAT fee basis with counsel, fraud v2, Stripe ZA MoR first
+      among the VERIFY gates, the exit-criteria measurement rig, production-posture residuals)
+- Report: `ops/reports/sprint-s8-2026-11-22.md` (4 engine + 1 harness + 1 drill-scoping defect found and fixed — honestly
+      listed, failing drill runs kept in the vault; final clean-state PASS `run_ad3f209c5f03`, battery green on dirty state
+      too) · runbook `platform/ops/runbooks/pos-payout-runbook.md`
+
+**GA lane — OPEN (the long run continues past the cut):**
+- General availability readiness on the owner side: sign-offs + decision on the MVP-cut register · first paid on-sales
+  on 4 rails · on-call rotation live · 40 LOI promoters onboarded (G4/G5, owner-side) — then the ZW lighthouses
+  (Harare + Bulawayo: tour stop + church convention, field kit live, dated field reports), ZA lighthouses vs
+  Quicket/Howler/Webtickets, run-rate to 550k+, exit review Sep 28–30.
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
@@ -223,6 +256,12 @@
 - [x] Sprint demo script S6 (fan journey → Gate ops tab: provision → grab live code → airplane-mode scan ADMITTED →
       replay DUPLICATE → junk REJECTED → cash sale on the float → reconnect: signed-batch upload with classification counts →
       closeout GREEN; Track A S6 panel + clearance ticker; harness `bun platform/ops/loadtest/pass-e2e-s6.ts --smoke`)
+- [x] Sprint demo script S8 (Promoter tab → S8 console: open shift → cash sale with over-tender → the ESC/POS receipt
+      renders with sha256 + receipt code + live pass codes → reprint byte-identical → close shift SHIFT = LEDGER · TO
+      THE CENT → payout DRY RUN three-way match → self-approve probe 409 → distinct approver B → DRY_RUN → real payout
+      A + B → EXECUTED, outstanding 0, sheet STILL exact → simulate bot attack → 429/403 blocked, zero completions;
+      Track A S8 panel + release-gate clearance entry; drill `POST /api/ops/drills/S8/run`; harness
+      `bun platform/ops/loadtest/burst-s8.ts`)
 - [x] Sprint demo script S7 (Promoter tab → S7 console on "Amapiano Heights — Joburg": live dashboard ticking →
       block COMP seats (S3 console) → authorizer A requests comps → self-authorize probe shows the honest 409 →
       authorizer B issues → door list gains the guests → scan a comp at Gate ops → CHECKED_IN + TIE-OUT →

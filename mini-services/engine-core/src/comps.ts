@@ -143,6 +143,11 @@ export function requestComps(input: {
 
   const alloc = db.query("SELECT * FROM allocations WHERE id = ? AND event_id = ?").get(allocationId, eventId) as any;
   if (!alloc) throw fail("NOT_FOUND", "allocation not found for this event", 404);
+  // S8: POS walk-up pools are inventory reservations for offline box-office
+  // lanes, not guest-list pools — comps never draw from them
+  if (alloc.kind === "POS") {
+    throw fail("POOL_NOT_COMP_ELIGIBLE", "POS walk-up pools are reserved box-office inventory, not comp pools — allocate a COMP/ARTIST/PROMO/HOLDBACK pool for guest lists", 409);
+  }
   const tier = db.query("SELECT id FROM tiers WHERE id = ? AND event_id = ?").get(alloc.tier_id, eventId) as any;
   if (!tier) throw fail("NOT_FOUND", "allocation tier not found for this event", 404);
   const live = alloc.qty - alloc.released - (alloc.issued ?? 0);

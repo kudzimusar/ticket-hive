@@ -180,14 +180,18 @@ CREATE TABLE IF NOT EXISTS queue_tickets (
  * holdback pools, removed from the saleable inventory by a guarded move.
  * A row's live pool is qty - released - issued (releases return seats to
  * saleable; "issued" counts seats that left the pool as issued comp rights —
- * S7 door lists). Comp ISSUANCE from these pools is dual-control (S7). */
+ * S7 door lists). Comp ISSUANCE from these pools is dual-control (S7).
+ * S8 adds kind 'POS': walk-up inventory reserved for an offline POS lane —
+ * the offline device sells ONLY what it owns, so the house can never be
+ * oversold from two channels at once (zero oversell by construction). */
 CREATE TABLE IF NOT EXISTS allocations (
   id TEXT PRIMARY KEY,
   event_id TEXT NOT NULL REFERENCES events(id),
   tier_id TEXT NOT NULL REFERENCES tiers(id),
-  kind TEXT NOT NULL CHECK (kind IN ('COMP','ARTIST','PROMO','HOLDBACK')),
+  kind TEXT NOT NULL CHECK (kind IN ('COMP','ARTIST','PROMO','HOLDBACK','POS')),
   qty INTEGER NOT NULL,
   released INTEGER NOT NULL DEFAULT 0,
+  issued INTEGER NOT NULL DEFAULT 0,
   note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
@@ -378,6 +382,51 @@ CREATE TABLE IF NOT EXISTS pos_sales (
   batch_id INTEGER,
   UNIQUE (event_id, lane, float_serial)
 );
+
+/* ---- S8 (schema v1.7 — POS + ESC/POS, T+3 payouts, fraud v1) ----
+ *
+ * payouts: the T+3 promoter payout state machine. A payout line is PREPARED
+ * from the live settlement sheet (the match evidence snapshot rides the row:
+ * sheet payable == ledger posting balance == payout amount, to the cent) and
+ * moves under DUAL CONTROL like comps: approver A prepares/first-approves, a
+ * DISTINCT user releases. dry_run rows record the full computation + dual
+ * approval WITHOUT posting (the rehearsal); EXECUTED appends payout_executed
+ * (Dr Promoter.Payable / Cr Safeguarded.Bank) and the settlement sheet nets
+ * it — outstanding payable drops to exactly 0, both equalities still hold.
+ * payout_date = starts_at + 3 BUSINESS days (weekends skipped; public
+ * holidays are the named GA refinement, honestly out of v1 scope). */
+CREATE TABLE IF NOT EXISTS payouts (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  payee TEXT NOT NULL,
+  account_ref TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL,
+  ccy TEXT NOT NULL,
+  payout_date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('DRAFT','APPROVED_A','DRY_RUN','EXECUTED')),
+  dry_run INTEGER NOT NULL DEFAULT 0,
+  approver_a TEXT,
+  approver_b TEXT,
+  match_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  approved_at TEXT,
+  executed_at TEXT
+);
+
+/* fraud_events: the fraud v1 audit trail (velocity + blocklist + captcha
+ * abuse). The online order path consults it BEFORE creating an order; POS is
+ * the supervised staff channel and bypasses it (a busy box office is not a
+ * bot). Action BLOCKED lands the device token on the cooldown blocklist. */
+CREATE TABLE IF NOT EXISTS fraud_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('VELOCITY','BLOCKLIST','CAPTCHA_ABUSE')),
+  device_token TEXT NOT NULL,
+  fan_user_id TEXT,
+  detail TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('FLAGGED','BLOCKED')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fraud_token_time ON fraud_events (device_token, action, created_at);
 `);
 
 export const now = () => new Date().toISOString();
@@ -625,6 +674,94 @@ if (!bankCols.includes("kind")) {
   }
 }
 
+/* ---- additive migrations (schema v1.7 — S8: POS + ESC/POS · T+3 payouts · fraud v1) ----
+ * cash_floats gains the POS shift surface (reserved walk-up pool link +
+ * pos_seats + open/close stamps); pos_sales gains tender/change/receipt
+ * columns (the ESC/POS receipt's sha256 + anti-forgery HMAC code + order
+ * link); captcha gains an attempt counter (three wrong answers on one
+ * challenge = scripted abuse → the challenge is invalidated). */
+{
+  const floatCols = (db.query("PRAGMA table_info(cash_floats)").all() as { name: string }[]).map((c) => c.name);
+  if (!floatCols.includes("allocation_id")) {
+    db.exec("ALTER TABLE cash_floats ADD COLUMN allocation_id TEXT");
+    console.log("[migrate] cash_floats.allocation_id added (schema v1.7 — POS pool link)");
+  }
+  if (!floatCols.includes("pos_seats")) {
+    db.exec("ALTER TABLE cash_floats ADD COLUMN pos_seats INTEGER NOT NULL DEFAULT 0");
+    console.log("[migrate] cash_floats.pos_seats added (schema v1.7)");
+  }
+  if (!floatCols.includes("opened_at")) {
+    db.exec("ALTER TABLE cash_floats ADD COLUMN opened_at TEXT");
+    console.log("[migrate] cash_floats.opened_at added (schema v1.7 — shift stamps)");
+  }
+  if (!floatCols.includes("closed_at")) {
+    db.exec("ALTER TABLE cash_floats ADD COLUMN closed_at TEXT");
+    console.log("[migrate] cash_floats.closed_at added (schema v1.7)");
+  }
+  const posCols = (db.query("PRAGMA table_info(pos_sales)").all() as { name: string }[]).map((c) => c.name);
+  if (!posCols.includes("tender")) {
+    db.exec("ALTER TABLE pos_sales ADD COLUMN tender TEXT NOT NULL DEFAULT 'CASH'");
+    console.log("[migrate] pos_sales.tender added (schema v1.7)");
+  }
+  if (!posCols.includes("tendered_minor")) {
+    db.exec("ALTER TABLE pos_sales ADD COLUMN tendered_minor INTEGER");
+    console.log("[migrate] pos_sales.tendered_minor added (schema v1.7)");
+  }
+  if (!posCols.includes("change_minor")) {
+    db.exec("ALTER TABLE pos_sales ADD COLUMN change_minor INTEGER");
+    console.log("[migrate] pos_sales.change_minor added (schema v1.7)");
+  }
+  if (!posCols.includes("receipt_code")) {
+    db.exec("ALTER TABLE pos_sales ADD COLUMN receipt_code TEXT");
+    console.log("[migrate] pos_sales.receipt_code added (schema v1.7)");
+  }
+  if (!posCols.includes("receipt_sha")) {
+    db.exec("ALTER TABLE pos_sales ADD COLUMN receipt_sha TEXT");
+    console.log("[migrate] pos_sales.receipt_sha added (schema v1.7)");
+  }
+  if (!posCols.includes("order_id")) {
+    db.exec("ALTER TABLE pos_sales ADD COLUMN order_id TEXT");
+    console.log("[migrate] pos_sales.order_id added (schema v1.7 — POS sale = real order)");
+  }
+  const captchaCols = (db.query("PRAGMA table_info(captcha)").all() as { name: string }[]).map((c) => c.name);
+  if (!captchaCols.includes("attempts")) {
+    db.exec("ALTER TABLE captcha ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+    console.log("[migrate] captcha.attempts added (schema v1.7 — fraud v1)");
+  }
+  // allocations.kind CHECK gains 'POS' (walk-up pools for offline POS lanes).
+  // Same rebuild pattern as v1.6's admission_rights: FKs off, recreate, copy,
+  // swap, FKs back on + foreign_key_check. Old DBs only — fresh DBs are born
+  // with the POS kind in the base DDL above.
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'allocations'").get() as { sql: string }).sql;
+    if (!ddl.includes("'POS'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE allocations_s8 (
+          id TEXT PRIMARY KEY,
+          event_id TEXT NOT NULL REFERENCES events(id),
+          tier_id TEXT NOT NULL REFERENCES tiers(id),
+          kind TEXT NOT NULL CHECK (kind IN ('COMP','ARTIST','PROMO','HOLDBACK','POS')),
+          qty INTEGER NOT NULL,
+          released INTEGER NOT NULL DEFAULT 0,
+          issued INTEGER NOT NULL DEFAULT 0,
+          note TEXT NOT NULL DEFAULT '',
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )`);
+        db.exec(`INSERT INTO allocations_s8 SELECT id, event_id, tier_id, kind, qty, released, issued, note, created_by, created_at FROM allocations`);
+        db.exec("DROP TABLE allocations");
+        db.exec("ALTER TABLE allocations_s8 RENAME TO allocations");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] allocations.kind gains 'POS' (schema v1.7 — offline POS walk-up pools)");
+    }
+  }
+  // the cash "rail" state row (POS captures bump it like any other rail)
+  db.run("INSERT OR IGNORE INTO rails_state (rail) VALUES ('cash')");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)
@@ -640,7 +777,11 @@ export function inventoryIntegrity(): {
   for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'ACTIVE' GROUP BY tier_id").all() as { tier_id: string; q: number }[]) heldByTier.set(r.tier_id, r.q);
   const allocByTier = new Map<string, number>();
   const compIssuedByTier = new Map<string, number>();
-  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty - released - issued),0) AS q, COALESCE(SUM(issued),0) AS c FROM allocations GROUP BY tier_id").all() as { tier_id: string; q: number; c: number }[]) {
+  // comp_issued counts seats that left COMP/ARTIST/PROMO/HOLDBACK pools as
+  // issued credentials; POS-pool draws (S8) count as SOLD instead — those
+  // seats carry paid orders with CONSUMED holds, and counting both buckets
+  // would double-count them (found by the S8 drill's at-rest step)
+  for (const r of db.query("SELECT tier_id, COALESCE(SUM(qty - released - issued),0) AS q, COALESCE(SUM(CASE WHEN kind != 'POS' THEN issued ELSE 0 END),0) AS c FROM allocations GROUP BY tier_id").all() as { tier_id: string; q: number; c: number }[]) {
     allocByTier.set(r.tier_id, r.q);
     compIssuedByTier.set(r.tier_id, r.c);
   }
