@@ -105,9 +105,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "GA1",
+    name: "GA engineering drill — T+3 holiday calendar, fraud v2, exit-criteria rig, VERIFY gates",
+    runbook: "platform/ops/runbooks/ga-engineering-runbook.md",
+    description:
+      "T+3 with ZA/ZW public holidays (Easter computus + Sunday observance, market-scoped, year-boundary safe) → per-event purchase cap (5th order refused) → device fingerprint scoring (farm-sharing + token-hopping flagged to the review queue, never blocking honest fans) → review resolution (APPROVED stands, REJECTED files) → chargeback signal filed by the refund core on the device family → exit-criteria rig (monitor probes → uptime, NPS survey → score, run-rate + fraud share derived) → the 9 VERIFY gates with written-confirmation discipline (V1 Stripe ZA MoR confirmed then honestly returned to PENDING)",
+    gate: "G7",
+    cadence: "sprint",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1";
 
 export interface DrillStep {
   name: string;
@@ -1365,6 +1374,7 @@ async function drillS7(rec: Recorder, runId: string): Promise<string> {
   db.run("UPDATE events SET artist_share_bps = 1500, venue_share_bps = 500 WHERE id = ?", [fx.eventId]);
   let allocationId = "";
   let compRights: string[] = [];
+  let s7RequestId = ""; // this run's request — NEVER re-queried globally (dirty-state lesson, 2026-11-22)
   let paidOrderIds: string[] = [];
   let tickMs = 0;
 
@@ -1395,8 +1405,12 @@ async function drillS7(rec: Recorder, runId: string): Promise<string> {
       actor: "promoter",
     });
     assert(req.status === 201 && req.data.request.status === "PENDING", `request failed: ${req.status} ${req.data?.message}`);
+    s7RequestId = req.data.request.id as string;
     const after = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE origin != 'ORDER'").get() as { c: number }).c;
-    const entries = (db.query("SELECT COUNT(*) AS c FROM door_list_entries").get() as { c: number }).c;
+    // event-scoped (the S6 lane-collision lesson, applied): the global table
+    // carries earlier runs' entries on a live DB — the monthly gate review
+    // re-runs this battery WITHOUT a reseed, so only THIS fixture counts
+    const entries = (db.query("SELECT COUNT(*) AS c FROM door_list_entries WHERE event_id = ?").get(fx.eventId) as { c: number }).c;
     const pool = req.data.pool;
     return assert(
       after === before && entries === 0 && pool.live === 6 && pool.issued === 0,
@@ -1407,9 +1421,8 @@ async function drillS7(rec: Recorder, runId: string): Promise<string> {
   if (rec.failCount) return "aborted at request";
 
   await rec.step("Dual control — the requester can NEVER authorize their own request (409)", async () => {
-    const pending = (db.query("SELECT id FROM comp_requests WHERE status = 'PENDING' ORDER BY created_at LIMIT 1").get() as { id: string }).id;
-    const self = await call("POST", `/api/promoter/comps/${pending}/authorize`, { body: {}, actor: "promoter" });
-    const still = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE origin != 'ORDER'").get() as { c: number }).c;
+    const self = await call("POST", `/api/promoter/comps/${s7RequestId}/authorize`, { body: {}, actor: "promoter" });
+    const still = (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE event_id = ? AND origin != 'ORDER'").get(fx.eventId) as { c: number }).c;
     return assert(
       self.status === 409 && self.data?.error === "DUAL_CONTROL_REQUIRED" && still === 0,
       `self-authorize got ${self.status}: ${self.data?.message}`,
@@ -1418,8 +1431,7 @@ async function drillS7(rec: Recorder, runId: string): Promise<string> {
   });
 
   await rec.step("Dual control — DISTINCT authorizer issues: 2 comp rights + 2 door-list entries, pool decremented", async () => {
-    const pending = (db.query("SELECT id FROM comp_requests WHERE status = 'PENDING' ORDER BY created_at LIMIT 1").get() as { id: string }).id;
-    const ok = await call("POST", `/api/promoter/comps/${pending}/authorize`, { body: {}, actor: "admin" });
+    const ok = await call("POST", `/api/promoter/comps/${s7RequestId}/authorize`, { body: {}, actor: "admin" });
     assert(ok.status === 200 && ok.data.request.status === "ISSUED", `authorize failed: ${ok.status} ${ok.data?.message}`);
     assert(ok.data.issued.length === 2, `issued ${ok.data.issued?.length}`);
     compRights = (ok.data.issued as { right_id: string }[]).map((i) => i.right_id);
@@ -1978,6 +1990,197 @@ async function drillS8(rec: Recorder, runId: string): Promise<string> {
   return "POS + ESC/POS at sprint depth (online cash/card full-depth sales, byte-exact receipts, offline reserved-pool sales with anti-forgery codes, causal exactly-once sync, forged-receipt 422, closeout = ledger) ∥ T+3 payout dry run three-way match to the cent (weekend-skipping math, dual control, dry-run posts nothing) + EXECUTED payout zeroes the payable with the sheet STILL exact ∥ fraud v1: velocity + blocklist + captcha abuse, bots blocked with zero completions, honest fans pass ∥ invariants + conservation + cash-rail recon green at rest — the release-gate drill";
 }
 
+/* ---------------- GA1 — GA engineering drill (2026-11-22) ---------------- */
+
+async function drillGA1(rec: Recorder, runId: string): Promise<string> {
+  const { tPlus3BusinessDays, publicHolidays } = await import("./payout");
+
+  await rec.step("T+3 v2 — ZA/ZW public-holiday calendar (Easter computus + Sunday observance)", () => {
+    const za27 = publicHolidays("ZA", 2027);
+    const zw27 = publicHolidays("ZW", 2027);
+    const checks = [
+      [za27.get("2027-03-26") === "Good Friday", "ZA Good Friday 2027-03-26 (Easter Sunday Mar 28)"],
+      [za27.get("2027-03-29") === "Family Day", "ZA Family Day 2027-03-29"],
+      [za27.get("2027-03-22") === "Human Rights Day", "ZA Human Rights observed Mon Mar 22 (Mar 21 is a Sunday)"],
+      [zw27.get("2027-04-19") === "Independence Day", "ZW Independence observed Mon Apr 19 (Apr 18 is a Sunday)"],
+      [zw27.get("2027-05-25") === "Africa Day", "ZW Africa Day May 25"],
+      [tPlus3BusinessDays("2027-03-24T00:00:00Z", "ZA") === "2027-03-31", "ZA Wed Mar 24 → Mar 31 (Good Friday + Family Day skipped)"],
+      [tPlus3BusinessDays("2027-04-23T00:00:00Z", "ZA") === "2027-04-29", "ZA Fri Apr 23 → Apr 29 (Freedom Day Apr 27 skipped)"],
+      [tPlus3BusinessDays("2027-04-16T00:00:00Z", "ZW") === "2027-04-22", "ZW Fri Apr 16 → Apr 22 (Independence observed Apr 19 skipped)"],
+      [tPlus3BusinessDays("2027-06-04T00:00:00Z", "ZA") === "2027-06-09", "S8 fixture Fri Jun 4 → Jun 9 unchanged (no holidays in window)"],
+      [tPlus3BusinessDays("2027-04-16T00:00:00Z", "ZA") === "2027-04-21", "market-scoped: same date on ZA → Apr 21 (ZW Independence is NOT a ZA holiday)"],
+    ] as [boolean, string][];
+    const failed = checks.filter(([ok]) => !ok);
+    return assert(
+      failed.length === 0,
+      `holiday math failures: ${failed.map(([, d]) => d).join("; ")}`,
+      `${checks.length}/10 fixtures exact — Easter computus, Sunday→Monday observance, market-scoped skips, the S8 fixture unchanged`,
+    );
+  });
+  if (rec.failCount) return "aborted at T+3 holiday calendar";
+
+  const fx = createDrillEvent("ga1", "ZA", [{ id: "t_drill_ga1", name: "GA", price: 5000, cap: 500 }]);
+
+  await rec.step("Per-event purchase cap — the 5th order on one event from one device is refused", () => {
+    // seed 4 prior orders for one token on the fixture (spread beyond the
+    // velocity window so the CAP is what trips, not velocity)
+    const token = `ga1-${runId}-hoarder`;
+    for (let i = 0; i < 4; i++) {
+      db.run(
+        `INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [`ord_ga1_seed_${runId}_${i}`, `corr_ga1_${runId}_${i}`, fx.eventId, fx.tiers[0], 1, "EXPIRED", token, "u_drill",
+         new Date(Date.now() - (30 - i * 5) * 60_000).toISOString(), now()],
+      );
+    }
+    return (async () => {
+      const cap = await solveCaptcha();
+      const r = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: token, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer } });
+      return assert(
+        r.status === 429 && r.data?.error === "FRAUD_PER_EVENT_CAP",
+        `5th order got ${r.status}: ${r.data?.error}`,
+        `5th order on one event from one device → ${r.status} FRAUD_PER_EVENT_CAP + blocklisted (cap 4; resale-scale hoarding refused)`,
+      );
+    })();
+  });
+  if (rec.failCount) return "aborted at per-event cap";
+
+  let farmReviewId = "";
+  await rec.step("Device fingerprinting — farm sharing flags the 6th token on one fingerprint to the review queue", () => {
+    return (async () => {
+      const fp = `fp_ga1_farm_${runId}`;
+      for (let i = 0; i < 5; i++) {
+        const cap = await solveCaptcha();
+        const r = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: `ga1-${runId}-farmer-${i}`, fingerprint: fp, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer } });
+        assert(r.status === 201 || r.status === 202, `order ${i} failed: ${r.status}`);
+        assert(!r.data?.fraud_flagged, `order ${i} should not be flagged yet`);
+      }
+      const cap = await solveCaptcha();
+      const sixth = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: `ga1-${runId}-farmer-5`, fingerprint: fp, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer } });
+      const q = (await call("GET", "/api/admin/fraud-queue", { actor: "admin" })).data;
+      const row = (q.pending as { id: string; fingerprint: string | null; signals: string[] }[]).find((p) => p.fingerprint === fp);
+      farmReviewId = row?.id ?? "";
+      return assert(
+        (sixth.status === 201 || sixth.status === 202) && sixth.data?.fraud_flagged === true && row && row.signals.some((s) => s.startsWith("farm_sharing:6")),
+        `sixth=${sixth.status} flagged=${sixth.data?.fraud_flagged} queueRow=${!!row}`,
+        "6 distinct tokens on ONE fingerprint → farm_sharing +45 → the 6th order FLAGGED to the review queue (order stands, human decides — no honest-fan collateral)",
+      );
+    })();
+  });
+  if (rec.failCount) return "aborted at fingerprint farm";
+
+  let hopReviewId = "";
+  await rec.step("Device fingerprinting — token hopping (one token across 3 fingerprints) flags the third order", () => {
+    return (async () => {
+      const token = `ga1-${runId}-hopper`;
+      for (const fp of ["fpA", "fpB", "fpC"].map((s) => `${s}_${runId}`)) {
+        const cap = await solveCaptcha();
+        const r = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: token, fingerprint: fp, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer } });
+        assert(r.status === 201 || r.status === 202, `order on ${fp} failed: ${r.status}`);
+      }
+      const q = (await call("GET", "/api/admin/fraud-queue", { actor: "admin" })).data;
+      const row = (q.pending as { id: string; device_token: string; signals: string[] }[]).find((p) => p.device_token === token);
+      hopReviewId = row?.id ?? "";
+      return assert(
+        !!row && row.signals.some((s) => s.startsWith("token_hopping:3")),
+        `queueRow=${!!row}`,
+        "one token rotating across 3 fingerprints in 24h → token_hopping +40 → the 3rd order FLAGGED to the review queue",
+      );
+    })();
+  });
+  if (rec.failCount) return "aborted at token hopping";
+
+  await rec.step("Review queue — APPROVED stands the order, REJECTED files the fraud event", () => {
+    return (async () => {
+      const ok = await call("POST", `/api/admin/fraud-review/${farmReviewId}`, { body: { action: "APPROVED" }, actor: "admin" });
+      const rej = await call("POST", `/api/admin/fraud-review/${hopReviewId}`, { body: { action: "REJECTED" }, actor: "admin" });
+      const dupe = await call("POST", `/api/admin/fraud-review/${hopReviewId}`, { body: { action: "APPROVED" }, actor: "admin" });
+      const filed = (db.query("SELECT COUNT(*) AS c FROM fraud_events WHERE kind = 'REVIEW_REJECTED'").get() as { c: number }).c;
+      return assert(
+        ok.status === 200 && rej.status === 200 && dupe.status === 409 && filed >= 1,
+        `ok=${ok.status} rej=${rej.status} dupe=${dupe.status} filed=${filed}`,
+        `farm review APPROVED (order stands) · hopper review REJECTED (REVIEW_REJECTED filed — the money reversal runs through the standing admin refund path) · double-resolution honestly 409`,
+      );
+    })();
+  });
+  if (rec.failCount) return "aborted at review queue";
+
+  await rec.step("Chargeback-signal scoring — the refund core files the signal on the device family", () => {
+    return (async () => {
+      const token = `ga1-${runId}-cbfan`;
+      const fp = `fp_ga1_cb_${runId}`;
+      // a real paid order WITH a fingerprint: order → hold → intent → capture
+      const cap = await solveCaptcha();
+      const o = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: token, fingerprint: fp, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer } });
+      assert(o.status === 201 && !o.data?.queued, `order failed (${o.status})`);
+      const orderId = o.data.order.order_id as string;
+      const h = await call("POST", "/api/holds", { body: { order_id: orderId, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer } });
+      assert(h.status === 201, `hold failed: ${h.status}`);
+      const i = await call("POST", "/api/payments/intents", { body: { order_id: orderId, rail: "paystack" } });
+      assert(i.status === 201, `intent failed: ${i.status}`);
+      const pay = await call("POST", "/api/sandbox/pay", { body: { intent_id: i.data.intent.intent_id, outcome: "approve" } });
+      assert(pay.status === 200, `pay failed: ${pay.status}`);
+      const paymentId = paymentIdForIntent(i.data.intent.intent_id as string);
+      // refund through the standing admin path → the refund core files the signal
+      const ref = await call("POST", "/api/admin/refund", { body: { payment_id: paymentId }, actor: "admin" });
+      assert(ref.status === 200, `refund failed: ${ref.status} (${paymentId})`);
+      const sig = db.query("SELECT * FROM chargeback_signals WHERE order_id = ? ORDER BY id DESC LIMIT 1").get(orderId) as { device_token: string; fingerprint: string | null; source: string } | undefined;
+      return assert(
+        !!sig && sig.device_token === token && sig.fingerprint === fp && sig.source === "MANUAL_REFUND",
+        `signal=${JSON.stringify(sig)}`,
+        "admin refund → chargeback signal filed on the exact device family (token + fingerprint, source MANUAL_REFUND) — the family's next order scores +30",
+      );
+    })();
+  });
+  if (rec.failCount) return "aborted at chargeback signal";
+
+  await rec.step("Exit-criteria rig — monitor probes → uptime, NPS survey → score, run-rate + fraud share derived", () => {
+    return (async () => {
+      // five green on-sale-window probes (the hosted prober's cadence, sandbox-deterministic)
+      for (let i = 0; i < 5; i++) {
+        const p = await call("POST", "/api/ops/monitor/probe", { body: { probe: "onsale-window", ok: true, latency_ms: 120 + i, window_start: `2027-06-${10 + i}T18` }, actor: "admin" });
+        assert(p.status === 201, `probe ${i} failed: ${p.status}`);
+      }
+      // the promoter NPS survey (promoter role; one response per promoter per event)
+      const n1 = await call("POST", "/api/admin/nps", { body: { event_id: fx.eventId, score: 10, comment: "settlement exact, payout on time" }, actor: "promoter" });
+      assert(n1.status === 201, `nps failed: ${n1.status}`);
+      const ec = (await call("GET", "/api/admin/exit-criteria", { actor: "admin" })).data;
+      const by = Object.fromEntries((ec.criteria as { id: string; formatted: string; met: boolean | null }[]).map((c) => [c.id, c]));
+      return assert(
+        by.uptime.formatted.includes("100.000%") && by.uptime.formatted.includes("on-sale-window probes") &&
+          by.promoter_nps.formatted.includes("NPS 100") &&
+          by.run_rate.formatted.includes("annualized") &&
+          (by.fraud_share.formatted.includes("% of GMV") || by.fraud_share.formatted.includes("NOT MEASURED")),
+        `criteria=${JSON.stringify(ec.criteria)}`,
+        "the rig derives all four exit criteria live: uptime 100.000% from 5 posted probes · promoter NPS 100 from the survey · run-rate annualized from ledger-verified sales · fraud share from chargeback signals vs captured GMV",
+      );
+    })();
+  });
+  if (rec.failCount) return "aborted at exit-criteria rig";
+
+  await rec.step("VERIFY gates — 9 registered, V1 Stripe ZA MoR first; written-confirmation discipline enforced", () => {
+    return (async () => {
+      const g0 = (await call("GET", "/api/admin/verify-gates", { actor: "admin" })).data;
+      const v1 = (g0.gates as { id: string; gate: string; status: string }[]).find((x) => x.id === "V1");
+      const noEvidence = await call("POST", "/api/admin/verify-gates/V1/confirm", { body: {}, actor: "admin" });
+      const confirm = await call("POST", "/api/admin/verify-gates/V1/confirm", { body: { evidence_ref: "ops/psp-agreements/stripe-za-mor-written-confirmation.pdf" }, actor: "admin" });
+      const g1 = (await call("GET", "/api/admin/verify-gates", { actor: "admin" })).data;
+      const confirmed = (g1.gates as { id: string; status: string; evidence_ref: string | null }[]).find((x) => x.id === "V1");
+      // honesty: the drill proves the MECHANISM — V1's real confirmation is
+      // owner-side, so the gate returns to PENDING after the assertion
+      db.run("UPDATE verify_gates SET status = 'PENDING', evidence_ref = NULL, confirmed_at = NULL WHERE id = 'V1'");
+      return assert(
+        g0.summary.total === 9 && v1?.status === "PENDING" && v1.gate.includes("Stripe ZA") &&
+          noEvidence.status === 400 && confirm.status === 200 && confirmed?.status === "CONFIRMED" && confirmed.evidence_ref === "ops/psp-agreements/stripe-za-mor-written-confirmation.pdf" && g1.summary.confirmed === 1,
+        `total=${g0.summary.total} v1=${v1?.status} noEv=${noEvidence.status} confirm=${confirm.status} after=${confirmed?.status}`,
+        "9 gates registered (V1 Stripe ZA merchant-of-record first) · confirmation without an evidence-vault reference is refused 400 (R7) · with the written confirmation V1 flips CONFIRMED with its evidence ref — then honestly returned to PENDING (the real confirmation is owner-side)",
+      );
+    })();
+  });
+
+  return "GA engineering at sprint depth — T+3 with ZA/ZW public holidays (computus + observance + market-scoped) ∥ fraud v2: per-event cap 429, farm-sharing + token-hopping flagged to the review queue, APPROVED/REJECTED resolution with honest 409, chargeback signals filed by the refund core ∥ exit-criteria rig deriving all four criteria live ∥ the 9 VERIFY gates with written-confirmation discipline";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -1998,6 +2201,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "S6") summary = await drillS6(rec, runId);
     else if (drillId === "S7") summary = await drillS7(rec, runId);
     else if (drillId === "S8") summary = await drillS8(rec, runId);
+    else if (drillId === "GA1") summary = await drillGA1(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

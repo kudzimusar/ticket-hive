@@ -30,16 +30,88 @@ export class PayoutError extends Error {
   }
 }
 
-/** T+3 in BUSINESS days (weekends skipped; ZA/ZW public holidays are the
- * named GA refinement — v1 is honest about scope). */
-export function tPlus3BusinessDays(startsAt: string): string {
+/** Gregorian Easter (Meeus/Jones/Butcher) — the anchor for Good Friday,
+ * Easter Monday (ZW) and Family Day (ZA). */
+function easterOf(year: number): { goodFriday: Date; easterMonday: Date } {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  const sunday = new Date(Date.UTC(year, month - 1, day));
+  const goodFriday = new Date(sunday); goodFriday.setUTCDate(goodFriday.getUTCDate() - 2);
+  const easterMonday = new Date(sunday); easterMonday.setUTCDate(easterMonday.getUTCDate() + 1);
+  return { goodFriday, easterMonday };
+}
+
+/** ZA / ZW public-holiday calendars (GA condition #2, MVP-cut register §5 —
+ * v1 skipped weekends only; v2 computes each market's statutory holidays for
+ * ANY year: fixed dates with the shared Sunday→Monday observance rule, plus
+ * the Easter-dependent days). */
+export function publicHolidays(market: "ZW" | "ZA", year: number): Map<string, string> {
+  const h = new Map<string, string>();
+  const fmt = (dt: Date) => dt.toISOString().slice(0, 10);
+  const fixed = (m: number, d: number, name: string) => {
+    const dt = new Date(Date.UTC(year, m - 1, d));
+    if (dt.getUTCDay() === 0) dt.setUTCDate(dt.getUTCDate() + 1); // falls on Sunday → observed Monday
+    h.set(fmt(dt), name);
+  };
+  const { goodFriday, easterMonday } = easterOf(year);
+  h.set(fmt(goodFriday), "Good Friday");
+  if (market === "ZA") {
+    fixed(1, 1, "New Year's Day");
+    fixed(3, 21, "Human Rights Day");
+    h.set(fmt(easterMonday), "Family Day");
+    fixed(4, 27, "Freedom Day");
+    fixed(5, 1, "Workers' Day");
+    fixed(6, 16, "Youth Day");
+    fixed(8, 9, "National Women's Day");
+    fixed(9, 24, "Heritage Day");
+    fixed(12, 16, "Day of Reconciliation");
+    fixed(12, 25, "Christmas Day");
+    fixed(12, 26, "Day of Goodwill");
+  } else {
+    fixed(1, 1, "New Year's Day");
+    h.set(fmt(easterMonday), "Easter Monday");
+    fixed(4, 18, "Independence Day");
+    fixed(5, 1, "Workers' Day");
+    fixed(5, 25, "Africa Day");
+    fixed(8, 11, "Heroes' Day");
+    fixed(8, 12, "Defence Forces Day");
+    fixed(12, 22, "National Unity Day");
+    fixed(12, 25, "Christmas Day");
+    fixed(12, 26, "Boxing Day");
+  }
+  return h;
+}
+
+/** T+3 in BUSINESS days — weekends skipped AND the event market's public
+ * holidays skipped (GA v2; year-boundary safe: holidays resolve per visited
+ * calendar year). No market = both markets' holidays skipped (conservative). */
+export function tPlus3BusinessDays(startsAt: string, market?: "ZW" | "ZA"): string {
   const d = new Date(startsAt);
   if (Number.isNaN(d.getTime())) throw new PayoutError("VALIDATION", "event starts_at is not a date", 400);
+  const cache = new Map<number, Map<string, string>>();
+  const holidaysOf = (y: number) => {
+    let m = cache.get(y);
+    if (!m) {
+      m = new Map<string, string>();
+      for (const mk of market ? [market] : ["ZW" as const, "ZA" as const]) {
+        for (const [k, v] of publicHolidays(mk, y)) if (!m!.has(k)) m!.set(k, v);
+      }
+      cache.set(y, m);
+    }
+    return m;
+  };
   let added = 0;
   while (added < 3) {
     d.setUTCDate(d.getUTCDate() + 1);
     const dow = d.getUTCDay();
-    if (dow !== 0 && dow !== 6) added++;
+    if (dow !== 0 && dow !== 6 && !holidaysOf(d.getUTCFullYear()).has(d.toISOString().slice(0, 10))) added++;
   }
   return d.toISOString().slice(0, 10);
 }
@@ -100,8 +172,8 @@ function rowView(r: any): PayoutRow {
  * match must be exact before the line can exist at all. */
 export function preparePayout(eventId: string, opts: { dryRun?: boolean } = {}): PayoutRow {
   const dryRun = !!opts.dryRun;
-  const event = db.query("SELECT id, slug, title, organizer, currency, starts_at FROM events WHERE id = ?").get(eventId) as
-    | { id: string; slug: string; title: string; organizer: string; currency: string; starts_at: string }
+  const event = db.query("SELECT id, slug, title, organizer, currency, starts_at, market FROM events WHERE id = ?").get(eventId) as
+    | { id: string; slug: string; title: string; organizer: string; currency: string; starts_at: string; market: "ZW" | "ZA" }
     | undefined;
   if (!event) throw new PayoutError("NOT_FOUND", "event not found", 404);
 
@@ -135,7 +207,7 @@ export function preparePayout(eventId: string, opts: { dryRun?: boolean } = {}):
   }
   const refreshable = dryRun ? existing.find((r) => r.status === "DRY_RUN") : existing.find((r) => r.status === "DRAFT");
   const id = refreshable?.id ?? `payout_${randomBytes(6).toString("hex")}`;
-  const payoutDate = tPlus3BusinessDays(event.starts_at);
+  const payoutDate = tPlus3BusinessDays(event.starts_at, event.market);
   const accountRef = `safeguarded::${event.organizer}::${event.currency}`;
   if (refreshable) {
     db.run(
@@ -240,6 +312,6 @@ export function payoutMetrics() {
     single_approver_releases: singleApprover, // must be 0 — dual control on every release
     executed_total_minor: executed.reduce((a, r) => a + r.amount_minor, 0),
     dry_run_total_minor: dryRuns.reduce((a, r) => a + r.amount_minor, 0),
-    rules: { settlement: "T+3 business days (weekends skipped; public holidays = GA refinement)", dual_control: "approver B must be a DISTINCT user; the preparer never releases" },
+    rules: { settlement: "T+3 business days (weekends + the event market's ZA/ZW public holidays skipped — GA v2, register §5.2)", dual_control: "approver B must be a DISTINCT user; the preparer never releases" },
   };
 }

@@ -13,7 +13,8 @@ import { Hexagon, Megaphone, QrCode, ScanLine, Search, Sparkles } from "lucide-r
 
 import { TicketHiveLogo } from "@/components/brand/logo";
 import { PwaRegister } from "@/components/pwa-register";
-import { Checkout, Confirmation, Discover, EventScreen } from "@/components/fan/fan-journey";
+import { Checkout, Confirmation, EventScreen } from "@/components/fan/fan-journey";
+import { HomePage } from "@/components/fan/home-page";
 import { PassesView } from "@/components/fan/passes-view";
 import { GateConsole } from "@/components/ops/gate-console";
 import { TrackAConsole } from "@/components/ops/track-a-console";
@@ -82,7 +83,7 @@ export function AppShell({
   const onEventPage = tab === "discover" && !!eventSlug && !checkout && !confirmation;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#221A12] text-[#FAF5EC]">
+    <div className="overflow-x-clip min-h-screen flex flex-col bg-[#221A12] text-[#FAF5EC]">
       <PwaRegister />
 
       {/* header */}
@@ -125,8 +126,9 @@ export function AppShell({
         </div>
       </header>
 
-      {/* main */}
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8">
+      {/* main — home page goes full-bleed: no horizontal padding at the root */}
+      <main className={`flex-1 w-full ${tab === "discover" && !checkout && !confirmation && !onEventPage ? "py-0" : "mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8"}`}>
+        <div className={tab === "discover" && !checkout && !confirmation && !onEventPage ? "mx-auto max-w-6xl px-4 sm:px-6" : ""}>
         {tab === "discover" && checkout && (
           <Checkout
             event={checkout.event}
@@ -156,32 +158,25 @@ export function AppShell({
         )}
 
         {tab === "discover" && !checkout && !confirmation && !onEventPage && (
-          <>
-            <section className="mb-7">
-              <div className="flex items-start gap-2 mb-2">
-                <Sparkles className="h-4 w-4 text-[#F6C453] mt-1 shrink-0" aria-hidden />
+          <HomePage
+            onOpenEvent={openEvent}
+            initialEvents={initialEvents}
+            phaseRibbon={
+              <div className="flex items-start gap-2">
+                <Sparkles className="h-4 w-4 text-[#F6C453] mt-0.5 shrink-0" aria-hidden />
                 <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">
-                  Phase 1 long run — S1–S8 cleared · the MVP CUT evidence complete (owner sign-offs pending) · Zimbabwe + South Africa, 2027
+                  Phase 1 long run — S1–S8 cleared · MVP CUT: GO recorded · GA engineering cleared (T+3 holidays · fraud v2 · exit-criteria rig · VERIFY gates · home page v2) · Zimbabwe + South Africa, 2027
                 </p>
               </div>
-              <h1 className="font-outfit text-3xl sm:text-4xl font-bold leading-tight">
-                Where Africa gathers.
-                <span className="text-[#F6C453]"> All-in, from the first tap.</span>
-              </h1>
-              <p className="mt-2 text-[#A89878] max-w-2xl text-sm sm:text-base">
-                Discovery to rotating pass in one honest flow: itemized all-in pricing, server-authoritative
-                holds, mobile money to cards, and offline-tolerant gates. The global standard for ticketing,
-                re-expressed for African realities.
-              </p>
-            </section>
-            <Discover onOpenEvent={openEvent} initialEvents={initialEvents} />
-          </>
+            }
+          />
         )}
 
         {tab === "passes" && <PassesView refreshKey={passesKey} />}
         {tab === "gate" && <GateConsole />}
         {tab === "promoter" && <PromoterConsole onOpenEvent={openEvent} />}
         {tab === "console" && <TrackAConsole />}
+        </div>
       </main>
 
       {/* footer — sticky to bottom on short pages, pushed naturally on long ones */}
@@ -189,7 +184,7 @@ export function AppShell({
         <div className="mx-auto max-w-6xl px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-[#8A7A5C]">
             <span className="text-[#F6C453] font-semibold">TicketHive</span> — Phase 1 long run (opened Nov 21,
-            founder directive) · sprints S1–S8 · Rule R3: SQLite projects, PostgreSQL rules.
+            founder directive) · sprints S1–S8 · MVP cut GO recorded Nov 22 · GA lane open · Rule R3: SQLite projects, PostgreSQL rules.
           </p>
           <div className="flex items-center gap-4 text-xs text-[#6E6148]">
             <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer" className="hover:text-[#F6C453]">

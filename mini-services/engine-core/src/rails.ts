@@ -13,6 +13,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { db, now } from "./db";
 import { quote, RAILS, WHT_BPS, type Market, type RailId } from "./pricing";
 import { appendEvent, proRataLines } from "./ledger";
+import { recordChargebackSignal } from "./fraud";
 import { issueRights, revokeRight } from "./pass";
 
 const RAIL_SECRETS: Record<string, string> = {
@@ -579,6 +580,21 @@ export function refundInTx(req: RefundRequest): RefundResult {
     [cap.rail, ts.slice(0, 10), refundId, requested, 0, requested, cap.ccy]);
   db.run("INSERT INTO bank_statement (rail, day, net_minor, ccy, kind) VALUES (?,?,?,?,'REFUND')",
     [cap.rail, ts.slice(0, 10), -requested, cap.ccy]);
+  // fraud v2 (GA): every refund raises the device family's chargeback signal —
+  // the same transaction, so the signal lands iff the refund lands
+  if (cap.order_id) {
+    const ord = db.query("SELECT device_token, fingerprint FROM orders WHERE id = ?").get(cap.order_id) as { device_token: string; fingerprint: string | null } | undefined;
+    if (ord) {
+      recordChargebackSignal(
+        cap.order_id,
+        ord.device_token,
+        ord.fingerprint,
+        requested,
+        req.source === "LATE_MONEY" ? "LATE_MONEY_REVERSAL" : req.source === "EXTERNAL" ? "EXTERNAL_REFUND" : "MANUAL_REFUND",
+        `${req.source} refund ${refundId} of ${requested} ${cap.ccy} — ${req.reason}`,
+      );
+    }
+  }
   return { ok: true, refund_id: refundId, amount_minor: requested, reversal_lines: lines, rights_revoked: revoked, order_id: cap.order_id, order_state: nextState, settled };
 }
 

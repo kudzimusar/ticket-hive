@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity, Boxes, CheckCircle2, CircleDashed, ClipboardList, CreditCard, FileSpreadsheet, FileText,
   Flame, FlaskConical, Hourglass, Landmark, Loader2, Play, RadioTower, RefreshCcw, Scale,
-  ScanLine, ShieldCheck, Siren, Store, Timer, Wallet, Wifi, WifiOff, XCircle } from "lucide-react";
+  ScanLine, ShieldCheck, ShieldQuestion, Siren, Store, Target, Timer, Wallet, Wifi, WifiOff, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,7 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G7F", title: "Field kit + FD1 rehearsal", stamp: "CLEARED · NOV 21", status: "cleared", detail: "Offline scanner + cash POS + signed-manifest chain built (mirrors pass/ + edge/); FD1 lighthouse rehearsal PASS 12/12 — airplane mode, partitioned double-admit adjudicated, closeout GREEN. Live runs land W11–12.", proof: "platform/ops/reports/field-kit-fd1-2026-11-21.md", proofLabel: "FD1 report · PASS" },
   { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
-  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S8 cleared (engineering lane), ~198 days ahead of the Mar 1 calendar; formal activation remains the Feb 22–28 master gate review. GA → lighthouses → exit review remain ahead.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
+  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S8 cleared (engineering lane), ~198 days ahead of the Mar 1 calendar; the MVP cut GO is RECORDED (founder, Nov 22) and the GA lane is open (sign-offs + residuals owner-side); formal activation remains the Feb 22–28 master gate review. Lighthouses → run-rate → exit review remain ahead.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
   { id: "S1", title: "Sprint S1 — staging + CI + burst", stamp: "CLEARED · NOV 21 · SANDBOX-VERIFIED", status: "cleared", detail: "10k-fan burst PASS: 34,443 requests · 76s · holds p95 138ms · checkout segment p95 221ms (budget 1.5s) · zero oversell — per-tier conservation EXACT · 0 invariant violations. CI GREEN: fmt + clippy + 66 tests + lint + 3 scoped typechecks + smoke (Rust 1.100.0 fresh install). Terraform af-south-1 + EU DR authored (HCL-validated); deploy pipeline demonstrated GREEN. Residuals on owner-side landing: ci.yml first-push, terraform apply, hosted auto-deploy.", proof: "platform/ops/reports/sprint-s1-2026-11-21.md", proofLabel: "Sprint S1 report · R7" },
   { id: "S2", title: "Sprint S2 — SSR discovery + event model", stamp: "CLEARED · NOV 21 · BROWSER-VERIFIED", status: "cleared", detail: "100-event catalog renders SSR (browser-verified) · event pages URL-driven SSR with zones, tiers and the all-in preview · promoter self-service: create → live in discovery in 5.1s (budget ≤ 60s, measured in-browser) · p75 server response: discovery 74ms, event page 35ms (budget < 300ms, page-view model) · checkout golden path re-verified end-to-end on the SSR app.", proof: "platform/ops/reports/sprint-s2-2026-11-21.md", proofLabel: "Sprint S2 report · R7" },
   { id: "S3", title: "Sprint S3 — on-sale engine", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "5k parallel hold attempts on 1k seats (4s opening spike): exactly 1,000 held, zero oversell — conservation EXACT at every 5s probe · 4,143 of the remainder answered sold-out from the queue at close · TTL reclaim circle certified: 6 abandoner holds expired at exactly +480s, exactly-once ledger events, all 7 reclaimed seats recaptured by waiters · randomized entry proven (out-of-order 0.513 vs arrival; FIFO≈1.0) · admission→checkout measured (n=727, p50 11.8s) · allocations & comp blocks: guarded pools + standing invariant capacity == saleable + allocated + sold + held, promoter UI browser-verified · fan queue page live (lottery position, honest inventory status, automatic admission handoff) · 187,610 requests, 0 invariant violations, 0 errors · D1–D4 + CD1 + FD1 green post-change. 8 defects found and fixed, honestly filed.", proof: "platform/ops/reports/sprint-s3-2026-11-21.md", proofLabel: "Sprint S3 report · R7" },
@@ -86,7 +86,8 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "S5", title: "Sprint S5 — Stripe + PayPal E2E · refunds · daily recon", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "4/4 rails conformance — Stripe + PayPal proven at the same sprint depth as the market rails (per-rail signature schemes: Stripe HMAC-SHA256 t.v1 with 300s tolerance · PayPal transmission-id scheme · full approve/replay/forged/decline-retry/delayed battery, engine-measured webhook→ISSUED within the 5s budget). Refunds at sprint depth: full (mirror-exact compensating reversal), partial pro-rata to the cent via largest-remainder (VAT/WHT lines reverse exactly — independently line-checked by the harness), ticket-share partials revoke exactly the refunded tickets' rights, external PSP-side refunds honored from the signed webhook alone (Stripe/PayPal dashboard case), refund-cap 409 enforced, refund webhooks confirm + byte-identical replays dedup. Late-money refund-reversal rows delivered (the S4 honesty note): post-TTL auto-refunds now write the PSP REFUND + bank money-out rows, rails stamp them SETTLED. Daily three-way recon: per rail × day, refund-aware, zero-discrepancy — with DETECTION proven (a planted PSP row is NAMED rail + drift kind, not just counted) and the daily job armed in the engine loop (files immutable recon_runs evidence).", proof: "platform/ops/reports/sprint-s5-2026-11-21.md", proofLabel: "Sprint S5 report · R7" },
   { id: "S6", title: "Sprint S6 — pass lifecycle · scanner app · offline drill", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "Pass issuance/rotation/revocation at sprint depth: 30 real fan journeys across all four rails → 90 admission rights, every order PAID_ISSUED with exactly qty rights, a held-but-unpaid probe issues ZERO, codes well-formed and unique in-window. Rotation proven LIVE: the code rotates across a real 30s boundary (H29VSNQJHY → W63DJ4291R), the previous-window code still ADMITS (±1 tolerance), the same code is stale 3 windows later and REJECTED. Revocation battery: ops revokes fail-closed at the gate, full refund → REVERSED + all rights revoked + refunded pass fails at the gate, ticket-share partial → exactly 1-of-2 revoked with the surviving ticket still admitting, signed revocation snapshot carries everything. The scanner app is the REAL offline-first field device (browser Web Crypto against the cached key set — zero network calls in the scan path). The offline drill (S6, sprint-registered): 12 rights × 3 lanes, airplane admits + rejects, partitioned double-admit, causal upload in causal order with exact classification counts, 5 tamper-evidence probes, written adjudication, closeout GREEN — drill report FILED in drill_runs. Honest find fixed: the engine + browser mirror were signing a 4-byte LE window index while rotation.rs signs i64 big-endian — aligned byte-for-byte to the crate (codes derive on demand; data-safe), parity now asserted by the drill on live seeds and by the harness against the real browser client (48 codes byte-identical).", proof: "platform/ops/reports/sprint-s6-2026-11-21.md", proofLabel: "Sprint S6 report · R7" },
   { id: "S7", title: "Sprint S7 — promoter dashboard · door lists + comps · settlement sheets", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "Promoter ops at sprint depth, all three acceptance rows of plan view 8. LIVE SALES TICK <5s: the promoter dashboard polls the engine pulse every 3s and the drill measures capture → pulse reflection at 255ms engine-side (budget 5000ms) — sales, comps, scans and refunds land on the live feed within one tick. DUAL-CONTROL COMPS: a promoter+ user requests named guests + written reason against a named allocation pool; a DISTINCT user authorizes — the requester self-authorizing is 409 DUAL_CONTROL_REQUIRED (enforced by the engine, probed in the UI), nothing is issued at request time, over-draws are guarded at BOTH request and authorize time (two racing requests can never over-issue the pool), denial and requester-cancel paths live. Comp guests hold REAL rotating-code admission rights (same credential system as paid tickets — order_id NULL, origin = pool kind) so every lane, every scanner and the field manifest treat them identically. DOOR LISTS: paid holders + comp guests on one scan-derived list; QR check-in reconciles against the scans table (consumed rights == admitted scans == checked-in entries, TIE-OUT asserted per event); revocation — including the scanned-then-refunded case the drill caught — fails closed at the door and the list reports it honestly. SETTLEMENT SHEETS: derived live from posted journal facts per event (payment_captured → fees_and_splits_accrued → refund_issued → fees_and_splits_reversed), gross − fees − WHT − VAT == promoter payable EXACTLY and the sheet's payable equals the event-scoped ledger posting balance to the cent — re-proven after a full refund lands (pro-rata reversals keep the identity whole). Comps ride as a face-value memo line, never money rows (R3). Conservation extended and green: capacity == saleable + allocated_live + sold + held + comp_issued across 205 tiers. S7 drill PASS 13/13 filed in drill_runs (run_c240d0e686f6) + the sprint report. Honest find fixed: refunds previously left a scanned-in (CONSUMED) right alive on a REVERSED order — refunds now revoke every non-revoked right; the admission fact stands in the append-only scan log, the credential dies.", proof: "platform/ops/reports/sprint-s7-2026-11-21.md", proofLabel: "Sprint S7 report · R7" },
-  { id: "S8", title: "Sprint S8 — POS + ESC/POS · T+3 payouts · fraud v1 · 10k burst → THE MVP CUT", stamp: "CLEARED · NOV 22 · RELEASE GATE", status: "cleared", detail: "The release gate, cleared at sprint depth. POS + ESC/POS: a box-office sale is a REAL sale — guarded seat move, PAID_ISSUED order, cash intent, full ledger depth (payment_captured rail=cash → accrual → commit), rotating-code rights, and a byte-exact ESC/POS thermal receipt (ESC @ init · GS ! double header · Code128 · partial cut; sha256 pinned at sale time, regeneration byte-identical). OFFLINE POS SYNC: lane devices are provisioned with RESERVED walk-up pools (allocation kind POS, guarded carve) so the offline device sells ONLY what it owns — online + offline can never oversell the same seat; airplane-mode sales carry anti-forgery receipt codes (device-key HMAC over event|lane|serial) that the engine verifies at sync (a forged code on an otherwise perfectly-signed batch → 422); synced sales land exactly-once as real sales (money + order + rights) and the shift closeout ties the drawer to the ledger cash captures TO THE CENT. T+3 PAYOUT DRY RUN: the payout line is prepared from the LIVE settlement sheet and must match three ways (payout == sheet promoter payable == ledger Promoter.Payable, diff 0, identity 0) before it can exist; T+3 in business days (Fri show → Mon/Tue/Wed, weekend skipped); dual control with the honest self-approve 409; the DRY RUN records the full computation + both approvals and posts NOTHING; EXECUTE posts Dr Promoter.Payable / Cr Safeguarded.Bank by two DISTINCT approvers — outstanding payable zeroes and the settlement sheet recomputes STILL exact on both equalities. FRAUD V1: per-device velocity (3 order sessions/min, the 4th is 429 + blocklist), blocklist cooldown 403s, captcha-abuse invalidation (3 wrong answers on one challenge), full audit trail — bots blocked with ZERO completed orders from blocklisted tokens (asserted from the orders table), honest fans untouched (zero false positives on 10,000 distinct devices). THE 10K BURST (the gate itself): 10,000 fans · 35,766 requests · 116s wall · holds p95 199ms · checkout p95 151ms (budget 1500ms) · per-tier conservation EXACT · 0 invariant violations across 8 probes · a concurrent 2-bot storm blocked mid-burst · a live box office sold 8 POS tickets mid-burst with byte-identical receipts and drawer == ledger — VERDICT PASS (results/burst-s8-10k-2026-11-22.json). S8 drill PASS 15/15 filed in drill_runs (run_9fb5e42f3b52) + regression D1–D4 · CD1 · FD1 · S6 · S7 all green post-change. The MVP cut evidence pack is complete; the five sign-offs (security, recon, offline UAT, privacy, country legal) + the owner decision are the named owner-side step to GO.", proof: "platform/ops/reports/sprint-s8-2026-11-22.md", proofLabel: "Sprint S8 report · R7" },
+  { id: "S8", title: "Sprint S8 — POS + ESC/POS · T+3 payouts · fraud v1 · 10k burst → THE MVP CUT", stamp: "CLEARED · NOV 22 · RELEASE GATE", status: "cleared", detail: "The release gate, cleared at sprint depth. POS + ESC/POS: a box-office sale is a REAL sale — guarded seat move, PAID_ISSUED order, cash intent, full ledger depth (payment_captured rail=cash → accrual → commit), rotating-code rights, and a byte-exact ESC/POS thermal receipt (ESC @ init · GS ! double header · Code128 · partial cut; sha256 pinned at sale time, regeneration byte-identical). OFFLINE POS SYNC: lane devices are provisioned with RESERVED walk-up pools (allocation kind POS, guarded carve) so the offline device sells ONLY what it owns — online + offline can never oversell the same seat; airplane-mode sales carry anti-forgery receipt codes (device-key HMAC over event|lane|serial) that the engine verifies at sync (a forged code on an otherwise perfectly-signed batch → 422); synced sales land exactly-once as real sales (money + order + rights) and the shift closeout ties the drawer to the ledger cash captures TO THE CENT. T+3 PAYOUT DRY RUN: the payout line is prepared from the LIVE settlement sheet and must match three ways (payout == sheet promoter payable == ledger Promoter.Payable, diff 0, identity 0) before it can exist; T+3 in business days (Fri show → Mon/Tue/Wed, weekend skipped); dual control with the honest self-approve 409; the DRY RUN records the full computation + both approvals and posts NOTHING; EXECUTE posts Dr Promoter.Payable / Cr Safeguarded.Bank by two DISTINCT approvers — outstanding payable zeroes and the settlement sheet recomputes STILL exact on both equalities. FRAUD V1: per-device velocity (3 order sessions/min, the 4th is 429 + blocklist), blocklist cooldown 403s, captcha-abuse invalidation (3 wrong answers on one challenge), full audit trail — bots blocked with ZERO completed orders from blocklisted tokens (asserted from the orders table), honest fans untouched (zero false positives on 10,000 distinct devices). THE 10K BURST (the gate itself): 10,000 fans · 35,766 requests · 116s wall · holds p95 199ms · checkout p95 151ms (budget 1500ms) · per-tier conservation EXACT · 0 invariant violations across 8 probes · a concurrent 2-bot storm blocked mid-burst · a live box office sold 8 POS tickets mid-burst with byte-identical receipts and drawer == ledger — VERDICT PASS (results/burst-s8-10k-2026-11-22.json). S8 drill PASS 15/15 filed in drill_runs (run_9fb5e42f3b52) + regression D1–D4 · CD1 · FD1 · S6 · S7 all green post-change. The MVP cut evidence pack is complete; the founder GO decision is RECORDED on the register (Nov 22) — the five sign-offs (security, recon, offline UAT, privacy, country legal) remain the named owner-side countersignatures to GA.", proof: "platform/ops/reports/mvp-cut-2026-11-22.md", proofLabel: "MVP cut register — GO recorded" },
+  { id: "GA1", title: "GA engineering — T+3 holidays · fraud v2 · exit-criteria rig · VERIFY gates", stamp: "CLEARED · NOV 22 · GA LANE", status: "cleared", detail: "The GA lane's named engineering conditions, delivered at sprint depth (drill GA1 8/8, filed in drill_runs). T+3 v2: ZA/ZW public-holiday calendars computed for any year — Meeus/Jones/Butcher Easter (Good Friday · ZW Easter Monday · ZA Family Day), fixed dates with the shared Sunday→Monday observance rule (Human Rights Day Mar 21→22 2027, ZW Independence Apr 18→19 2027), market-scoped skips (ZW Independence is not a ZA holiday), year-boundary safe — 10/10 fixtures exact incl. the S8 fixture unchanged. FRAUD v2 (the named register §5.4 scope, deterministic and auditable — every score point is a named weighted signal): per-event purchase cap (4 orders/device/event, the 5th is 429 + blocklist — resale-scale hoarding), device fingerprint scoring (farm-sharing +45: 6 distinct tokens on one fingerprint flags the 6th order; token-hopping +40: one token across 3 fingerprints flags the third; chargeback signals +30 each, capped +60, filed by the refund core in the same transaction), a review queue where weak composite evidence REVIEWS (order stands, human decides — APPROVED/REJECTED with honest double-resolution 409) and only ≥90 blocks. EXIT-CRITERIA RIG: GET /api/admin/exit-criteria derives all four Phase 1 exit criteria live — run-rate from ledger-verified CONSUMED holds (annualized trailing 30d), uptime from posted monitor probes (the hosted monitor is a GA deploy), fraud share from chargeback-signal value vs captured GMV, promoter NPS from the survey API (one response per promoter per event) — each with its honest NOT-MEASURED posture until real production data exists. VERIFY REGISTER: the 9 gates of plan view 20 seeded (V1 Stripe ZA merchant-of-record + ZAR settlement first among them), confirmation requires an evidence-vault reference (400 without — R7), V1 flips CONFIRMED with its ref then honestly returns to PENDING (the real confirmation is owner-side). Schema v1.8 (additive: device_fingerprints · chargeback_signals · fraud_review_queue · monitor_samples · nps_responses · verify_gates · orders.fingerprint; fraud_events kind extended by rebuild). S7's dual-control drill asserts made event-scoped — the battery now re-runs green on dirty state (the monthly gate review's posture).", proof: "platform/ops/reports/ga-engineering-2026-11-22.md", proofLabel: "GA engineering report · R7" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
   { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed + legal-review brief staged for the Dec 18 counsel session — negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/legal-review-brief-2026-12-18.md", proofLabel: "Legal-review brief" },
   { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
@@ -318,6 +319,32 @@ interface PassMetrics {
   s6_drill: { run_id: string; verdict: string; started_at: string; duration_ms: number; summary: string } | null;
 }
 
+/* GA-lane views — the exit-criteria rig (GET /api/admin/exit-criteria) and
+ * the VERIFY gate registry (GET /api/admin/verify-gates), both live from the
+ * engine (schema v1.8). */
+interface ExitCriterion {
+  id: string;
+  target: string;
+  value: number | null;
+  formatted: string;
+  met: boolean | null;
+  posture: string;
+}
+interface ExitCriteriaView {
+  criteria: ExitCriterion[];
+  rig: { monitor_probe_api: string; nps_api: string; derived_from: string };
+}
+interface VerifyGate {
+  id: string;
+  gate: string;
+  why_it_matters: string;
+  blocks: string;
+  owner: string;
+  status: "PENDING" | "CONFIRMED" | "WAIVED";
+  evidence_ref: string | null;
+  confirmed_at: string | null;
+}
+
 /* S8 release-gate metrics — T+3 payout matches (GET /api/admin/payout-metrics)
  * and the fraud v1 audit posture (GET /api/admin/fraud-metrics). */
 interface PayoutMetricsView {
@@ -395,6 +422,8 @@ export function TrackAConsole() {
   const [promoterMetrics, setPromoterMetrics] = useState<PromoterMetrics | null>(null);
   const [payoutMetrics, setPayoutMetrics] = useState<PayoutMetricsView | null>(null);
   const [fraudMetrics, setFraudMetrics] = useState<FraudMetricsView | null>(null);
+  const [exitCriteria, setExitCriteria] = useState<ExitCriteriaView | null>(null);
+  const [verifyGates, setVerifyGates] = useState<{ gates: VerifyGate[]; summary: { total: number; confirmed: number; pending: number; waived: number; first: string; standard: string } } | null>(null);
   const [reconIdx, setReconIdx] = useState<ReconIndex | null>(null);
 
   const load = useCallback(async () => {
@@ -415,6 +444,10 @@ export function TrackAConsole() {
       setPayoutMetrics(pay);
       const frd = await engineFetch<FraudMetricsView>("/api/admin/fraud-metrics", { role: "admin" });
       setFraudMetrics(frd);
+      const ec = await engineFetch<ExitCriteriaView>("/api/admin/exit-criteria", { role: "admin" });
+      setExitCriteria(ec);
+      const vg = await engineFetch<{ gates: VerifyGate[]; summary: { total: number; confirmed: number; pending: number; waived: number; first: string; standard: string } }>("/api/admin/verify-gates", { role: "admin" });
+      setVerifyGates(vg);
       const ri = await engineFetch<ReconIndex>("/api/admin/recon", { role: "admin" });
       setReconIdx(ri);
     } catch {
@@ -1910,9 +1943,105 @@ export function TrackAConsole() {
               ))}
             </div>
             <p className="text-[10px] text-[#6E6148] mt-3 leading-relaxed">
-              The MVP CUT evidence pack is complete (sprints S1–S8 + the gate burst + this drill); the five independent
-              sign-offs (security · recon · offline UAT · privacy · country legal) and the owner decision are the named
-              owner-side step to GO — the promoter tab carries the working box office, payout and bot-wall console.
+              The MVP CUT evidence pack is complete (sprints S1–S8 + the gate burst + this drill) and the founder GO decision is RECORDED on the
+              register (Nov 22, corroborated by a 9/9 battery on a fresh engine at the decision moment); the five independent sign-offs (security ·
+              recon · offline UAT · privacy · country legal) remain the owner-side countersignatures — the promoter tab carries the working box
+              office, payout and bot-wall console.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* GA lane — the exit-criteria rig + the VERIFY gate registry (live from schema v1.8) */}
+      {exitCriteria && (
+        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+              <Target className="h-4 w-4 text-[#F6C453]" aria-hidden /> GA lane — the four exit criteria, derived live (the measurement rig)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {exitCriteria.criteria.map((c) => (
+                <div
+                  key={c.id}
+                  className={`rounded-lg border p-3 ${
+                    c.met === null
+                      ? "border-[#3A2E1E] bg-[#221A12]"
+                      : c.met
+                        ? "border-[#2E9C83]/50 bg-[#2E9C83]/10"
+                        : "border-[#E8821E]/40 bg-[#E8821E]/10"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#C9A96A]">{c.id.replace(/_/g, " ")}</p>
+                    {c.met === null ? (
+                      <span className="text-[9px] font-mono rounded-full border border-[#3A2E1E] px-2 py-0.5 text-[#8A7A5C]">NOT MEASURED</span>
+                    ) : c.met ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden />
+                    ) : (
+                      <Hourglass className="h-3.5 w-3.5 text-[#E8821E] shrink-0" aria-hidden />
+                    )}
+                  </div>
+                  <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{c.formatted}</p>
+                  <p className="text-[9px] text-[#8A7A5C] mt-1 leading-relaxed">target: {c.target}</p>
+                  <p className="text-[9px] text-[#6E6148] mt-0.5 leading-relaxed">{c.posture}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-[10px] text-[#6E6148] mt-3 leading-relaxed">
+              The rig derives every number from the ledger and its own samples ({exitCriteria.rig.derived_from}); the uptime monitor itself is a GA
+              deploy and the NPS base is the 40-LOI onboarding — the honest posture per criterion is stated, never assumed.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {verifyGates && (
+        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
+              <ShieldQuestion className="h-4 w-4 text-[#F6C453]" aria-hidden /> VERIFY register — {verifyGates.summary.total} gates, written confirmations only (view 20)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap gap-2 mb-3 text-[10px] font-mono">
+              <span className="rounded-full border border-[#E8821E]/50 bg-[#E8821E]/10 text-[#E8821E] px-2.5 py-1">{verifyGates.summary.pending} pending</span>
+              <span className="rounded-full border border-[#2E9C83]/50 bg-[#2E9C83]/10 text-[#2E9C83] px-2.5 py-1">{verifyGates.summary.confirmed} confirmed</span>
+              {verifyGates.summary.waived > 0 && (
+                <span className="rounded-full border border-[#3A2E1E] text-[#8A7A5C] px-2.5 py-1">{verifyGates.summary.waived} waived</span>
+              )}
+              <span className="text-[#6E6148] self-center">first among them: V1 — Stripe ZA merchant-of-record</span>
+            </div>
+            <div className="max-h-72 overflow-y-auto thin-scrollbar space-y-2 pr-1">
+              {verifyGates.gates.map((g) => (
+                <div key={g.id} className="rounded-lg border border-[#3A2E1E] bg-[#221A12] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-[#FAF5EC]">
+                      <span className="font-mono text-[#F6C453] mr-1.5">{g.id}</span>
+                      {g.gate}
+                    </p>
+                    <span
+                      className={`text-[9px] font-mono rounded-full px-2 py-0.5 shrink-0 ${
+                        g.status === "CONFIRMED"
+                          ? "bg-[#2E9C83]/15 text-[#2E9C83] border border-[#2E9C83]/50"
+                          : g.status === "WAIVED"
+                            ? "bg-[#3A2E1E] text-[#8A7A5C] border border-[#3A2E1E]"
+                            : "bg-[#E8821E]/10 text-[#E8821E] border border-[#E8821E]/40"
+                      }`}
+                    >
+                      {g.status}
+                    </span>
+                  </div>
+                  <p className="text-[9px] text-[#8A7A5C] mt-1 leading-relaxed">
+                    blocks: {g.blocks} · owner: {g.owner}
+                    {g.evidence_ref ? ` · evidence: ${g.evidence_ref}` : ""}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="text-[10px] text-[#6E6148] mt-3 leading-relaxed">
+              {verifyGates.summary.standard}
             </p>
           </CardContent>
         </Card>

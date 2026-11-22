@@ -43,6 +43,7 @@ const EVENTS: SeedEvent[] = [
     venue: "Heartbeat Arena, Borrowdale",
     starts_at: "2027-02-20T18:00:00+02:00",
     organizer: "UFIC Music Ministry",
+    cover: "/events/art-gospel.png",
     description:
       "A night of mass worship with a 300-voice choir, guest psalmists and the Harare Praise Orchestra. Family seating, secure parking, food courts from 15:00.",
     currency: "USD",
@@ -67,6 +68,7 @@ const EVENTS: SeedEvent[] = [
     venue: "Nesbitt Castle Theatre",
     starts_at: "2027-02-26T19:30:00+02:00",
     organizer: "Kwela Comedy Collective",
+    cover: "/events/art-comedy.png",
     description:
       "The city's sharpest stand-up lineup in an intimate castle courtyard. Two hours, one mic, zero mercy. Strictly 16+.",
     currency: "USD",
@@ -88,6 +90,7 @@ const EVENTS: SeedEvent[] = [
     venue: "Alexandra Park",
     starts_at: "2027-03-06T14:00:00+02:00",
     organizer: "Jacaranda Arts Trust",
+    cover: "/events/art-festival.png",
     description:
       "Twelve acts across two stages under the purple canopy — afro-jazz, sungura, electro and the closing headline set. Gates 14:00, curfew 23:00.",
     currency: "USD",
@@ -112,6 +115,7 @@ const EVENTS: SeedEvent[] = [
     venue: "Representer Live House, Avondale",
     starts_at: "2027-03-13T20:00:00+02:00",
     organizer: "Gonarezhou Sound",
+    cover: "/events/art-afrobeats.png",
     description:
       "A ten-piece afrobeat orchestra with a full horn section — plus the city's best DJs between sets. Standing show.",
     currency: "USD",
@@ -131,6 +135,7 @@ const EVENTS: SeedEvent[] = [
     venue: "The Heights Rooftop, Braamfontein",
     starts_at: "2027-02-27T17:00:00+02:00",
     organizer: "Heights Live (Pty) Ltd",
+    cover: "/events/art-amapiano.png",
     description:
       "Six headline DJs, one rooftop, sunset-to-sunrise amapiano. Logujump dress code optional, good vibes mandatory.",
     currency: "ZAR",
@@ -154,6 +159,7 @@ const EVENTS: SeedEvent[] = [
     venue: "The Crypt, Long Street",
     starts_at: "2027-03-05T20:30:00+02:00",
     organizer: "Crypt Jazz Club",
+    cover: "/events/art-jazz.png",
     description:
       "An intimate two-set evening with the Collective's nine-piece house band and a guest saxophonist. Dinner service from 18:30.",
     currency: "ZAR",
@@ -177,6 +183,7 @@ const EVENTS: SeedEvent[] = [
     venue: "Riverlands Nature Reserve",
     starts_at: "2027-04-03T12:00:00+02:00",
     organizer: "Cape Festive (Pty) Ltd",
+    cover: "/events/art-hero-onsale.png",
     description:
       "The countdown season opener: three stages, 40 acts, artisan market, family lawn and golden-hour headline sets beneath the mountains.",
     currency: "ZAR",
@@ -202,6 +209,7 @@ const EVENTS: SeedEvent[] = [
     venue: "Soweto Theatre, Jabulani",
     starts_at: "2027-03-19T19:00:00+02:00",
     organizer: "Kasi Laughs",
+    cover: "/events/art-comedy.png",
     description:
       "The township's loudest laugh riot — five comics, one host, a live band warm-up. Doors 18:00, first joke 19:00 sharp.",
     currency: "ZAR",
@@ -246,12 +254,12 @@ const GEN = (() => {
     { city: "Soweto", country: "ZA", venues: ["Soweto Theatre", "Maponya Mall Piazza"] },
   ];
   const CATEGORIES: Record<string, { names: string[]; covers: string[]; seated?: boolean }> = {
-    music: { names: ["Sungura Spectacular", "Afrobeat Live", "Amapiano Sessions", "Jazz Under Stars", "Rumba Nights", "Reggae Roast", "Hip Hop Cypher", "Maskuri Extravaganza"], covers: ["/brand/cat-music.png", "/events/harare-afrobeat-nights.svg"] },
-    festivals: { names: ["Spring Family Festival", "Youth Arts Festival", "Heritage Food & Music Fest", "Countdown Festival", "Street Culture Fest"], covers: ["/brand/cat-festivals.png", "/events/daisies-countdown-festival.svg", "/events/jacaranda-music-festival.svg"] },
-    comedy: { names: ["Comedy Sessions", "Laugh Riot", "Stand-Up Fridays", "The Roast Room"], covers: ["/brand/cat-comedy.png", "/events/bulawayo-comedy-sessions.svg", "/events/soweto-comedy-nights.svg"] },
-    sports: { names: ["Castle Derby", "Champions Cup Night", "Rugby Sevens Series", "Boxing Title Night", "Athletics Meet"], covers: ["/brand/cat-sports.png"], seated: true },
-    faith: { names: ["Praise & Worship Night", "Gospel Explosion", "All-Night Prayer Convention", "Youth Revival", "Sunday Glory Live"], covers: ["/events/harare-praise-night.svg"] },
-    arts: { names: ["Theatre Premiere", "Poetry & Expression", "Dance Ensemble Gala", "Art Exhibition Evening"], covers: ["/brand/cat-arts.png", "/events/cape-town-jazz-collective.svg"], seated: true },
+    music: { names: ["Sungura Spectacular", "Afrobeat Live", "Amapiano Sessions", "Jazz Under Stars", "Rumba Nights", "Reggae Roast", "Hip Hop Cypher", "Maskuri Extravaganza"], covers: ["/events/art-afrobeats.png", "/events/art-amapiano.png", "/events/art-jazz.png", "/events/art-sungura.png", "/events/art-reggae.png", "/events/art-hiphop.png"] },
+    festivals: { names: ["Spring Family Festival", "Youth Arts Festival", "Heritage Food & Music Fest", "Countdown Festival", "Street Culture Fest"], covers: ["/events/art-festival.png", "/events/art-family.png"] },
+    comedy: { names: ["Comedy Sessions", "Laugh Riot", "Stand-Up Fridays", "The Roast Room"], covers: ["/events/art-comedy.png"] },
+    sports: { names: ["Castle Derby", "Champions Cup Night", "Rugby Sevens Series", "Boxing Title Night", "Athletics Meet"], covers: ["/events/art-sports.png"], seated: true },
+    faith: { names: ["Praise & Worship Night", "Gospel Explosion", "All-Night Prayer Convention", "Youth Revival", "Sunday Glory Live"], covers: ["/events/art-gospel.png"] },
+    arts: { names: ["Theatre Premiere", "Poetry & Expression", "Dance Ensemble Gala", "Art Exhibition Evening"], covers: ["/events/art-theatre.png", "/events/art-jazz.png"], seated: true },
   };
   const ORGANIZERS = ["Mhamba Live", "Kasi Laughs", "Baobab Events", "Sunbird Promotions", "Unity Faith Ministries", "Mzansi Nights", "Great Zimbabwe Arts", "Delta Entertainment", "Cape Concert Co.", "Jabulani Festivals"];
   const MONTHS = [3, 4, 5, 6, 7, 8, 9]; // the Phase 1 window

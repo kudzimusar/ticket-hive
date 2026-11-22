@@ -25,7 +25,7 @@ import { CompsError, decideComp, doorList, listCompRequests, promoterPulse, requ
 import { SettlementError, settlementExactness, settlementSheet } from "./settlement";
 import { posReceipt, posSale as posSaleCore, posShiftClose, posShiftOpen, posShiftStatus, PosError } from "./pos";
 import { approvePayout, listPayouts, payoutMetrics, preparePayout, PayoutError } from "./payout";
-import { checkOrderVelocity, fraudMetrics, recordCaptchaAttempt } from "./fraud";
+import { checkOrderFraud, checkOrderVelocity, enqueueReview, fraudMetrics, fraudQueue, recordCaptchaAttempt, resolveReview } from "./fraud";
 import { DRILL_CATALOG, runDrill } from "./drills";
 
 const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
@@ -329,12 +329,16 @@ route("POST", "/api/orders", ({ body, user }) => {
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
   if (!tier) return err("INVALID_EVENT", "tier not found", 400);
   const qty = Math.max(1, Math.min(tier.per_order_limit, Number(body?.qty ?? 1)));
-  // fraud v1 screen (S8): blocklist + per-token velocity on the unsupervised
-  // online channel — POS is the supervised staff path and never lands here
+  // fraud v2 screen (GA): v1 blocklist/velocity + per-event cap + device-family
+  // scoring — weak composite evidence flags for review, strong blocks; POS is
+  // the supervised staff path and never lands here
   const deviceToken = String(body?.device_token ?? "anon");
-  const fraud = checkOrderVelocity(deviceToken);
+  const fingerprint = body?.fingerprint ? String(body.fingerprint).slice(0, 128) : null;
+  const fraud = checkOrderFraud(deviceToken, fingerprint, event.id);
   if (!fraud.ok) {
-    return err(fraud.reason === "BLOCKED" ? "FRAUD_BLOCKED" : "FRAUD_VELOCITY", fraud.detail, fraud.reason === "BLOCKED" ? 403 : 429);
+    const status = fraud.reason === "BLOCKED" ? 403 : 429;
+    const code = fraud.reason === "PER_EVENT_CAP" ? "FRAUD_PER_EVENT_CAP" : fraud.reason === "FINGERPRINT" ? "FRAUD_FINGERPRINT" : fraud.reason === "BLOCKED" ? "FRAUD_BLOCKED" : "FRAUD_VELOCITY";
+    return err(code, fraud.detail, status);
   }
   // waiting room: bounded admission to origin (view 14 S3)
   const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
@@ -347,18 +351,20 @@ route("POST", "/api/orders", ({ body, user }) => {
   // threshold) → direct admission, the normal one-fan journey.
   if (activeHolds >= WAITING_ROOM_THRESHOLD || queueDepth > 0) {
     const position = ((db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c) + 1;
-    db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-      [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, user.id, now(), now()]);
+    db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+      [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now()]);
     const ticketId = `qt_${randomBytes(6).toString("hex")}`;
     // randomized entry (view 28): the entry number is informational; admission
     // order is the private lottery key — arrival order ≠ admission order
     db.run("INSERT INTO queue_tickets (id, order_id, event_id, state, position, enqueued_at, lottery_key) VALUES (?,?,?,?,?,?,?)",
       [ticketId, orderId, event.id, "WAITING", position, now(), Math.random()]);
-    return json({ queued: true, queue_ticket_id: ticketId, position, order_id: orderId }, 202);
+    if (fraud.flagged) enqueueReview(orderId, deviceToken, fingerprint, fraud.score, fraud.signals);
+    return json({ queued: true, queue_ticket_id: ticketId, position, order_id: orderId, fraud_flagged: fraud.flagged }, 202);
   }
-  db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-    [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, user.id, now(), now()]);
-  return json({ queued: false, order: orderView(orderId) }, 201);
+  db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now()]);
+  if (fraud.flagged) enqueueReview(orderId, deviceToken, fingerprint, fraud.score, fraud.signals);
+  return json({ queued: false, order: orderView(orderId), fraud_flagged: fraud.flagged }, 201);
 });
 
 route("GET", "/api/queue/:id", ({ params }) => {
@@ -987,7 +993,148 @@ route("POST", "/api/admin/payouts/:id/approve", ({ params, user }) => {
 
 route("GET", "/api/admin/payout-metrics", () => json(payoutMetrics()));
 
-route("GET", "/api/admin/fraud-metrics", () => json(fraudMetrics()));
+route("GET", "/api/admin/fraud-metrics", () => json({ ...fraudMetrics(), v2: { queue: fraudQueue().stats, rules: { per_event_order_cap: 4, fingerprint_flag_score: 40, fingerprint_block_score: 90 } } }));
+
+/* -- fraud v2 review queue (GA) -- */
+
+route("GET", "/api/admin/fraud-queue", () => json(fraudQueue()));
+
+route("POST", "/api/admin/fraud-review/:id", ({ params, body, user }) => {
+  const action = String(body?.action ?? "");
+  if (action !== "APPROVED" && action !== "REJECTED") return err("INVALID_ACTION", "action must be APPROVED or REJECTED", 400);
+  const res = resolveReview(params.id, action, { id: user!.id, name: user!.name });
+  if (!res.ok) return err(res.error ?? "REVIEW_ERROR", `review ${params.id}: ${res.error}`, res.error === "NOT_FOUND" ? 404 : 409);
+  return json({ resolved: true, review_id: params.id, status: action, reviewed_by: user!.name });
+});
+
+/* -- exit-criteria measurement rig (GA, register §5.6) -- */
+
+/** The four Phase 1 exit criteria, derived live — the rig runs with the GA
+ * deploy; until real production data exists each criterion reports its
+ * honest sandbox posture (NOT MEASURED where the measurement itself is a
+ * GA-deploy artifact, per the MVP-cut register §3). */
+route("GET", "/api/admin/exit-criteria", () => {
+  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  // (1) run-rate: ledger-verified tickets sold, trailing 30d annualized
+  const sold30 = (db.query("SELECT COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'CONSUMED' AND created_at > ?").get(since30) as { q: number }).q;
+  const soldTotal = (db.query("SELECT COALESCE(SUM(qty),0) AS q FROM holds WHERE state = 'CONSUMED'").get() as { q: number }).q;
+  const runRate = sold30 * 12;
+  // (2) uptime: monitor-derived across on-sale windows (samples posted by the
+  // external prober — the monitor is a GA deploy)
+  const samples = db.query("SELECT COUNT(*) AS n, SUM(ok) AS ok FROM monitor_samples WHERE created_at > ?").get(since30) as { n: number; ok: number | null };
+  const uptime = samples.n > 0 ? (samples.ok ?? 0) / samples.n : null;
+  // (3) fraud share of GMV: chargeback-signal value / captured gross
+  const gmv = (db.query("SELECT COALESCE(SUM(json_extract(payload_json, '$.amount')),0) AS s FROM ledger_events WHERE kind = 'payment_captured'").get() as { s: number }).s;
+  const cbValue = (db.query("SELECT COALESCE(SUM(amount_minor),0) AS s FROM chargeback_signals").get() as { s: number }).s;
+  const fraudShare = gmv > 0 ? cbValue / gmv : null;
+  // (4) promoter NPS: sampled survey (9-10 promoters, 0-6 detractors)
+  const npsRows = db.query("SELECT score, COUNT(*) AS c FROM nps_responses GROUP BY score").all() as { score: number; c: number }[];
+  const npsN = npsRows.reduce((a, r) => a + r.c, 0);
+  const promoters = npsRows.filter((r) => r.score >= 9).reduce((a, r) => a + r.c, 0);
+  const detractors = npsRows.filter((r) => r.score <= 6).reduce((a, r) => a + r.c, 0);
+  const nps = npsN > 0 ? Math.round((100 * (promoters - detractors)) / npsN) : null;
+  return json({
+    criteria: [
+      {
+        id: "run_rate",
+        target: "550,000+ tickets/yr (ledger-verified, annualized final month)",
+        value: runRate,
+        formatted: `${runRate.toLocaleString("en-GB")} tickets/yr annualized (sold last 30d: ${sold30.toLocaleString("en-GB")} · sold to date: ${soldTotal.toLocaleString("en-GB")})`,
+        met: runRate >= 550_000,
+        posture: "sandbox ledgers only — meaningful from first paid GA on-sales",
+      },
+      {
+        id: "uptime",
+        target: "99.99% monitor-derived across on-sale windows",
+        value: uptime,
+        formatted: uptime === null ? "NOT MEASURED — no monitor samples yet (the uptime monitor is a GA deploy)" : `${(uptime * 100).toFixed(3)}% of ${samples.n} on-sale-window probes (trailing 30d)`,
+        met: uptime !== null && uptime >= 0.9999,
+        posture: "probe API live; the hosted monitor stands up with the GA deploy",
+      },
+      {
+        id: "fraud_share",
+        target: "< 0.3% of GMV (chargeback + ledger recon share)",
+        value: fraudShare,
+        formatted: fraudShare === null ? "NOT MEASURED — no captured GMV yet" : `${(fraudShare * 100).toFixed(3)}% of GMV (${(cbValue / 100).toFixed(2)} of ${(gmv / 100).toFixed(2)} captured, chargeback-signal value)`,
+        met: fraudShare !== null && fraudShare < 0.003,
+        posture: "fraud v2 files the signals live; the loss-share is real from first chargeback",
+      },
+      {
+        id: "promoter_nps",
+        target: "> 40 (sampled monthly survey)",
+        value: nps,
+        formatted: nps === null ? "NOT MEASURED — no survey responses yet" : `NPS ${nps} from ${npsN} response(s) (promoters ${promoters} · detractors ${detractors})`,
+        met: nps !== null && nps > 40,
+        posture: "survey API live (promoter-facing); the 40-LOI onboarding is the measurement base",
+      },
+    ],
+    rig: {
+      monitor_probe_api: "POST /api/ops/monitor/probe (the hosted prober posts on-sale-window samples)",
+      nps_api: "POST /api/admin/nps (promoter role; one response per promoter per event)",
+      derived_from: "holds CONSUMED (ledger-verified sales) · monitor_samples · chargeback_signals vs payment_captured · nps_responses",
+    },
+  });
+});
+
+/** Promoter NPS survey response — one per promoter per event (re-response
+ * replaces: the survey is sampled monthly, the latest answer stands). */
+route("POST", "/api/admin/nps", ({ body, user }) => {
+  const score = Number(body?.score);
+  if (!Number.isInteger(score) || score < 0 || score > 10) return err("INVALID_SCORE", "score must be an integer 0-10", 400);
+  const eventId = body?.event_id ? String(body.event_id) : null;
+  db.run(
+    "INSERT INTO nps_responses (promoter_user_id, event_id, score, comment, created_at) VALUES (?,?,?,?,?) ON CONFLICT(promoter_user_id, event_id) DO UPDATE SET score = excluded.score, comment = excluded.comment, created_at = excluded.created_at",
+    [user!.id, eventId, score, String(body?.comment ?? "").slice(0, 500), now()],
+  );
+  return json({ recorded: true, score, event_id: eventId }, 201);
+});
+
+/** The uptime monitor's probe intake — the external prober posts here from
+ * the GA deploy; sandbox drills post deterministic windows. */
+route("POST", "/api/ops/monitor/probe", ({ body }) => {
+  const probe = String(body?.probe ?? "onsale-window");
+  const ok = !!body?.ok;
+  const latency = body?.latency_ms == null ? null : Number(body.latency_ms);
+  const windowStart = String(body?.window_start ?? now().slice(0, 13)); // hour precision default
+  db.run("INSERT INTO monitor_samples (window_start, probe, ok, latency_ms, detail, created_at) VALUES (?,?,?,?,?,?)", [
+    windowStart, probe, ok ? 1 : 0, latency, body?.detail ? String(body.detail).slice(0, 300) : null, now(),
+  ]);
+  return json({ recorded: true }, 201);
+});
+
+/* -- the VERIFY gate registry (Phase 1 plan view 20 — 9 gates, written
+ * confirmations only; Stripe ZA merchant-of-record first among them) -- */
+
+route("GET", "/api/admin/verify-gates", () => {
+  const gates = db.query("SELECT * FROM verify_gates ORDER BY id").all() as any[];
+  return json({
+    gates,
+    summary: {
+      total: gates.length,
+      confirmed: gates.filter((g) => g.status === "CONFIRMED").length,
+      pending: gates.filter((g) => g.status === "PENDING").length,
+      waived: gates.filter((g) => g.status === "WAIVED").length,
+      first: gates[0]?.id,
+      standard: "written confirmation filed in the evidence vault — nothing else flips a VERIFY flag (blueprint view 51; Rule R7)",
+    },
+  });
+});
+
+route("POST", "/api/admin/verify-gates/:id/confirm", ({ params, body }) => {
+  const gate = db.query("SELECT * FROM verify_gates WHERE id = ?").get(params.id) as { id: string; status: string } | undefined;
+  if (!gate) return err("NOT_FOUND", `verify gate ${params.id} not found`, 404);
+  const evidenceRef = String(body?.evidence_ref ?? "").trim();
+  if (!evidenceRef) return err("EVIDENCE_REQUIRED", "a written confirmation needs its evidence-vault reference (Rule R7)", 400);
+  db.run("UPDATE verify_gates SET status = 'CONFIRMED', evidence_ref = ?, confirmed_at = ? WHERE id = ?", [evidenceRef, now(), params.id]);
+  return json({ confirmed: true, gate: params.id, evidence_ref: evidenceRef });
+});
+
+route("POST", "/api/admin/verify-gates/:id/waive", ({ params, body }) => {
+  const gate = db.query("SELECT * FROM verify_gates WHERE id = ?").get(params.id) as { id: string } | undefined;
+  if (!gate) return err("NOT_FOUND", `verify gate ${params.id} not found`, 404);
+  db.run("UPDATE verify_gates SET status = 'WAIVED', evidence_ref = ?, confirmed_at = ? WHERE id = ?", [String(body?.reason ?? "founder waiver"), now(), params.id]);
+  return json({ waived: true, gate: params.id });
+});
 
 /* -- ops & ledger (admin) -- */
 
@@ -1647,6 +1794,12 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/admin/loadtest-event")) return "/api/admin/loadtest-event";
   if (path.startsWith("/api/admin/payout-metrics")) return "/api/admin/payout-metrics";
   if (path.startsWith("/api/admin/fraud-metrics")) return "/api/admin/fraud-metrics";
+  if (path.startsWith("/api/admin/fraud-queue")) return "/api/admin/fraud-queue";
+  if (path.startsWith("/api/admin/fraud-review")) return "/api/admin/fraud-review";
+  if (path.startsWith("/api/admin/exit-criteria")) return "/api/admin/exit-criteria";
+  if (path.startsWith("/api/admin/nps")) return "/api/admin/nps";
+  if (path.startsWith("/api/ops/monitor/probe")) return "/api/ops/monitor/probe";
+  if (path.startsWith("/api/admin/verify-gates")) return "/api/admin/verify-gates";
   if (path.startsWith("/api/admin/payouts")) return "/api/admin/payouts";
   return path;
 }

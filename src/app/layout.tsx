@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 export const metadata: Metadata = {
   title: "TicketHive — Where Africa Gathers | Phase 1 Long Run",
   description:
-    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 long run: sprints S1–S8 toward the MVP cut.",
+    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 long run: sprints S1–S8 cleared, the MVP cut GO recorded — the GA lane is open toward the ZW/ZA lighthouses and the Sep 30 exit review.",
   keywords: [
     "TicketHive",
     "ticketing",

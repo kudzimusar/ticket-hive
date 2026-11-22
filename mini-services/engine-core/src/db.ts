@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS orders (
   qty INTEGER NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('NEW','HELD','PAYMENT_PENDING','PAID_ISSUED','EXPIRED','REVERSED')),
   device_token TEXT NOT NULL,
+  fingerprint TEXT,
   fan_user_id TEXT NOT NULL,
   total_minor INTEGER,
   quote_json TEXT,
@@ -419,7 +420,7 @@ CREATE TABLE IF NOT EXISTS payouts (
  * bot). Action BLOCKED lands the device token on the cooldown blocklist. */
 CREATE TABLE IF NOT EXISTS fraud_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind TEXT NOT NULL CHECK (kind IN ('VELOCITY','BLOCKLIST','CAPTCHA_ABUSE')),
+  kind TEXT NOT NULL CHECK (kind IN ('VELOCITY','BLOCKLIST','CAPTCHA_ABUSE','PER_EVENT_CAP','FINGERPRINT','REVIEW_QUEUED','REVIEW_REJECTED')),
   device_token TEXT NOT NULL,
   fan_user_id TEXT,
   detail TEXT NOT NULL,
@@ -760,6 +761,119 @@ if (!bankCols.includes("kind")) {
   }
   // the cash "rail" state row (POS captures bump it like any other rail)
   db.run("INSERT OR IGNORE INTO rails_state (rail) VALUES ('cash')");
+
+  /* ---- schema v1.8 (GA lane, 2026-11-22) — fraud v2 + the exit-criteria
+   * measurement rig + the VERIFY gate registry (MVP-cut register §5). ---- */
+  db.exec(`
+CREATE TABLE IF NOT EXISTS device_fingerprints (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_token TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  UNIQUE(device_token, fingerprint)
+);
+CREATE TABLE IF NOT EXISTS chargeback_signals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_token TEXT NOT NULL,
+  fingerprint TEXT,
+  order_id TEXT,
+  amount_minor INTEGER NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('EXTERNAL_REFUND','LATE_MONEY_REVERSAL','MANUAL_REFUND')),
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fraud_review_queue (
+  id TEXT PRIMARY KEY,
+  order_id TEXT,
+  device_token TEXT NOT NULL,
+  fingerprint TEXT,
+  score INTEGER NOT NULL,
+  signals_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS monitor_samples (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  window_start TEXT NOT NULL,
+  probe TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  latency_ms INTEGER,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS nps_responses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  promoter_user_id TEXT NOT NULL,
+  event_id TEXT,
+  score INTEGER NOT NULL CHECK (score >= 0 AND score <= 10),
+  comment TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE(promoter_user_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS verify_gates (
+  id TEXT PRIMARY KEY,
+  gate TEXT NOT NULL,
+  why_it_matters TEXT NOT NULL,
+  blocks TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','CONFIRMED','WAIVED')),
+  evidence_ref TEXT,
+  confirmed_at TEXT
+);
+`);
+  {
+    const orderCols = (db.query("PRAGMA table_info(orders)").all() as { name: string }[]).map((c) => c.name);
+    if (!orderCols.includes("fingerprint")) {
+      db.exec("ALTER TABLE orders ADD COLUMN fingerprint TEXT");
+      console.log("[migrate] orders.fingerprint added (schema v1.8 — fraud v2)");
+    }
+  }
+  // the 9 VERIFY gates (Phase 1 plan view 20) — PENDING until a written
+  // confirmation lands in the evidence vault; the registry is the live
+  // surface for the owner-side confirmations (first among them: Stripe ZA MoR)
+  const VERIFY_GATES: [string, string, string, string, string][] = [
+    ["V1", "Stripe ZA extended network", "Does onboarding run through Paystack? Written PSP merchant-of-record + ZAR settlement confirmation required before claiming direct processing (view 22)", "Card checkout claims in ZA; diaspora rail posture", "CFO"],
+    ["V2", "PayPal receive/withdraw scope per merchant entity", "The diaspora rail depends on entity-level receive + withdraw scope", "S5 PayPal rail; buy-for-family", "CFO"],
+    ["V3", "Paynow callback/API capabilities + currency terms", "Partner-contract dependent; USD vs ZiG settlement terms must be settled in writing", "S4 promotion; ZW settlement ops", "CFO"],
+    ["V4", "SIM-swap telco API availability (ZW/ZA)", "Controls apply where legal & available; the step-up fallback must be defined where the API is absent", "Trust controls (view 14)", "CTO"],
+    ["V5", "Church network LOIs → contracts (UFIC/PHD/ZAOGA-class)", "Lighthouse conventions need signed inventory, not LOIs", "ZW lighthouse calendar (view 9)", "Head of Supply"],
+    ["V6", "Mobile app framework decision (React Native / KMP / Flutter)", "Due at Phase 1 build start (view 51 CTO decision); Android <30MB budget", "Android app capability (view 14)", "CTO"],
+    ["V7", "Computicket final status", "Orphaned promoter base sizing in the ZA competitive plan depends on the outcome", "ZA supply sequencing", "Head of Supply"],
+    ["V8", "TrailBase edge/offline sync at production scale", "CTO architecture proof: retries, conflict handling at lighthouse load", "S6 drill posture; closeout SLAs", "CTO"],
+    ["V9", "Multi-currency FX margin — licensed path per market", "FX margin booked at sale requires a lawful path; no implicit FX", "Multi-currency checkout (view 11)", "CFO"],
+  ];
+  for (const [id, gate, why, blocks, owner] of VERIFY_GATES) {
+    db.run("INSERT OR IGNORE INTO verify_gates (id, gate, why_it_matters, blocks, owner) VALUES (?,?,?,?,?)", [id, gate, why, blocks, owner]);
+  }
+  // fraud_events.kind CHECK gains the v2 kinds (GA lane) — same rebuild
+  // pattern as v1.6/v1.7: FKs off, recreate, copy, swap, FKs back on.
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fraud_events'").get() as { sql: string }).sql;
+    if (!ddl.includes("'REVIEW_REJECTED'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE fraud_events_ga (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kind TEXT NOT NULL CHECK (kind IN ('VELOCITY','BLOCKLIST','CAPTCHA_ABUSE','PER_EVENT_CAP','FINGERPRINT','REVIEW_QUEUED','REVIEW_REJECTED')),
+          device_token TEXT NOT NULL,
+          fan_user_id TEXT,
+          detail TEXT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('FLAGGED','BLOCKED')),
+          created_at TEXT NOT NULL
+        )`);
+        db.exec("INSERT INTO fraud_events_ga SELECT id, kind, device_token, fan_user_id, detail, action, created_at FROM fraud_events");
+        db.exec("DROP TABLE fraud_events");
+        db.exec("ALTER TABLE fraud_events_ga RENAME TO fraud_events");
+        db.exec("CREATE INDEX IF NOT EXISTS idx_fraud_token_time ON fraud_events (device_token, action, created_at)");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] fraud_events.kind gains the v2 kinds (schema v1.8 — fraud v2)");
+    }
+  }
 }
 
 /** Standing inventory-conservation invariant (S3, extended S7): for every
