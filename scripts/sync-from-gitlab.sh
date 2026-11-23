@@ -88,7 +88,16 @@ say "[4/4] Latest GitLab CI pipeline on ${REF}:"
 
 json=""
 if command -v curl >/dev/null 2>&1; then
-    json=$(curl -fsS --max-time 20 "${API_URL}" 2>/dev/null)
+    # Brief retry: transient network errors (and GitLab/CDN hiccups) usually
+    # clear within seconds. Plain shell loop — no curl-version-dependent
+    # flags, so this works on the curl bundled with macOS too.
+    api_attempt=0
+    while [ "$api_attempt" -lt 3 ]; do
+        api_attempt=$((api_attempt + 1))
+        json=$(curl -fsS --max-time 20 "${API_URL}" 2>/dev/null)
+        [ -n "$json" ] && break
+        [ "$api_attempt" -lt 3 ] && sleep 3
+    done
 fi
 
 if [ -z "$json" ]; then
