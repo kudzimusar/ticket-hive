@@ -1404,6 +1404,175 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.2 live: promo codes + redemptions · group shares + share-right mapping (floor rows 54 + 23)");
 }
 
+/* ---- additive migrations (schema v2.3 — amendments 01 + 02, 2026-11-23) ----
+ *
+ * Amendment 01 (founder-pending, platform/ops/blueprint-amendments/): the
+ * partner & platform API program — partner API keys with per-key rate limits
+ * and a usage log; outbound webhook subscriptions + delivery log + a
+ * first-party sink. The MCP surface (amendment 01 §2.4) is stateless — no
+ * tables. Amendment 02 (founder-pending): corporate client accounts +
+ * corporate invoice orders — a CORPORATE order kind on the ONE state machine
+ * (seats held on NET terms, settled through the invoice rail behind the same
+ * verified-capture wall as every channel), with claim-code delivery on
+ * settlement through the existing claim bridge.
+ */
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS partner_keys (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE,
+      scopes TEXT NOT NULL DEFAULT 'discovery',
+      rate_limit_per_min INTEGER NOT NULL DEFAULT 60,
+      calls_total INTEGER NOT NULL DEFAULT 0,
+      last_used_at TEXT,
+      revoked_at TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS partner_key_calls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key_id TEXT NOT NULL REFERENCES partner_keys(id),
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pkcalls_key ON partner_key_calls (key_id, id);
+    CREATE TABLE IF NOT EXISTS webhook_subscriptions (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      secret TEXT NOT NULL,
+      events TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id TEXT PRIMARY KEY,
+      subscription_id TEXT NOT NULL REFERENCES webhook_subscriptions(id),
+      event_type TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      signature TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED')),
+      response_code INTEGER,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      error TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_whdel_sub ON webhook_deliveries (subscription_id, id);
+    CREATE TABLE IF NOT EXISTS webhook_sink_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      headers_json TEXT NOT NULL,
+      body_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS clients (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      contact_name TEXT NOT NULL,
+      contact_email TEXT NOT NULL,
+      contact_phone TEXT NOT NULL,
+      market TEXT NOT NULL CHECK (market IN ('ZW','ZA','KE','NG','GH')),
+      segment TEXT NOT NULL DEFAULT 'CORPORATE',
+      account_manager TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK (status IN ('ACTIVE','PROSPECT')) DEFAULT 'ACTIVE',
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS corporate_orders (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL REFERENCES orders(id),
+      client_id TEXT NOT NULL REFERENCES clients(id),
+      event_id TEXT NOT NULL,
+      tier_id TEXT NOT NULL,
+      qty INTEGER NOT NULL,
+      invoice_number TEXT NOT NULL UNIQUE,
+      po_number TEXT,
+      terms_days INTEGER NOT NULL,
+      due_date TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      ccy TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('INVOICED','SETTLED','CANCELLED','VOID')),
+      bank_reference TEXT,
+      settled_at TEXT,
+      cancelled_at TEXT,
+      claim_code TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_corders_client ON corporate_orders (client_id);
+    CREATE INDEX IF NOT EXISTS idx_corders_status ON corporate_orders (status);
+  `);
+  // 1. orders.kind gains 'CORPORATE' (the v2.2 GROUP rebuild discipline)
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get() as { sql: string }).sql;
+    if (!ddl.includes("'CORPORATE'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const orderIdx = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'orders' AND sql IS NOT NULL").all() as { sql: string }[]).map((r) => r.sql);
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE orders_v23 (
+          id TEXT PRIMARY KEY,
+          correlation_id TEXT NOT NULL,
+          event_id TEXT NOT NULL REFERENCES events(id),
+          tier_id TEXT NOT NULL REFERENCES tiers(id),
+          qty INTEGER NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('NEW','HELD','PAYMENT_PENDING','PAID_ISSUED','EXPIRED','REVERSED')),
+          device_token TEXT NOT NULL,
+          fingerprint TEXT,
+          fan_user_id TEXT NOT NULL,
+          total_minor INTEGER,
+          quote_json TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'SALE' CHECK (kind IN ('SALE','RESALE','GROUP','CORPORATE')),
+          listing_id TEXT,
+          promo_code TEXT
+        )`);
+        db.exec(`INSERT INTO orders_v23 (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, total_minor, quote_json, created_at, updated_at, kind, listing_id, promo_code)
+                 SELECT id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, total_minor, quote_json, created_at, updated_at, kind, listing_id, promo_code FROM orders`);
+        db.exec("DROP TABLE orders");
+        db.exec("ALTER TABLE orders_v23 RENAME TO orders");
+        for (const idxSql of orderIdx) db.exec(idxSql);
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] orders.kind gains 'CORPORATE' (schema v2.3 — amendment 02, corporate invoice orders)");
+    }
+  }
+  // 2. pass_claims.channel gains 'corporate' — settled corporate invoices
+  //    deliver through the SAME claim bridge (coordinator redeems with the
+  //    client's contact phone)
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pass_claims'").get() as { sql: string }).sql;
+    if (!ddl.includes("'corporate'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const claimIdx = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pass_claims' AND sql IS NOT NULL").all() as { sql: string }[]).map((r) => r.sql);
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE pass_claims_v23 (
+          code TEXT PRIMARY KEY,
+          order_id TEXT NOT NULL,
+          channel TEXT NOT NULL CHECK (channel IN ('whatsapp','ussd','corporate')),
+          phone TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('OPEN','CLAIMED')),
+          claimed_by TEXT,
+          created_at TEXT NOT NULL,
+          claimed_at TEXT
+        )`);
+        db.exec("INSERT INTO pass_claims_v23 (code, order_id, channel, phone, state, claimed_by, created_at, claimed_at) SELECT code, order_id, channel, phone, state, claimed_by, created_at, claimed_at FROM pass_claims");
+        db.exec("DROP TABLE pass_claims");
+        db.exec("ALTER TABLE pass_claims_v23 RENAME TO pass_claims");
+        for (const idxSql of claimIdx) db.exec(idxSql);
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] pass_claims.channel gains 'corporate' (schema v2.3 — amendment 02)");
+    }
+  }
+  console.log("[migrate] schema v2.3 live: partner keys + usage log · webhook subscriptions + deliveries + sink · clients + corporate_orders (amendments 01 + 02, founder sign-off pending)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

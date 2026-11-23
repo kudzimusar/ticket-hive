@@ -28,7 +28,7 @@ export const VAT_BPS: Record<Market, number> = {
 };
 
 export type Market = "ZW" | "ZA" | "KE" | "NG" | "GH";
-export type RailId = "paynow" | "paystack" | "stripe" | "paypal" | "ozow" | "mpesa" | "flutterwave" | "paystack_ng" | "momo";
+export type RailId = "paynow" | "paystack" | "stripe" | "paypal" | "ozow" | "mpesa" | "flutterwave" | "paystack_ng" | "momo" | "invoice";
 
 export const CCY: Record<Market, string> = {
   ZW: "USD",
@@ -86,6 +86,18 @@ export const RAILS: Record<RailId, RailConfig> = {
   momo: {
     id: "momo", label: "MTN MoMo — Mobile money (Ghana)", method: "Mobile money",
     cost_bps: 195, fixed_minor: 0, markets: ["GH"], capture: "redirect_poll",
+  },
+  // Amendment 02 (2026-11-23, founder sign-off pending): the corporate
+  // INVOICE rail — block bookings on NET terms settled by EFT/bank
+  // transfer. Deliberately marketless (never listed to fans — railsForMarket
+  // filters by markets:[]) and zero-cost (an EFT carries no processing fee:
+  // the invoice is face + service fee + payments margin + VAT, the same
+  // itemized anti-drip discipline applied to invoicing). The settle is a
+  // written bank-reference attestation that fires the SAME verified-capture
+  // path as every channel (rails.ts applyCapture).
+  invoice: {
+    id: "invoice", label: "Invoice — corporate NET terms (EFT / bank transfer)", method: "Invoice",
+    cost_bps: 0, fixed_minor: 0, markets: [], capture: "payment_intent",
   },
 };
 

@@ -14,11 +14,17 @@
  * group checkout (floor row 23) — the lead's board on Discover, and
  * `/?group=<order>&share=<id>&t=<token>` deep links a payer straight to
  * their share (the claim link IS the access).
+ * Amendments 01 + 02 (2026-11-23, founder sign-off pending): the Clients
+ * tab (corporate client accounts + NET-terms invoice orders — view 50 row
+ * 10's "corporate group invoicing" candidate, named as a surface) and the
+ * APIs tab (partner keys + published quotas, outbound signed webhooks, the
+ * MCP agent surface, the public status page — view 27's developer-portal
+ * parity row, executable). platform/ops/blueprint-amendments/.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Hexagon, Megaphone, Menu, MessageCircle, QrCode, Repeat, ScanLine, Search } from "lucide-react";
+import { Hexagon, Building2, Megaphone, Menu, MessageCircle, QrCode, Repeat, ScanLine, Search, Webhook } from "lucide-react";
 
 import { TicketHiveLogo } from "@/components/brand/logo";
 import { PwaRegister } from "@/components/pwa-register";
@@ -41,9 +47,11 @@ import { TrackAConsole } from "@/components/ops/track-a-console";
 import { PromoterConsole } from "@/components/promoter/promoter-console";
 import { ChannelsConsole } from "@/components/channels/channels-console";
 import { ResaleMarket } from "@/components/resale/resale-market";
+import { ClientsConsole } from "@/components/clients/clients-console";
+import { ApiConsole } from "@/components/apis/api-console";
 import type { EventDetail, EventSummary, OrderView, PriceQuote, Tier } from "@/lib/engine";
 
-type Tab = "discover" | "passes" | "channels" | "resale" | "gate" | "promoter" | "console";
+type Tab = "discover" | "passes" | "channels" | "resale" | "gate" | "promoter" | "clients" | "apis" | "console";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "discover", label: "Discover", icon: <Search className="h-4 w-4" aria-hidden /> },
@@ -52,6 +60,8 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "resale", label: "Resale", icon: <Repeat className="h-4 w-4" aria-hidden /> },
   { id: "gate", label: "Gate ops", icon: <ScanLine className="h-4 w-4" aria-hidden /> },
   { id: "promoter", label: "Promoter", icon: <Megaphone className="h-4 w-4" aria-hidden /> },
+  { id: "clients", label: "Clients", icon: <Building2 className="h-4 w-4" aria-hidden /> },
+  { id: "apis", label: "APIs", icon: <Webhook className="h-4 w-4" aria-hidden /> },
   { id: "console", label: "Track A console", icon: <Hexagon className="h-4 w-4" aria-hidden /> },
 ];
 
@@ -65,9 +75,9 @@ function PhaseRibbon() {
       <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-th-ok" aria-hidden />
       <p
         className="min-w-0 truncate font-mono text-[10px] uppercase tracking-[0.16em] text-th-muted"
-        title="Phase 2 — the dead-interface regression repaired at the root (engine bootstrap order + fresh-boot seed fixed, RBAC cast re-landed, 113-event catalog) · corporate light theme live: cool-neutral tokens, gold discipline, AA contrast, System/Light/Dark · responsive fixed at every width · drill battery 17/17 green, vault re-filed 2026-11-25 · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
+        title="Phase 2 — the dead-interface regression repaired at the root (engine bootstrap order + fresh-boot seed fixed, RBAC cast re-landed, 113-event catalog) · corporate light theme live: cool-neutral tokens, gold discipline, AA contrast, System/Light/Dark · responsive fixed at every width · drill battery 17/17 green, vault re-filed 2026-11-25 · amendments 01+02 live 2026-11-23: partner API program (keys · outbound webhooks · MCP · status page) + corporate client administration (NET-terms invoice orders) — founder sign-off pending · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
       >
-        Phase 2 — interface restored at the root (engine bootstrap + fresh-boot seed fixed, 113 events live) · corporate light theme: cool-neutral system, gold discipline, AA contrast · responsive at every width · battery 17/17 green (vault re-filed) · next: the V6/P2-S6 decision window · pull-forward rule in force
+        Phase 2 — interface restored at the root (engine bootstrap + fresh-boot seed fixed, 113 events live) · corporate light theme: cool-neutral system, gold discipline, AA contrast · responsive at every width · battery 17/17 green (vault re-filed) · amendments 01+02 live: API program + MCP + corporate clients (founder sign-off pending) · next: the V6/P2-S6 decision window · pull-forward rule in force
       </p>
       {/* soft fade instead of a hard mid-word truncation cut (VLM audit
           2026-11-25: "CORPOR…" read as a rendering bug) */}
@@ -368,6 +378,8 @@ export function AppShell({
         {tab === "resale" && <ResaleMarket onViewPasses={openPasses} />}
         {tab === "gate" && <GateConsole />}
         {tab === "promoter" && <PromoterConsole onOpenEvent={openEvent} />}
+        {tab === "clients" && <ClientsConsole />}
+        {tab === "apis" && <ApiConsole />}
         {tab === "console" && <TrackAConsole />}
         </div>
         )}
@@ -392,6 +404,8 @@ export function AppShell({
                 <li><button onClick={() => goTab("resale")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Resale marketplace</button></li>
                 <li><button onClick={() => goTab("promoter")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Promoter console</button></li>
                 <li><button onClick={() => goTab("gate")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Gate operations</button></li>
+                <li><button onClick={() => goTab("clients")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Corporate clients</button></li>
+                <li><button onClick={() => goTab("apis")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">API &amp; partners</button></li>
                 <li><button onClick={() => goTab("console")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Track A console</button></li>
               </ul>
             </nav>

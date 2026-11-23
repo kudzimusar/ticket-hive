@@ -58,6 +58,24 @@ import {
   shareById, shareView, sweepGroupWindows, backfillGroupHoldPlacedEvents,
   GROUP_MIN_QTY, GROUP_MAX_QTY, MAX_SHARES, GROUP_WINDOW_SECS,
 } from "./group";
+// Amendments 01 + 02 (2026-11-23, founder sign-off pending —
+// platform/ops/blueprint-amendments/): the partner & platform API program
+// (API keys + rate gates, OUTBOUND signed webhooks, the MCP endpoint, the
+// public status surface) + corporate client administration (client
+// accounts + NET-terms invoice orders on the one state machine).
+import {
+  createWebhookSubscription, emitPartnerEvent, gatePartnerKey, handleMcp,
+  issuePartnerKey, listPartnerKeys, listWebhookDeliveries, listWebhookSubscriptions,
+  partnerKeyUsage, partnerProgramStats, recordSinkDelivery, revokePartnerKey,
+  toggleWebhookSubscription, verifyDelivery,
+} from "./partners";
+import {
+  cancelCorporateInvoice, corporateMetrics, createClient, createCorporateOrder,
+  listClients, listCorporateOrders, settleCorporateInvoice, sweepCorporateInvoiceStatuses,
+} from "./clients";
+import type { AuthUser } from "./auth";
+
+const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
 
 /* ---------------- helpers ---------------- */
 
@@ -183,6 +201,7 @@ setInterval(() => {
     sweepSoldOutQueues();
     sweepResaleReservations();
     sweepGroupWindows(); // P2-S7: the split-pay collection windows (unwind on lapse)
+    sweepCorporateInvoiceStatuses(); // amendment 02: name the VOID state on lapsed invoices
     admitQueue();
     fileDailyRecon();
   } catch (e) {
@@ -885,6 +904,13 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
     }
   });
   tx();
+  // Amendment 01: the event.published partner event — self-service event
+  // creation is a real catalog change; subscribers (retail tills, bank
+  // modules, affiliates) hear it first through their signed deliveries.
+  void emitPartnerEvent("event.published", {
+    event_id: id, slug, title, market,
+    city: String(body?.city ?? (market === "ZW" ? "Harare" : "Johannesburg")),
+  }).catch(() => {});
   return json({ created: { id, slug, venue_map: venueMap } }, 201);
 });
 
@@ -1942,6 +1968,166 @@ route("GET", "/api/admin/loadtest-event/:slug", ({ params }) => {
   });
 });
 
+/* -- Amendment 01 (founder sign-off pending): the partner & platform API
+ * program — key management, outbound webhook subscriptions + deliveries,
+ * the MCP endpoint and the PUBLIC status surface. Management = staff;
+ * the sink (a receiver — unauthenticated by design, like the provider
+ * webhooks), the status page and /api/mcp (auth inside: partner key OR
+ * bearer) are public surfaces. -- */
+
+route("GET", "/api/partners/keys", () => json(listPartnerKeys()));
+
+route("POST", "/api/partners/keys", ({ body, user }) => {
+  const res = issuePartnerKey(user ?? { id: "anon" }, {
+    name: body?.name,
+    scopes: Array.isArray(body?.scopes) ? body.scopes : undefined,
+    rate_limit_per_min: body?.rate_limit_per_min,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ key: res.key }, 201);
+});
+
+route("POST", "/api/partners/keys/:id/revoke", ({ params }) => {
+  const res = revokePartnerKey(params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ revoked: res.revoked });
+});
+
+route("GET", "/api/partners/keys/:id/usage", ({ params }) => {
+  const usage = partnerKeyUsage(params.id);
+  if (!usage) return err("NOT_FOUND", "key not found", 404);
+  return json(usage);
+});
+
+route("GET", "/api/partners/webhooks/subscriptions", () => json(listWebhookSubscriptions()));
+
+route("POST", "/api/partners/webhooks/subscriptions", ({ body, user }) => {
+  const res = createWebhookSubscription(user ?? { id: "anon" }, {
+    name: body?.name,
+    url: body?.url,
+    events: Array.isArray(body?.events) ? body.events : [],
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ subscription: res.subscription }, 201);
+});
+
+route("POST", "/api/partners/webhooks/subscriptions/:id/toggle", ({ params, body }) => {
+  const res = toggleWebhookSubscription(params.id, !!body?.active);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ id: res.id, active: res.active });
+});
+
+route("GET", "/api/partners/webhooks/deliveries", ({ url }) =>
+  json(listWebhookDeliveries(Number(url.searchParams.get("limit") ?? 30))));
+
+route("POST", "/api/partners/webhooks/test", async ({ body }) => {
+  const sub = db.query("SELECT id, active FROM webhook_subscriptions WHERE id = ?").get(String(body?.subscription_id ?? "")) as any;
+  if (!sub) return err("NOT_FOUND", "subscription not found", 404);
+  if (!sub.active) return err("SUBSCRIPTION_PAUSED", "subscription is paused — resume it first", 409);
+  const fired = await emitPartnerEvent("webhook.test", {
+    note: String(body?.note ?? "partner test event — a signed delivery from the sandbox engine"),
+    subscription_id: sub.id,
+  });
+  return json({ fired }, 201);
+});
+
+route("GET", "/api/partners/webhooks/verify/:id", ({ params }) => {
+  const v = verifyDelivery(params.id);
+  if (!v) return err("NOT_FOUND", "delivery not found", 404);
+  return json(v);
+});
+
+/** The first-party sink — the in-sandbox partner receiver. Unauthenticated
+ * BY DESIGN (it is what an external partner endpoint looks like): records
+ * the raw headers + body that landed, proving real HTTP delivery. */
+route("POST", "/api/partners/webhooks/sink", ({ req, body }) =>
+  json(recordSinkDelivery(Object.fromEntries(req.headers.entries()), body)));
+
+/** The public status surface (the TM API status page row, view 12): engine
+ * liveness, the 1s-jobs heartbeat, per-rail webhook wall counters, channel
+ * and partner-program counts. Public — external monitors may poll it. */
+route("GET", "/api/partners/status", () => {
+  const rails = db.query("SELECT rail, captures, declines, deduped_webhooks, rejected_webhooks FROM rails_state ORDER BY rail").all();
+  const channels = db.query("SELECT channel, COUNT(*) AS sessions FROM channel_sessions GROUP BY channel").all() as any[];
+  const jobsAlive = Date.now() - jobsHeartbeat.lastTickAt < 5000;
+  return json({
+    service: "tickethive-engine-core",
+    ok: jobsAlive,
+    time: now(),
+    jobs: { alive: jobsAlive, ticks: jobsHeartbeat.ticks, last_tick_at: new Date(jobsHeartbeat.lastTickAt).toISOString() },
+    webhook_wall: rails,
+    channels: channels.map((c) => ({ channel: c.channel, sessions: c.sessions })),
+    partner_program: partnerProgramStats(),
+  });
+});
+
+/** The MCP endpoint (amendment 01 §2.4) — the agentic-commerce surface.
+ * Auth inside: a partner API key (rate-counted per key) OR a bearer
+ * session. Read-only discovery tools; agents initialize per request. */
+route("POST", "/api/mcp", ({ req, body, user }) => {
+  const apiKey = req.headers.get("x-api-key");
+  if (apiKey) {
+    const gate = gatePartnerKey(apiKey, "POST", "/api/mcp");
+    if (!gate.ok) return err(gate.code, gate.message, gate.status);
+  } else if (!user) {
+    return err("MCP_AUTH_REQUIRED", "POST /api/mcp requires a partner API key (x-api-key) or a bearer session token", 401);
+  }
+  const res = handleMcp(body);
+  if (res.body === null) return new Response(null, { status: res.status });
+  return new Response(JSON.stringify(res.body), { status: res.status, headers: { "content-type": "application/json" } });
+});
+route("GET", "/api/mcp", () =>
+  err("MCP_POST_ONLY", "the MCP streamable endpoint is POST-only (JSON-RPC 2.0) — agents initialize per request", 405));
+
+/* -- Amendment 02 (founder sign-off pending): corporate client administration
+ * — client accounts + NET-terms invoice orders. Read = staff; create,
+ * settle (the written bank-reference attestation) and cancel = admin. -- */
+
+route("GET", "/api/clients", () => json(listClients()));
+
+route("POST", "/api/clients", ({ body, user }) => {
+  const res = createClient(user ?? anonUser, {
+    name: body?.name,
+    contact_name: body?.contact_name,
+    contact_email: body?.contact_email,
+    contact_phone: body?.contact_phone,
+    market: body?.market,
+    segment: body?.segment,
+    account_manager: body?.account_manager,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ client: res.client }, 201);
+});
+
+route("GET", "/api/clients/orders", () => json(listCorporateOrders()));
+
+route("POST", "/api/clients/orders", ({ body, user }) => {
+  const res = createCorporateOrder(user ?? anonUser, {
+    client_id: body?.client_id,
+    slug: body?.slug,
+    tier_id: body?.tier_id,
+    qty: body?.qty,
+    po_number: body?.po_number,
+    terms_days: body?.terms_days,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ order: res.order, quote: res.quote }, 201);
+});
+
+route("POST", "/api/clients/orders/:id/settle", ({ params, body, user }) => {
+  const res = settleCorporateInvoice(user ?? anonUser, params.id, { bank_reference: body?.bank_reference });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ order: res.order });
+});
+
+route("POST", "/api/clients/orders/:id/cancel", ({ params, body, user }) => {
+  const res = cancelCorporateInvoice(user ?? anonUser, params.id, { reason: body?.reason });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ order: res.order });
+});
+
+route("GET", "/api/clients/metrics", () => json(corporateMetrics()));
+
 /* ---------------- server ---------------- */
 
 const server = Bun.serve({
@@ -1949,6 +2135,19 @@ const server = Bun.serve({
   async fetch(req) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
+    // Amendment 01: the partner-key gate on the PUBLIC discovery surface — a
+    // presented x-api-key takes the per-key rate limit + counters (unknown
+    // 401 · revoked 401 · scope 403 · over-quota 429). Anonymous and bearer
+    // callers are untouched — the in-app journey keeps working keylessly.
+    const apiKey = req.headers.get("x-api-key");
+    if (
+      apiKey &&
+      ((req.method === "GET" && (url.pathname === "/api/events" || url.pathname.startsWith("/api/events/"))) ||
+        (req.method === "POST" && url.pathname === "/api/pricing/preview"))
+    ) {
+      const gate = gatePartnerKey(apiKey, req.method, url.pathname);
+      if (!gate.ok) return err(gate.code, gate.message, gate.status);
+    }
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const match = url.pathname.match(r.pattern);
@@ -2021,6 +2220,21 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/admin/payouts")) return "/api/admin/payouts";
   if (path.startsWith("/api/channels/session")) return "/api/channels/session";
   if (path.startsWith("/api/channels/metrics")) return "/api/channels/metrics";
+  // Amendments 01 + 02: the partner program + corporate consoles.
+  // Unguarded BY DESIGN: /api/partners/webhooks/sink (a partner receiver),
+  // /api/partners/status (the public status page) and /api/mcp (auth inside).
+  if (path.startsWith("/api/clients/metrics")) return "/api/clients/metrics";
+  if (path.startsWith("/api/clients/orders")) {
+    if (path.endsWith("/settle")) return "/api/clients/orders/settle";
+    if (path.endsWith("/cancel")) return "/api/clients/orders/cancel";
+    return "/api/clients/orders";
+  }
+  if (path.startsWith("/api/clients")) return "/api/clients";
+  if (path.startsWith("/api/partners/keys")) return path.endsWith("/revoke") ? "/api/partners/keys/revoke" : "/api/partners/keys";
+  if (path.startsWith("/api/partners/webhooks/subscriptions")) return "/api/partners/webhooks/subscriptions";
+  if (path.startsWith("/api/partners/webhooks/test")) return "/api/partners/webhooks/test";
+  if (path.startsWith("/api/partners/webhooks/verify")) return "/api/partners/webhooks/verify";
+  if (path.startsWith("/api/partners/webhooks/deliveries")) return "/api/partners/webhooks/deliveries";
   return path;
 }
 

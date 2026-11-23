@@ -75,6 +75,27 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   // gateway key / fan token respectively — see channels.ts)
   "GET /api/channels/session": "staff",
   "GET /api/channels/metrics": "staff",
+  // Amendments 01 + 02 (2026-11-23, founder sign-off pending —
+  // platform/ops/blueprint-amendments/): partner API program management +
+  // corporate client administration. Public BY DESIGN (no entry):
+  // POST /api/partners/webhooks/sink (a partner receiver), POST /api/mcp
+  // (auth inside: partner key OR bearer) and GET /api/partners/status (the
+  // public status page — the TM API status page row of view 12).
+  "GET /api/partners/keys": "staff",
+  "POST /api/partners/keys": "staff",
+  "POST /api/partners/keys/revoke": "staff",
+  "GET /api/partners/webhooks/subscriptions": "staff",
+  "POST /api/partners/webhooks/subscriptions": "staff",
+  "GET /api/partners/webhooks/deliveries": "staff",
+  "POST /api/partners/webhooks/test": "staff",
+  "GET /api/partners/webhooks/verify": "staff",
+  "GET /api/clients": "staff",
+  "POST /api/clients": "admin",
+  "GET /api/clients/orders": "staff",
+  "POST /api/clients/orders": "admin",
+  "POST /api/clients/orders/settle": "admin", // the written bank-reference attestation
+  "POST /api/clients/orders/cancel": "admin",
+  "GET /api/clients/metrics": "staff",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

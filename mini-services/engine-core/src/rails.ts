@@ -18,6 +18,12 @@ import { issueRights, revokeRight } from "./pass";
 import { settleResaleCapture } from "./resale";
 import { settleGroupShareCapture, shareById } from "./group";
 import { commitPromoRedemption, refundPromoRedemption } from "./promo";
+// Amendment 01 (founder sign-off pending): outbound partner events — fired
+// from the ONE verified-capture core so every channel (web, resale, group
+// final share, corporate invoice) emits identically. partners.ts imports
+// only db.ts — no cycle. Fire-and-forget: a partner webhook can never block
+// or fail a capture (the .catch is the whole containment).
+import { emitPartnerEvent } from "./partners";
 
 const RAIL_SECRETS: Record<string, string> = {
   paynow: "sandbox-paynow-secret",
@@ -32,6 +38,7 @@ const RAIL_SECRETS: Record<string, string> = {
   flutterwave: "sandbox-flw-verif-hash", // Flutterwave's documented verif-hash header
   paystack_ng: "sk_test_sandbox_ng", // x-paystack-signature (SHA-512), the NG merchant secret
   momo: "sandbox-momo-secret", // MTN MoMo callback wall (HMAC over raw body)
+  invoice: "sandbox-invoice-settle-secret", // corporate NET-terms settle attestation wall (amendment 02)
 };
 
 const hmac = (alg: "sha256" | "sha512", key: string, data: string) =>
@@ -148,6 +155,19 @@ export function signWebhook(
           : { id: providerEventId, provider_txn_id: providerTxnId, status: kind === "succeeded" ? "SUCCESSFUL" : "FAILED" },
       );
       headers = { "x-momo-signature": hmac("sha256", RAIL_SECRETS.momo, body) };
+      break;
+    }
+    // Amendment 02: the corporate invoice settle webhook — the EFT/bank
+    // confirmation an admin attests with a written bank reference. Same
+    // wall discipline as every rail: HMAC-SHA256 over the raw body with the
+    // invoice settlement secret (the sandbox stand-in for the bank advice).
+    case "invoice": {
+      body = JSON.stringify(
+        kind === "refunded"
+          ? { reference: providerEventId, provider_txn_id: providerTxnId, status: "refunded", amount: refund?.amount_minor ?? 0, refund_id: refund?.refund_ref ?? "" }
+          : { reference: providerEventId, provider_txn_id: providerTxnId, status: kind === "succeeded" ? "paid" : "failed" },
+      );
+      headers = { "x-invoice-signature": hmac("sha256", RAIL_SECRETS.invoice, body) };
       break;
     }
   }
@@ -269,6 +289,19 @@ export function verifyWebhook(rail: RailId, headers: Record<string, string>, raw
       providerEventId = String(payload.id);
       paymentRef = String(payload.provider_txn_id);
       kind = payload.status === "SUCCESSFUL" ? "succeeded" : payload.status === "REFUNDED" ? "refunded" : "failed";
+      if (kind === "refunded") refundInfo = { refund_ref: String(payload.refund_id ?? ""), amount_minor: Number(payload.amount ?? 0) };
+      break;
+    }
+    // Amendment 02: the invoice settle webhook — HMAC-SHA256 wall over the
+    // raw body, the reference is the event id, the txn is the payment ref
+    case "invoice": {
+      const signature = get("x-invoice-signature") ?? "";
+      const expected = hmac("sha256", RAIL_SECRETS.invoice, rawBody);
+      if (signature !== expected) return { ok: false, error: "signature invalid" };
+      const payload = JSON.parse(rawBody);
+      providerEventId = String(payload.reference);
+      paymentRef = String(payload.provider_txn_id);
+      kind = payload.status === "paid" ? "succeeded" : payload.status === "refunded" ? "refunded" : "failed";
       if (kind === "refunded") refundInfo = { refund_ref: String(payload.refund_id ?? ""), amount_minor: Number(payload.amount ?? 0) };
       break;
     }
@@ -400,7 +433,14 @@ export function handleWebhookInternal(rail: RailId, headers: Record<string, stri
   if (verified.kind === "failed") {
     return { received: true, deduped: false, ...applyDecline(rail, verified.payment_ref) };
   }
-  return { received: true, deduped: false, ...applyCapture(rail, verified.payment_ref, verified.provider_event_id, verified.receipt_hash, t0) };
+  const captured = applyCapture(rail, verified.payment_ref, verified.provider_event_id, verified.receipt_hash, t0);
+  // Amendment 01: the order.paid partner event — emitted ONLY on a verified
+  // capture (never on declines, late-money auto-refunds or replays), for
+  // every order kind (SALE · RESALE · GROUP final share · CORPORATE invoice).
+  if (captured.outcome === "captured") {
+    void emitPartnerEvent("order.paid", { order_id: captured.order_id, rail, provider_event_id: verified.provider_event_id, order_state: captured.order_state }).catch(() => {});
+  }
+  return { received: true, deduped: false, ...captured };
 }
 
 type CaptureResult = Pick<WebhookOutcome, "outcome" | "order_id" | "order_state" | "latency_ms" | "late_money">;
@@ -478,9 +518,16 @@ function applyCapture(rail: RailId, providerTxnId: string, providerEventId: stri
     const hold = db.query("SELECT id FROM holds WHERE order_id = ? AND state = 'ACTIVE'").get(order.id) as { id: string } | undefined;
     if (hold) db.run("UPDATE holds SET state = 'CONSUMED' WHERE id = ?", [hold.id]);
     db.run("UPDATE orders SET state = 'PAID_ISSUED', updated_at = ? WHERE id = ?", [now(), order.id]);
-    // 5. passes issued
-    const fanName = (db.query("SELECT name FROM users WHERE id = ?").get(order.fan_user_id) as { name: string } | undefined)?.name ?? "Ticket holder";
-    issueRights(order.id, order.event_id, order.tier_id, order.qty, fanName);
+    // 5. passes issued — a corporate order's rotating rights carry the
+    // CLIENT's name (amendment 02), not the settling admin's
+    let holderName = (db.query("SELECT name FROM users WHERE id = ?").get(order.fan_user_id) as { name: string } | undefined)?.name ?? "Ticket holder";
+    if (order.kind === "CORPORATE") {
+      const client = db
+        .query("SELECT cl.name AS client_name, co.invoice_number FROM corporate_orders co JOIN clients cl ON cl.id = co.client_id WHERE co.order_id = ?")
+        .get(order.id) as { client_name: string; invoice_number: string } | undefined;
+      if (client) holderName = `${client.client_name} (guest · ${client.invoice_number})`;
+    }
+    issueRights(order.id, order.event_id, order.tier_id, order.qty, holderName);
     // 6. PSP report + bank statement rows for three-way recon
     const railFee = intent.amount_minor - (face + fan_fee + payments_margin + vat); // payment line incl. rail cost
     const pspFee = Math.max(0, railFee - payments_margin);

@@ -25,8 +25,11 @@ export const dynamic = "force-dynamic";
 
 const ENGINE_ORIGIN = process.env.ENGINE_ORIGIN ?? "http://127.0.0.1:3021";
 
-/** Headers we forward verbatim to the engine (auth + carrier keys). */
-const FORWARD_HEADERS = ["authorization", "content-type", "x-gateway-key", "x-carrier-key", "idempotency-key"];
+/** Headers we forward verbatim to the engine (auth + carrier keys). Amendment
+ * 01 (2026-11-23): x-api-key joins the allowlist — the public API surface
+ * (discovery + pricing preview) is key-gated at the engine, and the same-key
+ * demos in the APIs console must survive the proxy hop. */
+const FORWARD_HEADERS = ["authorization", "content-type", "x-api-key", "x-gateway-key", "x-carrier-key", "idempotency-key"];
 
 async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   // /api/engine/<rest...> -> engine /api/<rest...>

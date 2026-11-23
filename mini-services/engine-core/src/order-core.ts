@@ -273,7 +273,12 @@ export function startPayment(user: AuthUser, orderId: string, rail: RailId): Int
   }
   const event = db.query("SELECT * FROM events WHERE id = ?").get(order.event_id) as any;
   const tier = db.query("SELECT * FROM tiers WHERE id = ?").get(order.tier_id) as any;
-  if (!railsForMarket(event.market).some((r) => r.id === rail)) {
+  // Amendment 02 (corporate invoice orders): a CORPORATE order settles ONLY
+  // on the invoice rail — it is marketless by design (never listed to fans)
+  // and reaches this step exclusively through the admin settle attestation
+  // (clients.ts), never from a fan rail picker.
+  const railAllowed = order.kind === "CORPORATE" ? rail === "invoice" : railsForMarket(event.market).some((r) => r.id === rail);
+  if (!railAllowed) {
     return { ok: false, code: "INVALID_RAIL", message: `rail ${rail} not available for market ${event.market}`, status: 400 };
   }
   // P2-S2: a resale order quotes on the LISTING ASK (face = ask, qty 1) —
