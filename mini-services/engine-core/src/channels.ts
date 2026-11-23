@@ -60,6 +60,16 @@ export const USSD_SERVICE_CODE = "*848#"; // 8-4-8 spells T-H-V on a keypad
 const USSD_MENU_LIMIT = 160; // honest USSD: one page, ≤160 characters
 const CLAIM_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/1/O/I — readable over SMS
 
+/** Public origin for claim links in delivered messages (V6 web-first lane,
+ * Step 3, 2026-11-24). Production sets TICKETHIVE_PUBLIC_ORIGIN and the
+ * WhatsApp pass-delivery template carries a tappable /?claim=<code> link to
+ * the fan wallet landing; unset in the sandbox — the code-only copy is
+ * complete without it (the channels console opens the relative landing for
+ * demos, and corporate invoices already expose claim_url as a relative
+ * path). No invented domains (R7 honesty). */
+const CLAIM_LINK_ORIGIN = (process.env.TICKETHIVE_PUBLIC_ORIGIN ?? "").replace(/\/+$/, "") || null;
+const claimLink = (code: string) => (CLAIM_LINK_ORIGIN ? `${CLAIM_LINK_ORIGIN}/?claim=${code}` : null);
+
 /* ---------------- wall counters (rails_state, rail='whatsapp') ---------------- */
 
 /** Idempotent counter row so the forged/dedup counters survive restarts. */
@@ -350,14 +360,17 @@ function deliverPasses(session: Session) {
   const code = session.claim_code ?? mintClaim(session, order.order_id);
   setSession(session.id, { state: "DONE" });
   if (session.channel === "whatsapp") {
-    const text = `✅ Paid — ${order.qty} ticket${(order.qty ?? 1) > 1 ? "s" : ""} for ${order.event.title} are yours.\n🎫 Claim code: ${code}\nOpen the TicketHive app → Channels → Claim a code, enter it with your number ${session.phone} to see your rotating pass. Codes go stale in 30 seconds on purpose — screenshots can't be scalped.\nSee you at ${order.event.venue}!`;
+    // V6 web-first lane: the fan path is the claim link (/?claim=<code>)
+    // when a public origin is configured; the copy stays complete without it
+    const link = claimLink(code);
+    const text = `✅ Paid — ${order.qty} ticket${(order.qty ?? 1) > 1 ? "s" : ""} for ${order.event.title} are yours.\n🎫 Claim code: ${code}${link ? `\n🔗 ${link}` : ""}\nOpen the TicketHive app or website → Claim, and enter the code with your number ${session.phone} to see your rotating pass. Codes go stale in 30 seconds on purpose — screenshots can't be scalped.\nSee you at ${order.event.venue}!`;
     whatsappOut(session, text, { template: "pass_delivery", params: [order.event.title, String(order.qty), code, session.phone] });
   } else {
     // USSD cannot render a rotating visual: the session ENDS with the claim
     // code and an "SMS" rides the transcript as the durable copy.
-    ussdOut(session, `Paid! Claim code:\n${code}\nEnter it in the TicketHive app with your number to see your pass.`, { end: true });
+    ussdOut(session, `Paid! Claim code:\n${code}\nEnter it in the TicketHive app or website, Claim, with your number to see your pass.`, { end: true });
     record(session, "outbound",
-      `TicketHive: your ${order.event.title} pass is ready. Claim code ${code} — open the TicketHive app, Channels -> Claim, enter the code with your number ${session.phone}.`,
+      `TicketHive: your ${order.event.title} pass is ready. Claim code ${code} — open the TicketHive app or website, Claim, enter the code with your number ${session.phone}.`,
       { kind: "system", meta: { sms: true } });
   }
 }
@@ -692,8 +705,8 @@ export function converse(channel: Channel, phone: string, inbound: string, opts:
     }
     case "DONE": {
       say(channel === "ussd"
-        ? `Claim code: ${session.claim_code}\nTicketHive app -> Claim.`
-        : `Your claim code again: ${session.claim_code} — redeem it in the TicketHive app (Channels → Claim) with your number ${session.phone}. Reply MENU to buy more.`, { end: channel === "ussd" });
+        ? `Claim code: ${session.claim_code}\nTicketHive app or web -> Claim.`
+        : `Your claim code again: ${session.claim_code} — redeem it in the TicketHive app or website (Claim) with your number ${session.phone}. Reply MENU to buy more.`, { end: channel === "ussd" });
       break;
     }
   }

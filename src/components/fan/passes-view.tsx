@@ -165,7 +165,7 @@ function PassCard({
               variant="outline"
               className="border-th-line text-th-ghost cursor-not-allowed"
               disabled
-              title="Wallet add ships with native apps (P2, Rule R4)"
+              title="Save-to-Google-Wallet / Apple .pkpass links ship with the V6 TWA store build — founder GO pending (decision memo 2026-11-24)"
             >
               <ArrowUpRight className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Add to wallet
             </Button>

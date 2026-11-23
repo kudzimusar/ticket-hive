@@ -5,7 +5,10 @@
  * driver: the founder plays the fan's phone on WhatsApp (the simulate button
  * signs a Cloud-API-shaped payload server-side and runs it through the REAL
  * signed webhook) and the feature phone on USSD (*848#, 160-char screens,
- * accumulated dial strings), then claims the passes the channel minted.
+ * accumulated dial strings), then hands the minted claim code to the FAN
+ * landing (V6 Step 3: /?claim=<code>) or claims it right here — the widget
+ * is paste-tolerant since 2026-11-24 (paste the whole message; the code is
+ * extracted).
  * One order state machine as web checkout: same holds, same pricing, same
  * passes. Every call rides engineFetch through the same-origin /api/engine/*
  * proxy (except the USSD gateway turn, which needs the x-gateway-key header
@@ -14,7 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  History, Loader2, MessageCircle, RefreshCw, Send, ShieldCheck, Smartphone, TicketCheck,
+  ExternalLink, History, Loader2, MessageCircle, RefreshCw, Send, ShieldCheck, Smartphone, TicketCheck,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +25,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EngineError, ROLE_TOKENS, engineFetch, fmtTime, type OrderView } from "@/lib/engine";
+import { normalizeClaimCode, normalizeClaimPhone } from "@/lib/claim-code";
+import { ClaimCodeField } from "@/components/fan/claim-code-field";
 
 /* ---------------- types (mirrors engine-core channel responses) ---------------- */
 
@@ -223,8 +228,7 @@ function ErrorBanner({ children }: { children: ReactNode }) {
 
 /* ---------------- the console ---------------- */
 
-export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
-  initialClaimCode?: string | null;
+export function ChannelsConsole({ onViewPasses }: {
   onViewPasses?: () => void;
 }) {
   /* ops metrics + sessions list */
@@ -255,10 +259,9 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
   const [ussdBusy, setUssdBusy] = useState(false);
   const [ussdError, setUssdError] = useState<string | null>(null);
 
-  /* claim widget */
-  const [claimCode, setClaimCode] = useState(
-    initialClaimCode && initialClaimCode.trim() ? initialClaimCode.trim().toUpperCase() : "",
-  );
+  /* claim widget — paste-tolerant since the V6 lane (Step 3); the fan-side
+   * twin is the /?claim=<code> landing */
+  const [claimCode, setClaimCode] = useState("");
   const [claimPhone, setClaimPhone] = useState("+263771000001");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<{ code: string; message: string } | null>(null);
@@ -290,11 +293,6 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
   useEffect(() => {
     void loadOps();
   }, [loadOps]);
-
-  /* prefill + focus the claim widget when a code was handed in */
-  useEffect(() => {
-    if (initialClaimCode && initialClaimCode.trim()) claimCodeRef.current?.focus();
-  }, [initialClaimCode]);
 
   /* keep the newest content in view */
   useEffect(() => {
@@ -439,8 +437,8 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
   /* ---------------- claim ---------------- */
 
   const claimFromSession = useCallback((code: string, phone: string) => {
-    setClaimCode(code.toUpperCase());
-    setClaimPhone(phone);
+    setClaimCode(normalizeClaimCode(code));
+    setClaimPhone(normalizeClaimPhone(phone));
     setClaimError(null);
     setClaimResult(null);
     claimCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -448,8 +446,8 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
   }, []);
 
   const doClaim = useCallback(async () => {
-    const code = claimCode.trim().toUpperCase();
-    const phone = claimPhone.trim();
+    const code = normalizeClaimCode(claimCode);
+    const phone = normalizeClaimPhone(claimPhone);
     if (!code || !phone || claimBusy) return;
     setClaimBusy(true);
     setClaimError(null);
@@ -850,8 +848,9 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
             <span className="font-mono text-[10px] text-th-faint">role: fan · codes are single-use, bound to the ordering phone</span>
           </div>
           <p className="text-[11px] text-th-faint leading-relaxed">
-            The pass_delivery WhatsApp template (or the USSD end screen) hands the fan a claim code; claiming it here
-            moves the passes into My passes with live rotating codes.
+            The pass_delivery WhatsApp template (or the USSD end screen) hands the fan a claim code; the fan redeems it at
+            their claim link — the V6 web-first landing at <span className="font-mono">/?claim=&lt;code&gt;</span>. This widget
+            is the same redemption driven from the ops side, paste-tolerant: paste the whole message and the code is extracted.
           </p>
           <form
             onSubmit={(e) => {
@@ -860,32 +859,47 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
             }}
             className="flex flex-col sm:flex-row gap-2"
           >
-            <Input
-              ref={claimCodeRef}
-              aria-label="Claim code"
+            <ClaimCodeField
               value={claimCode}
-              onChange={(e) => setClaimCode(e.target.value.toUpperCase())}
-              maxLength={12}
+              onChange={setClaimCode}
+              inputRef={claimCodeRef}
               placeholder="claim code (e.g. FXG86232)"
-              className="bg-th-bg border-th-line text-th-ink font-mono tracking-[0.2em] h-11 flex-1 min-w-0"
             />
-            <Input
-              aria-label="Phone number that ordered"
-              value={claimPhone}
-              onChange={(e) => setClaimPhone(e.target.value)}
-              placeholder="the phone that ordered"
-              className="bg-th-bg border-th-line text-th-ink font-mono h-11 flex-1 min-w-0"
-            />
+            <div className="min-w-0 flex-1">
+              <Input
+                aria-label="Phone number that ordered"
+                value={claimPhone}
+                onChange={(e) => setClaimPhone(normalizeClaimPhone(e.target.value))}
+                type="tel"
+                inputMode="tel"
+                placeholder="the phone that ordered"
+                className="bg-th-bg border-th-line text-th-ink font-mono h-12 w-full"
+              />
+              <p className="mt-1.5 min-h-[1rem] text-[11px] leading-snug text-th-faint">
+                The number that ordered — wrong-number claims are refused.
+              </p>
+            </div>
             <Button
               type="submit"
               disabled={claimBusy || !claimCode.trim() || !claimPhone.trim()}
-              className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11 px-5 shrink-0"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-12 px-5 shrink-0"
               aria-label="Claim passes"
             >
               {claimBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <TicketCheck className="h-4 w-4" aria-hidden />}
               Claim passes
             </Button>
           </form>
+          <button
+            type="button"
+            onClick={() =>
+              window.open(`/?claim=${encodeURIComponent(normalizeClaimCode(claimCode))}`, "_blank", "noopener")
+            }
+            disabled={!normalizeClaimCode(claimCode)}
+            className="inline-flex min-h-11 items-center gap-1.5 self-start text-xs font-semibold text-th-gold hover:text-th-gold-strong disabled:text-th-faint disabled:cursor-not-allowed transition-colors"
+            title="Opens /?claim=<code> — the V6 web-first fan landing (what a fan tapping the claim link sees)"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open the fan claim landing — /?claim={normalizeClaimCode(claimCode) || "code"}
+          </button>
 
           {claimError && (
             <div className="rounded-lg border border-th-danger/50 bg-th-danger/10 px-3 py-2" role="alert">

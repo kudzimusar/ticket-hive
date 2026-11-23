@@ -121,7 +121,7 @@ export const DRILL_CATALOG = [
     name: "Conversational channels drill — WhatsApp + USSD at sprint depth",
     runbook: "platform/ops/runbooks/conversational-channels-runbook.md",
     description:
-      "Meta webhook handshake (challenge echo + wrong-token 403) → WhatsApp conversation over REAL signed webhooks: deep-link → tiers → qty → in-chat captcha → atomic hold with the itemized all-in quote → paynow EcoCash approval in-conversation → capture → pass template with claim code → the LEDGER-PARITY proof: the conversational order replays the EXACT web event sequence (hold_placed → payment_intent_created → payment_captured → fees_and_splits_accrued → order_committed, strictly ordered) → wamid replay deduped (zero transcript growth) → forged X-Hub-Signature-256 rejected (zero side effects) → USSD menu tree to a REAL catalog event, every menu ≤160 chars, paynow in-session, claim code at session end → wrong-number claims refused 403 (both codes) → right-number claims bind the orders to the claiming fan → rotating codes scanned at the gate ADMITTED → invariants + conservation + three-way recon green at rest",
+      "Meta webhook handshake (challenge echo + wrong-token 403) → WhatsApp conversation over REAL signed webhooks: deep-link → tiers → qty → in-chat captcha → atomic hold with the itemized all-in quote → paynow EcoCash approval in-conversation → capture → pass template with claim code → the LEDGER-PARITY proof: the conversational order replays the EXACT web event sequence (hold_placed → payment_intent_created → payment_captured → fees_and_splits_accrued → order_committed, strictly ordered) → wamid replay deduped (zero transcript growth) → forged X-Hub-Signature-256 rejected (zero side effects) → USSD menu tree to a REAL catalog event, every menu ≤160 chars, paynow in-session, claim code at session end → wrong-number claims refused 403 (both codes) → the V6 paste-tolerance proof: the WhatsApp code re-claimed as a mangled paste (lowercase, dash-split, space-padded) normalizes and binds — the web-first bridge fans actually use → right-number claims bind the orders to the claiming fan → rotating codes scanned at the gate ADMITTED → invariants + conservation + three-way recon green at rest",
     gate: "G7",
     cadence: "sprint",
   },
@@ -2478,19 +2478,24 @@ async function drillP2W1(rec: Recorder, runId: string): Promise<string> {
     })();
   });
 
-  await rec.step("Claims — wrong-number refused 403 (both codes), right-number claims bind the orders to the claiming fan", () => {
+  await rec.step("Claims — wrong-number refused 403 (both codes); the WhatsApp code re-claimed as a MANGLED PASTE (lowercase + dash + spaces) still claims — the V6 paste-tolerant bridge; right-number claims bind the orders to the claiming fan", () => {
     return (async () => {
       const wWrong = await call("POST", "/api/channels/claim", { body: { code: waClaimCode, phone: "+263700999999" }, actor: "drill" });
       const uWrong = await call("POST", "/api/channels/claim", { body: { code: ussdClaimCode, phone: "+263700888888" }, actor: "drill" });
-      const wRight = await call("POST", "/api/channels/claim", { body: { code: waClaimCode, phone: waPhone }, actor: "drill" });
+      // V6 web-first lane (Step 3, 2026-11-24): fans paste the code back from
+      // the message — lowercase, dash-split, space-padded. The engine
+      // normalizes (A-Z0-9, case-insensitive) and the claim still binds; the
+      // receipt echoes the NORMALIZED code.
+      const pasted = `  ${waClaimCode.slice(0, 4).toLowerCase()}-${waClaimCode.slice(4).toLowerCase()} `;
+      const wRight = await call("POST", "/api/channels/claim", { body: { code: pasted, phone: waPhone }, actor: "drill" });
       const uRight = await call("POST", "/api/channels/claim", { body: { code: ussdClaimCode, phone: ussdPhone }, actor: "drill" });
       const mine = (await call("GET", "/api/orders", { actor: "drill" })).data?.orders as { order_id: string }[];
       const hasBoth = mine?.some((o) => o.order_id === waOrderId) && mine?.some((o) => o.order_id === (uRight.data?.order_id ?? ""));
       return assert(
         wWrong.status === 403 && uWrong.status === 403 && wWrong.data?.error === "WRONG_NUMBER" && uWrong.data?.error === "WRONG_NUMBER" &&
-          wRight.status === 200 && uRight.status === 200 && (wRight.data?.passes?.length ?? 0) === 2 && (uRight.data?.passes?.length ?? 0) === 1 && hasBoth,
-        `wrong=${wWrong.status}/${uWrong.status} right=${wRight.status}/${uRight.status}`,
-        "codes are bound to the ordering number — wrong-number claims 403 WRONG_NUMBER · right-number claims succeed, the passes land in the claiming fan's My passes (both conversational orders visible)",
+          wRight.status === 200 && wRight.data?.claimed === waClaimCode && (wRight.data?.passes?.length ?? 0) === 2 && (uRight.data?.passes?.length ?? 0) === 1 && hasBoth,
+        `wrong=${wWrong.status}/${uWrong.status} pasted='${pasted.trim()}'→${wRight.status}(${wRight.data?.claimed}) right=${uRight.status}`,
+        "codes are bound to the ordering number — wrong-number claims 403 WRONG_NUMBER · the mangled paste (lowercase + dash + spaces, exactly what a fan copies back) normalized and claimed clean through the V6 web-first bridge · right-number claims succeed, the passes land in the claiming fan's My passes (both conversational orders visible)",
       );
     })();
   });

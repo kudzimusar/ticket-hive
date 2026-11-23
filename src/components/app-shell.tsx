@@ -14,6 +14,10 @@
  * group checkout (floor row 23) — the lead's board on Discover, and
  * `/?group=<order>&share=<id>&t=<token>` deep links a payer straight to
  * their share (the claim link IS the access).
+ * V6 web-first lane (Step 3 of 4, 2026-11-24): `/?claim=<code>` now opens
+ * the branded fan wallet LANDING (paste-tolerant entry + live rotating
+ * cards) instead of dropping on the channels console — floor rows 30 + 32
+ * served web-first; the store build stays behind the founder's D-V6 GO.
  * Amendments 01 + 02 (2026-11-23, founder sign-off pending): the Clients
  * tab (corporate client accounts + NET-terms invoice orders — view 50 row
  * 10's "corporate group invoicing" candidate, named as a surface) and the
@@ -41,6 +45,7 @@ import { Checkout, Confirmation, EventScreen } from "@/components/fan/fan-journe
 import { GroupCheckout, SharePayment } from "@/components/fan/group-checkout";
 import { HomePage } from "@/components/fan/home-page";
 import { PassesView } from "@/components/fan/passes-view";
+import { ClaimLanding } from "@/components/fan/claim-landing";
 import { FeedbackWidget } from "@/components/fan/feedback-widget";
 import { GateConsole } from "@/components/ops/gate-console";
 import { TrackAConsole } from "@/components/ops/track-a-console";
@@ -75,9 +80,9 @@ function PhaseRibbon() {
       <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-th-ok" aria-hidden />
       <p
         className="min-w-0 truncate font-mono text-[10px] uppercase tracking-[0.16em] text-th-muted"
-        title="Phase 2 — the dead-interface regression repaired at the root (engine bootstrap order + fresh-boot seed fixed, RBAC cast re-landed, 113-event catalog) · corporate light theme live: cool-neutral tokens, gold discipline, AA contrast, System/Light/Dark · responsive fixed at every width · drill battery 17/17 green, vault re-filed 2026-11-25 · amendments 01+02 live 2026-11-23: partner API program (keys · outbound webhooks · MCP · status page) + corporate client administration (NET-terms invoice orders) — founder sign-off pending · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
+        title="Phase 2 — the dead-interface regression repaired at the root (engine bootstrap order + fresh-boot seed fixed, RBAC cast re-landed, 113-event catalog) · corporate light theme live: cool-neutral tokens, gold discipline, AA contrast, System/Light/Dark · responsive fixed at every width · drill battery 17/17 green, vault re-filed 2026-11-25 · amendments 01+02 live 2026-11-23: partner API program (keys · outbound webhooks · MCP · status page) + corporate client administration (NET-terms invoice orders) — founder sign-off pending · V6 web-first claim lane live 2026-11-24 (Step 3 of 4: paste-tolerant claim + the /?claim wallet landing) · next: Step 4 W4 artifact machinery · V6 store build on founder GO · pull-forward rule in force"
       >
-        Phase 2 — interface restored at the root (engine bootstrap + fresh-boot seed fixed, 113 events live) · corporate light theme: cool-neutral system, gold discipline, AA contrast · responsive at every width · battery 17/17 green (vault re-filed) · amendments 01+02 live: API program + MCP + corporate clients (founder sign-off pending) · next: the V6/P2-S6 decision window · pull-forward rule in force
+        Phase 2 — interface restored at the root (engine bootstrap + fresh-boot seed fixed, 113 events live) · corporate light theme: cool-neutral system, gold discipline, AA contrast · responsive at every width · battery 17/17 green (vault re-filed) · amendments 01+02 live: API program + MCP + corporate clients (founder sign-off pending) · V6 web-first claim lane live (Step 3 of 4) · next: Step 4 W4 artifact machinery · pull-forward rule in force
       </p>
       {/* soft fade instead of a hard mid-word truncation cut (VLM audit
           2026-11-25: "CORPOR…" read as a rendering bug) */}
@@ -103,8 +108,12 @@ export function AppShell({
   initialShareLink?: { orderId: string; shareId: string; token: string } | null;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>(initialShareLink ? "discover" : initialClaimCode ? "channels" : "discover");
+  const [tab, setTab] = useState<Tab>("discover");
   const [passesKey, setPassesKey] = useState(0);
+  /** V6 web-first lane (Step 3): `/?claim=<code>` opens the fan wallet
+   * landing as the main surface; the channels console keeps the ops/driver
+   * view with its own paste-tolerant claim widget. */
+  const [claimOpen, setClaimOpen] = useState(!!initialClaimCode && !initialShareLink);
   /** mobile navigation sheet (open state) — the header nav collapses into it
    * below lg so every destination keeps a 44px tap target */
   const [navOpen, setNavOpen] = useState(false);
@@ -117,9 +126,13 @@ export function AppShell({
   const [shareLink, setShareLink] = useState(initialShareLink ?? null);
   const [confirmation, setConfirmation] = useState<OrderView | null>(null);
 
-  /** footer tab navigation (v3): real in-app destinations, no dead links */
+  /** footer tab navigation (v3): real in-app destinations, no dead links.
+   * Any navigation away closes the claim landing (the fan surfaced it from a
+   * link; the header nav is an explicit exit — found in the Step 3 browser
+   * pass: a nav click under the landing looked dead). */
   const goTab = useCallback(
     (next: Tab) => {
+      setClaimOpen(false);
       setTab(next);
       if (next === "discover") {
         setCheckout(null);
@@ -137,6 +150,7 @@ export function AppShell({
    * responsive restyle so no destination changes behavior */
   const selectTab = useCallback(
     (next: Tab) => {
+      setClaimOpen(false);
       setTab(next);
       if (next === "discover") {
         setCheckout(null);
@@ -187,10 +201,9 @@ export function AppShell({
     window.scrollTo({ top: 0 });
   }, []);
 
-  // a `/?claim=<code>` deep link lands on the channels tab with the code
-  // prefilled (conversational pass delivery sends this link shape); a
-  // `/?group=…&share=…&t=…` deep link lands on the payer's share surface —
-  // clean the URL once consumed so refreshes don't pin the view
+  // a `/?claim=<code>` deep link opens the fan wallet landing (V6 web-first
+  // lane, Step 3); a `/?group=…&share=…&t=…` deep link lands on the payer's
+  // share surface — clean the URL once consumed so refreshes don't pin the view
   useEffect(() => {
     if (((initialClaimCode && window.location.search.includes("claim=")) || (initialShareLink && window.location.search.includes("share=")))) {
       router.replace("/");
@@ -203,7 +216,7 @@ export function AppShell({
    * content column) — no wrapper container, so the hero never needs the
    * fragile negative-margin viewport escape (founder screenshot 2026-11-23) */
   const isHomeView =
-    tab === "discover" && !checkout && !confirmation && !onEventPage && !groupCheckout && !shareLink;
+    tab === "discover" && !checkout && !confirmation && !onEventPage && !groupCheckout && !shareLink && !claimOpen;
 
   return (
     <div className="overflow-x-clip min-h-screen flex flex-col bg-th-bg text-th-ink">
@@ -313,6 +326,22 @@ export function AppShell({
           />
         ) : (
         <div>
+        {/* V6 web-first lane (Step 3 of 4): the fan wallet landing takes over
+         * the content area — branded, paste-tolerant, phone-bound */}
+        {claimOpen ? (
+          <ClaimLanding
+            initialCode={initialClaimCode ?? ""}
+            onViewPasses={() => {
+              setClaimOpen(false);
+              openPasses();
+            }}
+            onExit={() => {
+              setClaimOpen(false);
+              goDiscover();
+            }}
+          />
+        ) : (
+        <>
         {tab === "discover" && checkout && (
           <Checkout
             event={checkout.event}
@@ -381,6 +410,8 @@ export function AppShell({
         {tab === "clients" && <ClientsConsole />}
         {tab === "apis" && <ApiConsole />}
         {tab === "console" && <TrackAConsole />}
+        </>
+        )}
         </div>
         )}
       </main>
