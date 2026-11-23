@@ -102,10 +102,13 @@ translucent + compact.
 `https://k1ew79u8pww1-d.space-z.ai/` still serves the platform's "Failed" 500
 page as of this report. The repo-side deployability is verified: tracked tree
 417 files / 38MB, .gitignore correct (engine data / remotes / upload ignored),
-no untracked source. The failure is in the platform deploy layer (outside the
-sandbox); this commit gives the builder a fresh verified tree to build from.
-Re-test after the commit lands; if the -d URL still fails, the blocker is the
-platform builder itself — flagged for the owner with the evidence above.
+no untracked source. **Post-commit re-test (commit `d5d0bb4` + 90s settle):
+still 500 "Failed" on every path.** The failure is in the platform deploy
+layer (outside the sandbox) — the builder must be re-triggered or investigated
+at the platform level. **Owner action required:** re-run the space-z deploy
+for this sandbox against `d5d0bb4`. The in-sandbox preview path (Preview Panel
+→ gateway :81 → app :3000 + engine :3021) is fully verified working; every
+verification in this report ran through it.
 
 ## Standing directives honored
 
