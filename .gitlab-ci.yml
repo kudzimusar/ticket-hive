@@ -5,7 +5,14 @@
 # The engine drill battery stays in the sandbox rig (it runs against the live
 # engine DB, which is deliberately NOT in git — the UID hardening fix). CI is
 # the mirror's heartbeat, not a second gate review.
-stages: [vault, lint]
+#
+# Founder's project settings honored (2026-11-23): SAST + Secret Detection
+# were enabled at project creation — carried here as include templates.
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
+stages: [vault, lint, test]
 
 vault:
   stage: vault
