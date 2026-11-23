@@ -7,8 +7,9 @@
  * signed webhook) and the feature phone on USSD (*848#, 160-char screens,
  * accumulated dial strings), then claims the passes the channel minted.
  * One order state machine as web checkout: same holds, same pricing, same
- * passes. Engine lives on port 3021; every call rides engineFetch (except the
- * USSD gateway turn, which needs the x-gateway-key header and is built inline).
+ * passes. Every call rides engineFetch through the same-origin /api/engine/*
+ * proxy (except the USSD gateway turn, which needs the x-gateway-key header
+ * and is built inline).
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -20,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ENGINE_PORT, EngineError, ROLE_TOKENS, engineFetch, fmtTime, type OrderView } from "@/lib/engine";
+import { EngineError, ROLE_TOKENS, engineFetch, fmtTime, type OrderView } from "@/lib/engine";
 
 /* ---------------- types (mirrors engine-core channel responses) ---------------- */
 
@@ -125,12 +126,11 @@ const GREEN_SCROLLBAR =
   "[scrollbar-width:thin] [scrollbar-color:#2E9C83_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#2E9C83]/60";
 
 /** The ONE call engineFetch cannot make: the USSD gateway needs the sandbox
- * carrier key header. Same URL shape (XTransformPort query param), same
- * Bearer demo-fan token, same EngineError surfacing as engineFetch. */
+ * carrier key header. Same-origin proxy path as engineFetch (the route
+ * handler forwards x-gateway-key), same Bearer demo-fan token, same
+ * EngineError surfacing. */
 async function ussdGateway(body: { session_id: string; phone: string; text: string }): Promise<UssdTurn> {
-  const url = new URL("/api/channels/ussd", window.location.origin);
-  url.searchParams.set("XTransformPort", String(ENGINE_PORT));
-  const res = await fetch(url.toString(), {
+  const res = await fetch("/api/engine/channels/ussd", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -478,7 +478,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
       {/* A. header */}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-th-eyebrow">P2-S1 · conversational channels · engine port 3021</p>
+          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-th-eyebrow">P2-S1 · conversational channels · same-origin engine proxy</p>
           <h2 className="font-outfit text-xl sm:text-2xl font-bold text-th-ink mt-1 flex items-center gap-2">
             <MessageCircle className="h-5 w-5 text-th-ok shrink-0" aria-hidden />
             Conversational channels — WhatsApp + USSD (P2-S1)

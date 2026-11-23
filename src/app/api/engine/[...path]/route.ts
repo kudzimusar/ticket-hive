@@ -1,0 +1,100 @@
+/**
+ * TicketHive — same-origin engine proxy (UID stage, 2026-11-23).
+ *
+ * WHY THIS EXISTS: until now every browser->engine call rode the gateway
+ * with `?XTransformPort=3021` — a contract that only holds when this exact
+ * Caddy gateway sits in front of the app. The founder's dead-interface
+ * report (2026-11-23 12:51 screenshot: shell renders, all engine-backed
+ * surfaces empty) proved that contract is fragile: any proxy that rewrites
+ * or strips query strings — or any deployment where the gateway is not in
+ * front — kills the entire client data layer while the shell keeps
+ * rendering. The SSR layer never had this problem: `engineServer` talks to
+ * the engine server-to-server on 127.0.0.1:3021.
+ *
+ * So the browser now speaks ONLY to its own origin: `/api/engine/*` is
+ * forwarded by this route handler to the engine the same way `engineServer`
+ * does. Works identically in the sandbox, behind any platform preview
+ * proxy, and inside the platform deployment package (which colocates the
+ * bundled engine with the standalone Next server). No query-param routing,
+ * no cross-port origin tricks, nothing for a proxy in the middle to break.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+const ENGINE_ORIGIN = process.env.ENGINE_ORIGIN ?? "http://127.0.0.1:3021";
+
+/** Headers we forward verbatim to the engine (auth + carrier keys). */
+const FORWARD_HEADERS = ["authorization", "content-type", "x-gateway-key", "x-carrier-key", "idempotency-key"];
+
+async function proxy(req: NextRequest, path: string[]): Promise<Response> {
+  // /api/engine/<rest...> -> engine /api/<rest...>
+  // params arrive URL-decoded; re-encode each segment for a faithful round trip
+  const enginePath = `/api/${path.map(encodeURIComponent).join("/")}`;
+  const search = new URL(req.url).searchParams;
+  const qs = search.toString();
+  const target = `${ENGINE_ORIGIN}${enginePath}${qs ? `?${qs}` : ""}`;
+
+  const headers: Record<string, string> = {};
+  req.headers.forEach((value, key) => {
+    if (FORWARD_HEADERS.includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
+  });
+
+  let body: string | undefined;
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    body = await req.text();
+  }
+
+  try {
+    const res = await fetch(target, {
+      method: req.method,
+      headers,
+      body,
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+    const contentType = res.headers.get("content-type") ?? "application/json";
+    const payload = await res.text();
+    return new NextResponse(payload, {
+      status: res.status,
+      headers: { "content-type": contentType, "cache-control": "no-store" },
+    });
+  } catch (e) {
+    const message =
+      e instanceof Error && e.name === "TimeoutError"
+        ? "engine timed out after 20s"
+        : e instanceof Error
+          ? e.message
+          : "unknown proxy error";
+    return new NextResponse(
+      JSON.stringify({ error: "ENGINE_UNREACHABLE", message: `Live engine unreachable: ${message}` }),
+      { status: 503, headers: { "content-type": "application/json", "cache-control": "no-store" } },
+    );
+  }
+}
+
+export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params;
+  return proxy(req, path);
+}
+
+export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params;
+  return proxy(req, path);
+}
+
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params;
+  return proxy(req, path);
+}
+
+export async function PUT(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params;
+  return proxy(req, path);
+}
+
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params;
+  return proxy(req, path);
+}

@@ -1,6 +1,6 @@
 {
   "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-24 (the P2-S7 lane window CLEARED — floor rows 23 split-pay group checkout + 54 promo codes delivered at drill depth: P2G1 PASS 12/12 run_6fd39599daeb · P2C1 PASS 9/9 run_227e7fc59317 · full battery 17/17 post-change incl. the D1/CD1 hold_placed ledger-posting catch fixed at the source and healed by appended facts: ops/reports/rows-23-54-splitpay-promo-2026-11-24.md. The V6/P2-S6 DECISION WINDOW OPENED — the memo filed and dated: PWA-first confirmed + TWA wrapper chosen, native deferred with a named re-entry test, the store build awaits the founder's GO + the owner-side Play Console landing: ops/reports/v6-p2s6-decision-memo-2026-11-24.md). Prior: 2026-11-24 P2-S2 CLEARED (resale, drill P2R1 PASS 10/10 run_fea681a83a6f); P2-S3/S4/S5 CLEARED (KE·NG·GH entries, drills P2KE1 run_f0b33723b88e / P2NG1 run_977910796201 / P2GH1 run_95c04289a744 all PASS, go-lives #4/#5/#6 GO); 2026-11-23 P2-S1 CLEARED (WhatsApp + USSD, drill P2W1 PASS 10/10); 2026-11-22 PHASE 1 CLOSED at the exit review — 4/4 exit criteria, 3/3 go-lives, 8/8 lighthouses, 53-row floor accounted.",
-  "updated": "2026-11-25 — corporate interface hardening cleared (responsive at every width + System/Light/Dark themes, browser-verified; ui-corporate-interface-2026-11-25.md); V6/P2-S6 window open (memo filed)",
+  "updated": "2026-11-23 — UI deployment hardening cleared (dead-interface regression: .gitignore 409MB tree breaking the deploy builder + stale-SW chunks + XTransformPort fragility — all fixed, same-origin /api/engine proxy, browser-verified incl. degradation drill; ui-deployment-hardening-2026-11-23.md); external deploy URL awaits the founder's re-trigger",
   "phase0_opens": "2026-12-01",
   "sprint_s1_opens": "2027-03-01",
   "gates": [
@@ -75,6 +75,14 @@
       "due": "2026-11-25",
       "status": "cleared",
       "note": "Minimized-window breakage fixed at the root (full-bleed hack removed; carousel card-sizing bug 1346x897 intrinsic -> 320x340 capped; zero horizontal overflow at 1024/900/700/500/375px in both themes) + System/Light/Dark themes (Light = corporate default, Dark = launch palette verbatim, System follows OS; 27 th-* tokens, 1,988 conversions, shadcn aligned; golden path re-proven in Light: PAID_ISSUED, 2 passes). External k1ew79u8pww1-d.space-z.ai deploy snapshot still 500s — platform-side, founder re-trigger needed. Evidence: platform/ops/reports/ui-corporate-interface-2026-11-25.md"
+    },
+    {
+      "id": "UID",
+      "name": "UI deployment hardening — dead-interface regression (founder-reported)",
+      "owner": "Build",
+      "due": "2026-11-23",
+      "status": "cleared",
+      "note": "Founder report 2026-11-23 12:51 diagnosed to three causes, all fixed + browser-verified: (1) 49c6faa mangled .gitignore -> 133MB engine DB + 16MB WAL + 170MB platform/remotes mirror + uploads became tracked (tree 34MB -> 409MB) -> platform deploy builder fails (k1ew79u8pww1-d.space-z.ai 'Failed' 500); ignore rules restored + volatile data untracked (untouched on disk), tree back to 410 files / 34MB. (2) PWA service worker served /_next/static cache-first -> stale compiled bundles after code changes (shell renders, data + handlers dead — the founder's screenshot); now network-first, cache only immutable, caches bumped v2. (3) browser->engine calls rode ?XTransformPort=3021 gateway routing; now same-origin /api/engine/* proxy route (server-to-server to 127.0.0.1:3021, engineServer pattern) + honest degradation UI ('Live catalog unreachable' + Retry, visible skeletons). Verified: golden path PAID_ISSUED through the proxy, all 7 tabs, Light+Dark 375-1280px zero overflow, degradation drill kill->error card->restart->retry recovery. Residual: the external deploy URL needs the founder's re-trigger from the generation page (platform-side). ops/reports/ui-deployment-hardening-2026-11-23.md"
     }
   ]
 }

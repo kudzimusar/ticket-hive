@@ -1,8 +1,8 @@
 /**
  * Server-side engine client — RSC/SSR data fetching (S2: SSR discovery +
  * event pages). Server-to-server on the same host: the engine never crosses
- * the gateway for these calls (browser calls still ride the gateway via
- * engineFetch with XTransformPort=3021 — that contract is unchanged).
+ * the gateway for these calls (browser calls now ride the same-origin
+ * /api/engine/* proxy route — UID 2026-11-23; previously XTransformPort).
  */
 
 import { ROLE_TOKENS, type Role } from "./engine";

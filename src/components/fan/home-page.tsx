@@ -32,7 +32,7 @@ import { motion } from "framer-motion";
 import {
   ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Church, Clock, Compass, Loader2, MapPin,
   Megaphone, Mic, Music, QrCode, ReceiptText, ScanLine, Search, Sparkles, Tent,
-  Theater, Ticket, TrendingUp, Trophy, Wallet, Zap,
+  Theater, Ticket, TrendingUp, Trophy, Wallet, WifiOff, Zap,
 } from "lucide-react";
 
 import {
@@ -422,6 +422,20 @@ export function HomePage({
 }) {
   const [events, setEvents] = useState<EventSummary[] | null>(initialEvents);
   const [error, setError] = useState<string | null>(null);
+  /* retry (UID 2026-11-23): when the live catalog is unreachable the page
+   * must say so plainly and offer a retry — never a silent void (founder
+   * screenshot 2026-11-23: engine unreachable rendered as near-invisible
+   * skeletons on the dark background = "the interface is dead") */
+  const [reloadKey, setReloadKey] = useState(0);
+  const haveNothingRef = useRef(initialEvents == null);
+  const reload = useCallback(() => {
+    setError(null);
+    if ((events ?? []).length === 0) {
+      setEvents(null);
+      haveNothingRef.current = true;
+    }
+    setReloadKey((k) => k + 1);
+  }, [events]);
   const [city, setCity] = useState("");
   const [category, setCategory] = useState("");
   const [month, setMonth] = useState("");
@@ -434,13 +448,15 @@ export function HomePage({
     engineFetch<{ events: EventSummary[] }>("/api/events")
       .then((d) => {
         if (alive) {
+          haveNothingRef.current = false;
           setEvents(d.events);
           setError(null);
         }
       })
       .catch((e) => {
-        /* SSR paint stands on refresh failure; hard-fail only without it */
-        if (alive && !initialEvents) {
+        /* SSR paint stands on refresh failure; hard-fail only when there
+         * is nothing on screen to stand on */
+        if (alive && haveNothingRef.current) {
           setError(e instanceof Error ? e.message : "Failed to load events");
           setEvents([]);
         }
@@ -448,7 +464,7 @@ export function HomePage({
     return () => {
       alive = false;
     };
-  }, [initialEvents]);
+  }, [initialEvents, reloadKey]);
 
   const list = useMemo(
     () => (events ?? []).map((e) => (CATEGORY_ALIAS[e.category] ? { ...e, category: CATEGORY_ALIAS[e.category] } : e)),
@@ -981,12 +997,15 @@ export function HomePage({
         {events === null && (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="rounded-2xl overflow-hidden border border-th-line bg-th-surface animate-pulse">
-                <div className="aspect-[16/9] bg-th-sunken" />
+              /* th-pill fill: skeletons must read clearly in BOTH themes —
+               * th-sunken was near-invisible on the dark bg (2 RGB points
+               * apart), which read as a dead page */
+              <div key={i} className="rounded-2xl overflow-hidden border-2 border-th-line bg-th-surface animate-pulse">
+                <div className="aspect-[16/9] bg-th-pill" />
                 <div className="p-4 space-y-2.5">
-                  <div className="h-3 w-1/4 rounded bg-th-sunken" />
-                  <div className="h-5 w-3/4 rounded bg-th-sunken" />
-                  <div className="h-3 w-1/2 rounded bg-th-sunken" />
+                  <div className="h-3 w-1/4 rounded bg-th-pill" />
+                  <div className="h-5 w-3/4 rounded bg-th-pill" />
+                  <div className="h-3 w-1/2 rounded bg-th-pill" />
                 </div>
               </div>
             ))}
@@ -994,8 +1013,18 @@ export function HomePage({
         )}
 
         {events !== null && error && (
-          <div className="rounded-2xl border border-[#E8505A]/40 bg-th-surface p-4 text-sm text-th-danger-soft">
-            {error}
+          <div className="rounded-2xl border border-[#E8505A]/40 bg-th-surface p-8 text-center max-w-xl mx-auto">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E8505A]/10">
+              <WifiOff className="h-6 w-6 text-th-danger-soft" aria-hidden />
+            </div>
+            <p className="text-th-ink font-semibold">Live catalog unreachable</p>
+            <p className="mt-1.5 text-sm text-th-muted break-words">{error}</p>
+            <button
+              onClick={reload}
+              className="mt-4 rounded-full bg-th-gold-fill px-5 py-2 text-xs font-bold text-th-on-gold hover:opacity-90 transition-opacity"
+            >
+              Retry live connection
+            </button>
           </div>
         )}
 

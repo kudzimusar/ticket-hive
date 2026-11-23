@@ -1,10 +1,14 @@
 /**
- * Engine-core API client — all requests ride the gateway with
- * XTransformPort=3021 (relative paths only). Demo RBAC tokens mirror the
- * seeded users (master plan view 14 S1: fan / promoter / staff / admin).
+ * Engine-core API client. Browser calls speak ONLY to this app's own origin:
+ * `/api/engine/*` is proxied server-side to the engine (route handler at
+ * src/app/api/engine/[...path]/route.ts — same server-to-server pattern as
+ * engineServer). UID stage 2026-11-23: the previous `?XTransformPort=3021`
+ * gateway contract was fragile — any proxy that rewrites query strings, or
+ * any deployment without our exact Caddy gateway in front, killed every
+ * client engine call while the shell kept rendering (founder screenshot
+ * 2026-11-23 12:51). Demo RBAC tokens mirror the seeded users (master plan
+ * view 14 S1: fan / promoter / staff / admin).
  */
-
-export const ENGINE_PORT = 3021;
 
 export type Role = "fan" | "promoter" | "staff" | "admin";
 
@@ -42,9 +46,13 @@ export async function engineFetch<T = any>(
 ): Promise<T> {
   const role = options.role ?? "fan";
   const token = options.token ?? ROLE_TOKENS[role];
-  const url = new URL(path, window.location.origin);
-  url.searchParams.set("XTransformPort", String(ENGINE_PORT));
-  const res = await fetch(url.toString(), {
+  /* same-origin: `/api/events?x=1` -> `/api/engine/events?x=1` — the Next
+   * route handler forwards to the engine server-to-server (never through a
+   * gateway, never cross-origin, nothing for a proxy to break). */
+  const [rawPath, rawQuery = ""] = path.split("?");
+  const rest = rawPath.replace(/^\/api\b/, "");
+  const url = `/api/engine${rest}${rawQuery ? `?${rawQuery}` : ""}`;
+  const res = await fetch(url, {
     method: options.method ?? "GET",
     headers: {
       "Content-Type": "application/json",

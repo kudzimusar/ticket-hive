@@ -211,9 +211,9 @@ export function AppShell({
                 <Sparkles className="h-4 w-4 text-th-gold mt-0.5 shrink-0" aria-hidden />
                 <p
                   className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono truncate"
-                  title="Phase 2 — promo codes + split-pay group checkout live (drills P2C1 + P2G1 pass, battery 17/17 green) · resale + five markets live · corporate interface hardened: responsive at every width, System/Light/Dark themes · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
+                  title="Phase 2 — promo codes + split-pay group checkout live (drills P2C1 + P2G1 pass, battery 17/17 green) · resale + five markets live · corporate interface hardened: responsive at every width, System/Light/Dark themes, deployment regression fixed (same-origin engine proxy + stale-cache purge + repo deployable again) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
                 >
-                  Phase 2 — promo codes + split-pay group checkout LIVE (drills P2C1 + P2G1 PASS, battery 17/17 green) · resale + five markets LIVE · corporate interface hardened: responsive + System/Light/Dark themes · next: the V6/P2-S6 native-app decision window · pull-forward rule in force
+                  Phase 2 — promo codes + split-pay group checkout LIVE (drills P2C1 + P2G1 PASS, battery 17/17 green) · resale + five markets LIVE · corporate interface hardened: responsive + themes + deploy fix (same-origin engine proxy) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force
                 </p>
               </div>
             }
@@ -281,9 +281,9 @@ export function AppShell({
                 <Sparkles className="h-4 w-4 text-th-gold mt-0.5 shrink-0" aria-hidden />
                 <p
                   className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono truncate"
-                  title="Phase 2 — promo codes + split-pay group checkout live (drills P2C1 + P2G1 pass, battery 17/17 green) · resale + five markets live · corporate interface hardened: responsive at every width, System/Light/Dark themes · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
+                  title="Phase 2 — promo codes + split-pay group checkout live (drills P2C1 + P2G1 pass, battery 17/17 green) · resale + five markets live · corporate interface hardened: responsive at every width, System/Light/Dark themes, deployment regression fixed (same-origin engine proxy + stale-cache purge + repo deployable again) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
                 >
-                  Phase 2 — promo codes + split-pay group checkout LIVE (drills P2C1 + P2G1 PASS, battery 17/17 green) · resale + five markets LIVE · corporate interface hardened: responsive + System/Light/Dark themes · next: the V6/P2-S6 native-app decision window · pull-forward rule in force
+                  Phase 2 — promo codes + split-pay group checkout LIVE (drills P2C1 + P2G1 PASS, battery 17/17 green) · resale + five markets LIVE · corporate interface hardened: responsive + themes + deploy fix (same-origin engine proxy) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force
                 </p>
               </div>
             }

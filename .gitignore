@@ -56,4 +56,11 @@ server.log
 # clean-room hygiene (R5 audit 2026-11-20): session artifacts + runtime data never ship
 tool-results/
 db/*.db
-mini-services/engine-core/data/platform/remotes/
+# UID 2026-11-23: the 49c6faa commit mangled these lines — it un-ignored the
+# live engine DB (133MB + WAL), the origin git mirror (170MB) and upload
+# artifacts, ballooning the tracked tree to 409MB. That is what broke the
+# platform deploy builder (k1ew79u8pww1-d.space-z.ai "Failed" 500, packages
+# went from 81MB to >400MB). Runtime data stays on disk, never in git.
+mini-services/engine-core/data/
+platform/remotes/
+/upload/
