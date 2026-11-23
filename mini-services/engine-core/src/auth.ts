@@ -66,8 +66,15 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/admin/exit-criteria": "admin",
   "POST /api/admin/nps": "promoter",
   "POST /api/ops/monitor/probe": "admin",
+  "GET /api/ops/oncall": "staff",
+  "GET /api/admin/lois": "admin",
   "GET /api/admin/verify-gates": "admin",
   "POST /api/admin/verify-gates": "admin",
+  // P2-S1: conversational-channel ops reads (transcripts/metrics are staff
+  // surface; the webhooks, gateway turn and claim are authed by signature /
+  // gateway key / fan token respectively — see channels.ts)
+  "GET /api/channels/session": "staff",
+  "GET /api/channels/metrics": "staff",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

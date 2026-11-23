@@ -7,7 +7,7 @@
  */
 import { db, now } from "./db";
 import { randomBytes } from "node:crypto";
-import { bps, WHT_BPS, ZA_VAT_BPS } from "./pricing";
+import { bps, VAT_BPS, WHT_BPS, type Market } from "./pricing";
 
 export interface Posting {
   account: string;
@@ -28,7 +28,44 @@ export type EconomicEvent =
   // sheet nets executed payouts — outstanding payable drops to exactly 0 and
   // both S7 equalities still hold). Additive: pre-S8 payloads simply lack it.
   | { kind: "payout_executed"; payout_id: string; payee: string; account_ref: string; amount: number; ccy: string; approver_a: string; approver_b: string; event_id?: string }
-  | { kind: "escrow_movement"; escrow_tx_id: string; event_id: string; milestone: string; amount: number };
+  | { kind: "escrow_movement"; escrow_tx_id: string; event_id: string; milestone: string; amount: number }
+  // P2-S2 (2026-11-24): resale is a first-class economic event family, not a
+  // bolt-on — listing (a memo commitment on one right), settlement (the
+  // buyer's payment split: seller proceeds + resale fee + fan fee + margin
+  // + rail fee + VAT), and reissue (the credential-chain transfer: old right
+  // TRANSFERRED, new right minted with chain_count+1; inventory counts do
+  // not move — one issued right replaces another, so postings are memo-only).
+  | { kind: "resale_listed"; listing_id: string; right_id: string; event_id: string; ask_minor: number; face_minor: number; cap_bps: number; seller_id: string }
+  | { kind: "resale_settled"; payment_id: string; listing_id: string; order_id: string; gross: number; ask_minor: number; fan_fee: number; resale_fee: number; payments_margin: number; rail_fee: number; vat: number; seller_proceeds: number }
+  | { kind: "resale_reissued"; listing_id: string; order_id: string; right_id_old: string; right_id_new: string; chain_count: number; holder_label: string }
+  // ---- P2-S7 (schema v2.2, floor rows 54 + 23, 2026-11-24) ----
+  /** A validated code committed at capture (memo — the discount already
+   * lives in the payment's gross; this row names WHOSE code and WHAT it
+   * saved, for the audit trail + budgets). */
+  | { kind: "promo_redeemed"; payment_id: string; order_id: string; code: string; discount: number; funded_by: string }
+  /** A PLATFORM-funded code's make-whole (REAL postings): the promoter was
+   * promised full face, the fan paid face − discount — the platform remits
+   * the difference. Dr Promo.Funding (the platform's promo spend,
+   * debit-natural — NEVER checked against the credit-natural set) /
+   * Cr Promoter.Payable. Balanced on its own, so Platform.Revenue can
+   * never go negative on a generous code. */
+  | { kind: "promo_funded"; payment_id: string; order_id: string; code: string; amount: number }
+  /** The group checkout commitment (memo): qty 4–10 seats atomically held
+   * for n payers, slices frozen, code (if any) validated + pending. */
+  | { kind: "group_created"; order_id: string; event_id: string; qty: number; shares: number; promo_code?: string; discount?: number }
+  /** One payer's share captured (memo — payment_captured + the share's
+   * fees_and_splits_accrued are the real postings; this names the payer,
+   * the progress, and the fail-closed truth: nothing issues until the
+   * LAST share captures). */
+  | { kind: "group_share_captured"; share_id: string; order_id: string; payment_id: string; payer_label: string; amount: number; rail: string; shares_captured: number; shares_total: number }
+  /** The whole group paid — the single inventory commit + one rotating-code
+   * right per share, each mapped to its payer (memo: order_committed is
+   * the real posting, fired ONCE for qty tickets). */
+  | { kind: "group_completed"; order_id: string; event_id: string; qty: number; shares: number; captured_minor: number }
+  /** The honest unwind (memo): the collection window lapsed with the group
+   * incomplete — captured shares auto-refunded to the cent, inventory
+   * returned, pending shares released, ZERO rights issued (fail-closed). */
+  | { kind: "group_unwound"; order_id: string; reason: string; captured_shares: number; refunded_minor: number; promo_code?: string };
 
 export function eventKey(e: EconomicEvent): string {
   switch (e.kind) {
@@ -46,6 +83,15 @@ export function eventKey(e: EconomicEvent): string {
     case "refund_issued": return `refund:${e.refund_id}`;
     case "payout_executed": return `payout:${e.payout_id}`;
     case "escrow_movement": return `escrow_move:${e.escrow_tx_id}`;
+    case "resale_listed": return `resale_listed:${e.listing_id}`;
+    case "resale_settled": return `resale_settled:${e.payment_id}`;
+    case "resale_reissued": return `resale_reissued:${e.right_id_new}`;
+    case "promo_redeemed": return `promo_redeemed:${e.payment_id}`;
+    case "promo_funded": return `promo_funded:${e.payment_id}`;
+    case "group_created": return `group_created:${e.order_id}`;
+    case "group_share_captured": return `group_share_captured:${e.share_id}`;
+    case "group_completed": return `group_completed:${e.order_id}`;
+    case "group_unwound": return `group_unwound:${e.order_id}`;
   }
 }
 
@@ -98,6 +144,48 @@ export function postingsFor(e: EconomicEvent): Posting[] {
         { account: "Escrow.ClientMoney", dr: e.amount },
         { account: "Safeguarded.Bank", cr: e.amount },
       ];
+    case "resale_listed":
+      return []; // memo only — a listing is a commitment on one right, no value moves
+    case "resale_reissued":
+      return []; // memo only — the credential-chain transfer (one issued right replaces another; counts unchanged)
+    // P2-S7: promo + group — promo_funded is the only REAL posting family
+    // added (the make-whole); the group rows are memos because the money
+    // posts per-share as payment_captured + fees_and_splits_accrued and the
+    // inventory posts once as order_committed — the memos name the story.
+    case "promo_redeemed":
+      return [];
+    case "promo_funded":
+      return [
+        { account: "Promo.Funding", dr: e.amount },
+        { account: "Promoter.Payable", cr: e.amount },
+      ];
+    case "group_created":
+    case "group_share_captured":
+    case "group_completed":
+    case "group_unwound":
+      return [];
+    case "resale_settled": {
+      // the resale split: the buyer's all-in gross allocates to the seller
+      // (ask − resale fee), the platform (fan fee + resale fee + payments
+      // margin), the rail (rail fee) and the tax authority (VAT on fee
+      // lines). The promoter was paid on the PRIMARY sale — resale adds no
+      // promoter split (the cap-at-face policy is the anti-scalper guard).
+      // Remainder dust books to platform revenue — the pinned rule.
+      const platform = e.fan_fee + e.resale_fee + e.payments_margin;
+      const postings: Posting[] = [
+        { account: "Escrow.ClientMoney", dr: e.gross },
+        { account: "Platform.Revenue", cr: platform },
+        { account: "Resale.SellerPayable", cr: e.seller_proceeds },
+      ];
+      if (e.rail_fee > 0) postings.push({ account: "RailClearing.Psp.Fee", cr: e.rail_fee });
+      if (e.vat > 0) postings.push({ account: "VAT.Payable", cr: e.vat });
+      const credited = postings.reduce((acc, p) => acc + (p.cr ?? 0), 0);
+      if (credited < e.gross) {
+        const platformPosting = postings.find((p) => p.account === "Platform.Revenue");
+        if (platformPosting) platformPosting.cr = (platformPosting.cr ?? 0) + (e.gross - credited);
+      }
+      return postings;
+    }
   }
 }
 
@@ -189,36 +277,45 @@ export interface LedgerInvariants {
 }
 
 /** Replay + property checks (view 16 PROPERTY: postings sum to zero, no
- * negative balances, Σ refunds ≤ captured). */
+ * negative balances, Σ refunds ≤ captured).
+ *
+ * GA-scale fix (2026-11-22, found live by the GA month replay at 104k
+ * journal events): the original implementation ran ONE QUERY PER EVENT
+ * (postings lookup + payload lookup) — O(n²) against unindexed
+ * ledger_postings, minutes of CPU at GA volume, wedging the single-threaded
+ * engine. This pass is O(n): one aggregate for balanced postings, one
+ * kind-indexed scan for the refund/capture payloads. Semantics identical. */
 export function checkInvariants(): LedgerInvariants {
   const events = db.query("SELECT seq, event_key FROM ledger_events ORDER BY seq").all() as { seq: number; event_key: string }[];
   const journal_monotonic = events.every((e, i) => i === 0 || events[i - 1].seq < e.seq);
+  // balanced postings: one aggregate pass (every event's Σdr == Σcr)
   const unbalanced: string[] = [];
-  for (const e of events) {
-    const rows = db.query("SELECT dr, cr FROM ledger_postings WHERE event_seq = ?").all(e.seq) as { dr: number; cr: number }[];
-    const dr = rows.reduce((a, r) => a + r.dr, 0);
-    const cr = rows.reduce((a, r) => a + r.cr, 0);
-    if (dr !== cr) unbalanced.push(e.event_key);
+  const byEvent = new Map(events.map((e) => [e.seq, e.event_key]));
+  for (const r of db.query("SELECT event_seq, SUM(dr) AS dr, SUM(cr) AS cr FROM ledger_postings GROUP BY event_seq").all() as { event_seq: number; dr: number; cr: number }[]) {
+    if (r.dr !== r.cr) unbalanced.push(byEvent.get(r.event_seq) ?? `seq:${r.event_seq}`);
   }
   const balances = replay();
   // credit-natural accounts must never go negative (view 16: no negative balances)
   const CREDIT_NATURAL = new Set([
     "Escrow.ClientMoney", "Platform.Revenue", "Promoter.Payable", "Artist.Payable",
-    "Venue.Payable", "VAT.Payable", "WHT.Payable", "Inventory.Available",
+    "Venue.Payable", "VAT.Payable", "WHT.Payable", "Inventory.Available", "Resale.SellerPayable",
   ]);
   const negativeAccounts = balances
     .filter((b) => CREDIT_NATURAL.has(b.account) && b.cr - b.dr < 0)
     .map((b) => b.account);
-  // Σ refunds ≤ captured per payment
+  // Σ refunds ≤ captured per payment — kind-indexed single scan of the two
+  // money-out/money-in kinds only
   const refundViolations: string[] = [];
   const captures = new Map<string, number>();
   const refunds = new Map<string, number>();
-  for (const e of events) {
-    const payload = JSON.parse(
-      (db.query("SELECT payload_json FROM ledger_events WHERE seq = ?").get(e.seq) as { payload_json: string }).payload_json,
-    );
-    if (payload.kind === "payment_captured") captures.set(payload.payment_id, (captures.get(payload.payment_id) ?? 0) + payload.amount);
-    if (payload.kind === "refund_issued") refunds.set(payload.payment_id, (refunds.get(payload.payment_id) ?? 0) + payload.amount);
+  for (const row of db
+    .query(
+      `SELECT kind, payload_json FROM ledger_events WHERE kind IN ('payment_captured','refund_issued') ORDER BY seq`,
+    )
+    .all() as { kind: string; payload_json: string }[]) {
+    const payload = JSON.parse(row.payload_json);
+    if (row.kind === "payment_captured") captures.set(payload.payment_id, (captures.get(payload.payment_id) ?? 0) + payload.amount);
+    if (row.kind === "refund_issued") refunds.set(payload.payment_id, (refunds.get(payload.payment_id) ?? 0) + payload.amount);
   }
   for (const [paymentId, refunded] of refunds) {
     if (refunded > (captures.get(paymentId) ?? 0)) refundViolations.push(paymentId);
@@ -391,17 +488,50 @@ export function splitsExactness(): {
   const accruals = db
     .query("SELECT seq, payload_json FROM ledger_events WHERE kind = 'fees_and_splits_accrued' ORDER BY seq")
     .all() as { seq: number; payload_json: string }[];
+  // GA-scale (2026-11-22): the original per-accrual audit ran a query chain
+  // per row (postings SUM + marketForPayment's payment→intent→order→event
+  // lookups) — O(n²) at 21k accruals, a minute of CPU per call. This pass
+  // builds the three maps once and the postings sums in one GROUP BY —
+  // identical semantics, single-pass cost.
+  const creditsBySeq = new Map(
+    (db
+      .query(
+        `SELECT event_seq, SUM(cr) AS s FROM ledger_postings WHERE event_seq IN
+           (SELECT seq FROM ledger_events WHERE kind = 'fees_and_splits_accrued') GROUP BY event_seq`,
+      )
+      .all() as { event_seq: number; s: number }[]).map((r) => [r.event_seq, r.s]),
+  );
+  const intentOrder = new Map(
+    (db.query("SELECT id, order_id FROM intents").all() as { id: string; order_id: string }[]).map((r) => [r.id, r.order_id]),
+  );
+  const orderMarket = new Map(
+    (db.query("SELECT o.id AS oid, e.market AS market FROM orders o JOIN events e ON e.id = o.event_id").all() as { oid: string; market: Market }[]).map((r) => [r.oid, r.market]),
+  );
+  const paymentIntent = new Map(
+    (db
+      .query(
+        `SELECT json_extract(payload_json, '$.payment_id') AS pid, json_extract(payload_json, '$.intent_id') AS iid
+         FROM ledger_events WHERE kind = 'payment_captured'`,
+      )
+      .all() as { pid: string; iid: string }[]).map((r) => [r.pid, r.iid]),
+  );
+  const marketOf = (paymentId: string): string | null => {
+    const intentId = paymentIntent.get(paymentId);
+    const orderId = intentId ? intentOrder.get(intentId) : undefined;
+    return orderId ? orderMarket.get(orderId) ?? null : null;
+  };
   let creditsEqGross = 0;
   let vatWhtChecked = 0;
   for (const e of accruals) {
     const p = JSON.parse(e.payload_json) as { payment_id: string; gross: number; fan_fee: number; artist_royalty: number; wht: number; vat: number };
-    const cr = (db.query("SELECT COALESCE(SUM(cr),0) AS s FROM ledger_postings WHERE event_seq = ?").get(e.seq) as { s: number }).s;
+    const cr = creditsBySeq.get(e.seq) ?? 0;
     if (cr === p.gross) creditsEqGross++;
     else accrualDrift.push(`seq ${e.seq}: Σ credit ${cr} ≠ gross ${p.gross}`);
-    // pinned rules recomputed: VAT 15% on the fan fee (ZA only), WHT 10% on
-    // artist royalty — the market comes from the payment's own event chain
-    const market = marketForPayment(p.payment_id);
-    const wantVat = market === "ZA" ? bps(p.fan_fee, ZA_VAT_BPS) : 0;
+    // pinned rules recomputed: VAT on the fan fee per market (the map — ZA
+    // 15% · KE 16% · NG 7.5% · GH 12% · ZW none), WHT 10% on artist royalty
+    // — the market comes from the payment's own event chain
+    const market = marketOf(p.payment_id);
+    const wantVat = market ? bps(p.fan_fee, VAT_BPS[market]) : 0;
     const wantWht = bps(p.artist_royalty, WHT_BPS);
     vatWhtChecked++;
     if (p.vat !== wantVat || p.wht !== wantWht) {
@@ -441,8 +571,8 @@ export function splitsExactness(): {
   };
 }
 
-/** The market a payment was captured in (VAT rules differ ZW/ZA). */
-function marketForPayment(paymentId: string): "ZW" | "ZA" | null {
+/** The market a payment was captured in (VAT basis differs per market). */
+function marketForPayment(paymentId: string): Market | null {
   const cap = db
     .query("SELECT payload_json FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.payment_id') = ?")
     .get(paymentId) as { payload_json: string } | undefined;
@@ -451,5 +581,5 @@ function marketForPayment(paymentId: string): "ZW" | "ZA" | null {
   const market = (db
     .query("SELECT e.market AS m FROM events e JOIN orders o ON o.event_id = e.id JOIN intents i ON i.order_id = o.id WHERE i.id = ?")
     .get(intentId) as { m: string } | undefined)?.m;
-  return market === "ZA" ? "ZA" : market === "ZW" ? "ZW" : null;
+  return (market === "ZA" || market === "ZW" || market === "KE" || market === "NG" || market === "GH") ? market : null;
 }

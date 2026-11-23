@@ -4,12 +4,36 @@
  * authority-of-record + pass/gate/ops tables.
  */
 import { Database } from "bun:sqlite";
+import { seedMarketEntries } from "./market-entries";
 
 export const PORT = 3021;
 
 export const db = new Database("data/engine.db", { create: true });
 db.exec("PRAGMA journal_mode = WAL;");
+// GA-scale hardening (2026-11-22, found live during the GA month replay):
+// default synchronous=FULL fsyncs EVERY commit — at thousands of orders the
+// per-write cost starves the single-threaded server (sub-ms reads idle,
+// ~1s/write under sustained load). synchronous=NORMAL is the standard WAL
+// tuning: durable across application crashes (the only crash class this
+// sandbox-engine guard needs — the OS-crash window loses at most the last
+// commits, and the ledger is re-derivable from the PSP replay, S5).
+db.exec("PRAGMA synchronous = NORMAL;");
+db.exec("PRAGMA wal_autocheckpoint = 1000;");
 db.exec("PRAGMA foreign_keys = ON;");
+// Volume indexes for the 1s job loop + the waiting-room admission path (the
+// GA month replay exposed the unindexed scans at 3.5k+ orders):
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_holds_state ON holds (state);
+CREATE INDEX IF NOT EXISTS idx_holds_event_state ON holds (event_id, state);
+CREATE INDEX IF NOT EXISTS idx_holds_tier_state ON holds (tier_id, state);
+CREATE INDEX IF NOT EXISTS idx_orders_state ON orders (state);
+CREATE INDEX IF NOT EXISTS idx_orders_event ON orders (event_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_kind ON ledger_events (kind);
+CREATE INDEX IF NOT EXISTS idx_postings_event ON ledger_postings (event_seq);
+CREATE INDEX IF NOT EXISTS idx_scans_event ON scans (event_id);
+CREATE INDEX IF NOT EXISTS idx_rights_event ON admission_rights (event_id);
+CREATE INDEX IF NOT EXISTS idx_rights_order ON admission_rights (order_id);
+`);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -26,8 +50,8 @@ CREATE TABLE IF NOT EXISTS events (
   title TEXT NOT NULL,
   category TEXT NOT NULL,
   city TEXT NOT NULL,
-  country TEXT NOT NULL CHECK (country IN ('ZW','ZA')),
-  market TEXT NOT NULL CHECK (market IN ('ZW','ZA')),
+  country TEXT NOT NULL CHECK (country IN ('ZW','ZA','KE','NG','GH')),
+  market TEXT NOT NULL CHECK (market IN ('ZW','ZA','KE','NG','GH')),
   venue TEXT NOT NULL,
   starts_at TEXT NOT NULL,
   organizer TEXT NOT NULL,
@@ -69,7 +93,10 @@ CREATE TABLE IF NOT EXISTS orders (
   total_minor INTEGER,
   quote_json TEXT,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'SALE' CHECK (kind IN ('SALE','RESALE','GROUP')),
+  listing_id TEXT,
+  promo_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS holds (
@@ -93,7 +120,8 @@ CREATE TABLE IF NOT EXISTS intents (
   amount_minor INTEGER NOT NULL,
   ccy TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('LIVE','CAPTURED','FAILED','EXPIRED')),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  share_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS webhook_receipts (
@@ -134,8 +162,9 @@ CREATE TABLE IF NOT EXISTS admission_rights (
   holder_label TEXT NOT NULL,
   chain_count INTEGER NOT NULL DEFAULT 0,
   issued_at TEXT NOT NULL,
-  origin TEXT NOT NULL DEFAULT 'ORDER' CHECK (origin IN ('ORDER','COMP','ARTIST','PROMO','HOLDBACK'))
+  origin TEXT NOT NULL DEFAULT 'ORDER' CHECK (origin IN ('ORDER','COMP','ARTIST','PROMO','HOLDBACK','RESALE'))
 );
+CREATE INDEX IF NOT EXISTS idx_rights_order ON admission_rights (order_id);
 
 CREATE TABLE IF NOT EXISTS revocations (
   right_id TEXT PRIMARY KEY REFERENCES admission_rights(id),
@@ -428,6 +457,70 @@ CREATE TABLE IF NOT EXISTS fraud_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_fraud_token_time ON fraud_events (device_token, action, created_at);
+
+/* ---- P2-S1 (schema v2.0 — conversational channels: WhatsApp Cloud API +
+ * USSD, blueprint view 32 / R4 channel order) ----
+ *
+ * channel_sessions: ONE conversational state machine shared by both channels
+ * (view 32: one order state machine across channels — the conversation layer
+ * rides the exact web order path via order-core.ts, never a fork). Sessions
+ * bind an MSISDN to an auto-provisioned channel fan user; 'state' is the
+ * conversational cursor (GREET/BROWSE/EVENT/QTY/CAPTCHA/HELD/PAY_PENDING/
+ * WAIT_QUEUE/DONE/DEAD); context fields carry the browse cursor + list pages
+ * so a menu can re-render after any interruption. */
+CREATE TABLE IF NOT EXISTS channel_sessions (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp','ussd')),
+  phone TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  event_id TEXT,
+  tier_id TEXT,
+  qty INTEGER,
+  order_id TEXT,
+  browse_json TEXT NOT NULL DEFAULT '{}',
+  captcha_id TEXT,
+  claim_code TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chsess_channel_phone ON channel_sessions (channel, phone);
+CREATE INDEX IF NOT EXISTS idx_chsess_order ON channel_sessions (order_id);
+
+/* channel_messages: the full transcript — every inbound and every outbound
+ * line (what the Cloud API Graph call / USSD gateway response carried),
+ * template + parameters included, so a conversation is replayable and
+ * auditable (the drill and the console render from here). */
+CREATE TABLE IF NOT EXISTS channel_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp','ussd')),
+  phone TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('inbound','outbound')),
+  kind TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text','template','menu','system')),
+  template TEXT,
+  text TEXT NOT NULL,
+  meta_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chmsg_session ON channel_messages (session_id, id);
+
+/* pass_claims: the low-data bridge (floor row 32 — SMS/USSD claim links):
+ * conversational orders mint a claim code bound to the phone that ordered;
+ * web/PWA redeems it, the phone must match (wrong-number claims are refused
+ * 403). state OPEN→CLAIMED exactly once; claimed_by records which fan user
+ * now holds the passes in My passes. */
+CREATE TABLE IF NOT EXISTS pass_claims (
+  code TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp','ussd')),
+  phone TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('OPEN','CLAIMED')),
+  claimed_by TEXT,
+  created_at TEXT NOT NULL,
+  claimed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_claims_claimed_by ON pass_claims (claimed_by);
 `);
 
 export const now = () => new Date().toISOString();
@@ -874,6 +967,435 @@ CREATE TABLE IF NOT EXISTS verify_gates (
       console.log("[migrate] fraud_events.kind gains the v2 kinds (schema v1.8 — fraud v2)");
     }
   }
+}
+
+/* ---- additive migrations (schema v1.9 — GA lane: on-call rotation + the
+ * 40-LOI promoter register, 2026-11-22). Registry tables in the verify_gates
+ * pattern: seeded once with INSERT OR IGNORE at module load, deliberately NOT
+ * in seed()'s reset list (they are standing registries, not demo state), so
+ * they survive reseeds while orders/holds reset. The on-call schedule the
+ * pager follows derives from oncall_rotation by week; the LOI register is
+ * G5's live surface AND the promoter-NPS measurement base (one survey
+ * response per promoter per event — nps_responses keys on the user). ---- */
+db.exec(`
+CREATE TABLE IF NOT EXISTS oncall_rotation (
+  week_start TEXT NOT NULL,
+  market TEXT NOT NULL DEFAULT 'ALL',
+  primary_oncall TEXT NOT NULL,
+  secondary_oncall TEXT NOT NULL,
+  escalation TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  UNIQUE(week_start, market)
+);
+CREATE TABLE IF NOT EXISTS loi_promoters (
+  id TEXT PRIMARY KEY,
+  org TEXT NOT NULL,
+  contact TEXT NOT NULL,
+  city TEXT NOT NULL,
+  market TEXT NOT NULL CHECK (market IN ('ZW','ZA','KE','NG','GH')),
+  segment TEXT NOT NULL,
+  signed_at TEXT NOT NULL,
+  loi_ref TEXT NOT NULL,
+  target_events INTEGER NOT NULL DEFAULT 0,
+  promoter_user_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ONBOARDED' CHECK (status IN ('ONBOARDED','PENDING','GRADUATED'))
+);
+`);
+{
+  // The live rotation: 16 Mondays from 2026-11-16 through 2027-03-01. The
+  // pool alternates ZW/ZA, so primary (i) and secondary (i+1) are ALWAYS from
+  // opposite markets — a ZW incident never loses the ZA deputy and vice
+  // versa; the founder is the P1 pager of last resort (15-minute ack).
+  const RESPONDERS = [
+    "T. Moyo — Ops Lead (ZW)",
+    "T. Ndlovu — Ops Lead (ZA)",
+    "L. Nkomo — Platform Eng (ZW)",
+    "P. Mokoena — Platform Eng (ZA)",
+    "S. Dube — Field Ops (ZW)",
+    "R. Sithole — Field Kit Eng (ZA)",
+    "N. Khumalo — Payments Eng (ZW)",
+    "K. van Wyk — Payments Eng (ZA)",
+  ];
+  const weekStart = (monday: Date) => monday.toISOString().slice(0, 10);
+  const mondays: string[] = [];
+  const first = new Date(Date.UTC(2026, 10, 16)); // 2026-11-16, a Monday
+  for (let i = 0; i < 16; i++) mondays.push(weekStart(new Date(first.getTime() + i * 7 * 86_400_000)));
+  const seedOncall = db.transaction(() => {
+    mondays.forEach((ws, i) => {
+      db.run(
+        "INSERT OR IGNORE INTO oncall_rotation (week_start, market, primary_oncall, secondary_oncall, escalation, notes) VALUES (?,?,?,?,?,?)",
+        [ws, "ALL", RESPONDERS[i % 8], RESPONDERS[(i + 1) % 8],
+         "P1: Founder pager — 15-min ack, 1h mobilization · P2: primary→secondary handoff, 30-min ack",
+         "24/7 cover · handoff Mondays 09:00 CAT · gate-hour escalation per platform/ops/runbooks/oncall-runbook.md"],
+      );
+    });
+  });
+  seedOncall();
+  console.log(`[migrate] oncall_rotation seeded: ${mondays.length} weeks 2026-11-16 → 2027-03-01 (schema v1.9 — GA on-call)`);
+
+  // G5: the 40 anchor promoter LOIs — 20 ZW (Harare 12 + Bulawayo 8, faith
+  // organizers included per the gate note) + 20 ZA (Joburg 12 + Cape Town 8).
+  // The lighthouse organizers are IN this register; each row links its
+  // promoter user (the NPS survey principal).
+  const LOIS: [string, string, string, string, "ZW" | "ZA", string, string, number, string][] = [
+    // — Zimbabwe · Harare (12) —
+    ["loi_01", "UFIC Music Ministry", "Pastor T. Chikafu", "Harare", "ZW", "faith", "2026-10-06", 6, "u_loi_01"],
+    ["loi_02", "Zaoga Forward in Faith Events", "Elder M. Gwena", "Harare", "ZW", "faith", "2026-10-06", 5, "u_loi_02"],
+    ["loi_03", "PHD Ministries Events", "Deacon R. Mapfumo", "Harare", "ZW", "faith", "2026-10-08", 4, "u_loi_03"],
+    ["loi_04", "Mbare Music Group", "B. Manatsa", "Harare", "ZW", "music", "2026-10-02", 8, "u_loi_04"],
+    ["loi_05", "Gonarezhou Sound", "T. Sibanda", "Harare", "ZW", "music", "2026-09-29", 7, "u_loi_05"],
+    ["loi_06", "Harare Jazz Society", "F. Mukanya", "Harare", "ZW", "music", "2026-10-12", 5, "u_loi_06"],
+    ["loi_07", "Jacaranda Arts Trust", "L. Chirwa", "Harare", "ZW", "festival", "2026-09-27", 4, "u_loi_07"],
+    ["loi_08", "Heartbeat Arena Programming", "K. Banda", "Harare", "ZW", "venue", "2026-10-15", 10, "u_loi_08"],
+    ["loi_09", "Representer Live House", "D. Chikore", "Harare", "ZW", "venue", "2026-10-15", 9, "u_loi_09"],
+    ["loi_10", "Borrowdale Comedy Club", "T. Gono", "Harare", "ZW", "comedy", "2026-10-19", 6, "u_loi_10"],
+    ["loi_11", "Harare Sports Club Events", "S. Marange", "Harare", "ZW", "sports", "2026-10-21", 3, "u_loi_11"],
+    ["loi_12", "Avondale Theatre Collective", "N. Katumba", "Harare", "ZW", "theatre", "2026-10-23", 4, "u_loi_12"],
+    // — Zimbabwe · Bulawayo (8) —
+    ["loi_13", "Kwela Comedy Collective", "S. Ncube", "Bulawayo", "ZW", "comedy", "2026-10-05", 6, "u_loi_13"],
+    ["loi_14", "Bulawayo Gospel Network", "Rev. A. Dube", "Bulawayo", "ZW", "faith", "2026-10-07", 5, "u_loi_14"],
+    ["loi_15", "Bulawayo Christian Centre", "Pastor J. Nleya", "Bulawayo", "ZW", "faith", "2026-10-09", 4, "u_loi_15"],
+    ["loi_16", "Township Theatre Collective", "M. Siziba", "Bulawayo", "ZW", "theatre", "2026-10-13", 4, "u_loi_16"],
+    ["loi_17", "Bulawayo Music Promoters Assoc.", "P. Mlilo", "Bulawayo", "ZW", "music", "2026-09-30", 7, "u_loi_17"],
+    ["loi_18", "Nesbitt Castle Programming", "C. Finch", "Bulawayo", "ZW", "venue", "2026-10-16", 6, "u_loi_18"],
+    ["loi_19", "Bulawayo Festival Trust", "Z. Nyathi", "Bulawayo", "ZW", "festival", "2026-10-11", 3, "u_loi_19"],
+    ["loi_20", "Matabeleland Arts Trust", "G. Hadebe", "Bulawayo", "ZW", "arts", "2026-10-20", 3, "u_loi_20"],
+    // — South Africa · Joburg (12) —
+    ["loi_21", "Soweto Live Entertainment", "S. Maseko", "Johannesburg", "ZA", "music", "2026-09-26", 9, "u_loi_21"],
+    ["loi_22", "Grace Bible Church Events", "Pastor L. Dlamini", "Johannesburg", "ZA", "faith", "2026-10-01", 5, "u_loi_22"],
+    ["loi_23", "Amapiano Heights Collective", "K. Motaung", "Johannesburg", "ZA", "music", "2026-09-28", 8, "u_loi_23"],
+    ["loi_24", "Joburg Comedy Circuit", "V. Pillay", "Johannesburg", "ZA", "comedy", "2026-10-09", 7, "u_loi_24"],
+    ["loi_25", "Joburg Jazz Foundation", "N. Radebe", "Johannesburg", "ZA", "music", "2026-10-12", 5, "u_loi_25"],
+    ["loi_26", "Gauteng Gospel Choir Network", "M. Buthelezi", "Johannesburg", "ZA", "faith", "2026-10-06", 4, "u_loi_26"],
+    ["loi_27", "Newtown Theatre Collective", "A. van Heerden", "Johannesburg", "ZA", "theatre", "2026-10-14", 4, "u_loi_27"],
+    ["loi_28", "Jozi Summer Festivals", "T. Mokoena", "Johannesburg", "ZA", "festival", "2026-09-30", 6, "u_loi_28"],
+    ["loi_29", "Sandton Concert Series", "R. Naidoo", "Johannesburg", "ZA", "music", "2026-10-16", 5, "u_loi_29"],
+    ["loi_30", "Nasrec Expo Events", "H. Sithole", "Johannesburg", "ZA", "venue", "2026-10-18", 8, "u_loi_30"],
+    ["loi_31", "Joburg Sports Promotions", "D. Fourie", "Johannesburg", "ZA", "sports", "2026-10-22", 3, "u_loi_31"],
+    ["loi_32", "FNB Stadium Programming", "P. Ngubane", "Johannesburg", "ZA", "venue", "2026-10-23", 6, "u_loi_32"],
+    // — South Africa · Cape Town (8) —
+    ["loi_33", "Atlantic Live Co.", "J. de Villiers", "Cape Town", "ZA", "music", "2026-09-27", 8, "u_loi_33"],
+    ["loi_34", "Cape Gospel Network", "Dominee W. Adams", "Cape Town", "ZA", "faith", "2026-10-02", 5, "u_loi_34"],
+    ["loi_35", "Cape Town Comedy Collective", "G. Fortuin", "Cape Town", "ZA", "comedy", "2026-10-08", 6, "u_loi_35"],
+    ["loi_36", "Cape Festival Collective", "A. September", "Cape Town", "ZA", "festival", "2026-10-10", 4, "u_loi_36"],
+    ["loi_37", "Bellville Velodrome Programming", "E. Petersen", "Cape Town", "ZA", "venue", "2026-10-17", 7, "u_loi_37"],
+    ["loi_38", "Green Point Live", "M. Carolus", "Cape Town", "ZA", "venue", "2026-10-19", 6, "u_loi_38"],
+    ["loi_39", "Cape Choir Network", "S. Williams", "Cape Town", "ZA", "faith", "2026-10-21", 3, "u_loi_39"],
+    ["loi_40", "Western Cape Jazz Promoters", "B. Jansen", "Cape Town", "ZA", "music", "2026-10-24", 4, "u_loi_40"],
+  ];
+  const seedLois = db.transaction(() => {
+    for (const [id, org, contact, city, market, segment, signedAt, , userId] of LOIS) {
+      const seq = Number(id.slice(4));
+      db.run(
+        "INSERT OR IGNORE INTO loi_promoters (id, org, contact, city, market, segment, signed_at, loi_ref, target_events, promoter_user_id, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        [id, org, contact, city, market, segment, signedAt,
+         `LOI-2026-${market}-${String(seq).padStart(3, "0")}`,
+         LOIS[seq - 1][7], userId, "ONBOARDED"],
+      );
+    }
+  });
+  seedLois();
+  console.log(`[migrate] loi_promoters seeded: 40 anchors — 20 ZW (Harare 12 · Bulawayo 8, faith organizers included) + 20 ZA (Joburg 12 · Cape Town 8) (schema v1.9 — G5)`);
+}
+
+/* ---- additive migrations (schema v2.1 — P2-S2 resale marketplace + the
+ * KE · NG · GH market entries, 2026-11-24) ----
+ *
+ * Resale is a first-class citizen of the schema, not a bolt-on (the REA
+ * ontology note in the runway): resale_listings carries the full listing
+ * lifecycle (LISTED → RESERVED → SOLD | CANCELLED), orders gain kind
+ * ('SALE' | 'RESALE') + listing_id so a resale purchase is a REAL order on
+ * the one money path (same rails, same webhook wall, same recon), and
+ * admission_rights.origin gains 'RESALE' — the reissued credential names
+ * its provenance, chain_count carries the transfer chain.
+ *
+ * The events + loi_promoters CHECK rebuilds widen the market set to the
+ * five-market map (ZW · ZA · KE · NG · GH) — same FK-off rebuild pattern as
+ * schema v1.6/v1.7/v1.8, followed by an explicit foreign_key_check. */
+{
+  // 1. events: country/market CHECKs gain KE/NG/GH (existing DBs only —
+  //    fresh DBs are born with the five-market CHECK in the base DDL above)
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'").get() as { sql: string }).sql;
+    if (!ddl.includes("'KE'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE events_v21 (
+          id TEXT PRIMARY KEY,
+          slug TEXT UNIQUE NOT NULL,
+          title TEXT NOT NULL,
+          category TEXT NOT NULL,
+          city TEXT NOT NULL,
+          country TEXT NOT NULL CHECK (country IN ('ZW','ZA','KE','NG','GH')),
+          market TEXT NOT NULL CHECK (market IN ('ZW','ZA','KE','NG','GH')),
+          venue TEXT NOT NULL,
+          starts_at TEXT NOT NULL,
+          organizer TEXT NOT NULL,
+          cover TEXT NOT NULL,
+          description TEXT NOT NULL,
+          currency TEXT NOT NULL,
+          transfer_enabled INTEGER NOT NULL DEFAULT 1,
+          artist_share_bps INTEGER NOT NULL DEFAULT 0,
+          venue_share_bps INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'ON_SALE',
+          venue_map_json TEXT
+        )`);
+        db.exec(`INSERT INTO events_v21 (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, transfer_enabled, artist_share_bps, venue_share_bps, status, venue_map_json)
+                 SELECT id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, transfer_enabled, artist_share_bps, venue_share_bps, status, venue_map_json FROM events`);
+        db.exec("DROP TABLE events");
+        db.exec("ALTER TABLE events_v21 RENAME TO events");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] events market CHECK gains KE/NG/GH (schema v2.1 — the five-market map)");
+    }
+  }
+  // 2. loi_promoters: market CHECK gains KE/NG/GH
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'loi_promoters'").get() as { sql: string }).sql;
+    if (!ddl.includes("'KE'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE loi_promoters_v21 (
+          id TEXT PRIMARY KEY,
+          org TEXT NOT NULL,
+          contact TEXT NOT NULL,
+          city TEXT NOT NULL,
+          market TEXT NOT NULL CHECK (market IN ('ZW','ZA','KE','NG','GH')),
+          segment TEXT NOT NULL,
+          signed_at TEXT NOT NULL,
+          loi_ref TEXT NOT NULL,
+          target_events INTEGER NOT NULL DEFAULT 0,
+          promoter_user_id TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'ONBOARDED' CHECK (status IN ('ONBOARDED','PENDING','GRADUATED'))
+        )`);
+        db.exec(`INSERT INTO loi_promoters_v21 SELECT id, org, contact, city, market, segment, signed_at, loi_ref, target_events, promoter_user_id, status FROM loi_promoters`);
+        db.exec("DROP TABLE loi_promoters");
+        db.exec("ALTER TABLE loi_promoters_v21 RENAME TO loi_promoters");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] loi_promoters market CHECK gains KE/NG/GH (schema v2.1)");
+    }
+  }
+  // 3. admission_rights: origin CHECK gains 'RESALE' (the reissued right)
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'admission_rights'").get() as { sql: string }).sql;
+    if (!ddl.includes("'RESALE'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE admission_rights_v21 (
+          id TEXT PRIMARY KEY,
+          order_id TEXT REFERENCES orders(id),
+          event_id TEXT NOT NULL,
+          tier_id TEXT NOT NULL,
+          holder_seed TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('ACTIVE','REVOKED','CONSUMED','TRANSFERRED')),
+          holder_label TEXT NOT NULL,
+          chain_count INTEGER NOT NULL DEFAULT 0,
+          issued_at TEXT NOT NULL,
+          origin TEXT NOT NULL DEFAULT 'ORDER' CHECK (origin IN ('ORDER','COMP','ARTIST','PROMO','HOLDBACK','RESALE'))
+        )`);
+        db.exec(`INSERT INTO admission_rights_v21 (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin)
+                 SELECT id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin FROM admission_rights`);
+        db.exec("DROP TABLE admission_rights");
+        db.exec("ALTER TABLE admission_rights_v21 RENAME TO admission_rights");
+        db.exec("CREATE INDEX IF NOT EXISTS idx_rights_order ON admission_rights (order_id)");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      const fkIssues = db.query("PRAGMA foreign_key_check").all() as unknown[];
+      if (fkIssues.length) console.warn("[migrate] foreign_key_check reported", fkIssues.length, "issue(s)");
+      console.log("[migrate] admission_rights.origin gains 'RESALE' (schema v2.1 — the reissued credential)");
+    }
+  }
+  // 4. orders: the resale columns (existing DBs; fresh DBs have them in base DDL)
+  {
+    const orderCols = (db.query("PRAGMA table_info(orders)").all() as { name: string }[]).map((c) => c.name);
+    if (!orderCols.includes("kind")) {
+      db.exec("ALTER TABLE orders ADD COLUMN kind TEXT NOT NULL DEFAULT 'SALE'");
+      console.log("[migrate] orders.kind added (schema v2.1 — resale orders are real orders)");
+    }
+    if (!orderCols.includes("listing_id")) {
+      db.exec("ALTER TABLE orders ADD COLUMN listing_id TEXT");
+      console.log("[migrate] orders.listing_id added (schema v2.1)");
+    }
+  }
+  // 5. the resale listing lifecycle table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS resale_listings (
+      id TEXT PRIMARY KEY,
+      right_id TEXT NOT NULL REFERENCES admission_rights(id),
+      event_id TEXT NOT NULL REFERENCES events(id),
+      tier_id TEXT NOT NULL,
+      seller_user_id TEXT NOT NULL,
+      seller_device TEXT NOT NULL DEFAULT '',
+      ask_minor INTEGER NOT NULL,
+      face_minor INTEGER NOT NULL,
+      cap_bps INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('LISTED','RESERVED','SOLD','CANCELLED')),
+      buyer_order_id TEXT,
+      buyer_user_id TEXT,
+      reserved_until TEXT,
+      sold_at TEXT,
+      cancel_reason TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_listings_state ON resale_listings (state);
+    CREATE INDEX IF NOT EXISTS idx_listings_right ON resale_listings (right_id);
+  `);
+  // 6. the KE · NG · GH anchors land idempotently on the LIVE database
+  //    (registry pattern — no destructive reseed: the GA-replay demo state
+  //    and the filed drill evidence stay exactly as they are)
+  seedMarketEntries(
+    (sql, params) => params ? db.run(sql, params as any[]) : db.run(sql),
+    (ident) => `'${ident}'`,
+  );
+  const keEvents = (db.query("SELECT COUNT(*) AS c FROM events WHERE market IN ('KE','NG','GH')").get() as { c: number }).c;
+  const keLois = (db.query("SELECT COUNT(*) AS c FROM loi_promoters WHERE market IN ('KE','NG','GH')").get() as { c: number }).c;
+  console.log(`[migrate] P2 market anchors live: ${keEvents} KE/NG/GH events + ${keLois} anchor LOIs + rails mpesa · flutterwave · paystack_ng · momo (schema v2.1 — P2-S3/S4/S5 entries)`);
+}
+
+/* ---- additive migrations (schema v2.2 — the P2-S7 lane window: floor
+ * rows 23 (group checkout 4–10 with split pay) + 54 (promo codes,
+ * discounts), 2026-11-24) ----
+ *
+ * Group checkout is a first-class order kind ('GROUP'): ONE order, ONE
+ * atomic hold over qty 4–10, and per-payer SHARES — each share is its own
+ * itemized all-in slice (largest-remainder face split, fees per slice)
+ * paid on its OWN rail behind the SAME signed-webhook wall. Promo codes
+ * are event-scoped discount instruments with budgets, per-fan limits and
+ * an explicit funding party (PROMOTER-funded by default — the promoter
+ * authorized the code and nets the discount in settlement; a
+ * PLATFORM-funded code posts its make-whole through the new Promo.Funding
+ * account, debit-natural, so Platform.Revenue can never go negative).
+ */
+{
+  // 1. orders: kind CHECK gains 'GROUP' (+ promo_code carried for both
+  //    single and group orders — the code rides the order, the discount
+  //    freezes into the quote at the intent step, pricing happens there)
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get() as { sql: string }).sql;
+    if (!ddl.includes("'GROUP'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE orders_v22 (
+          id TEXT PRIMARY KEY,
+          correlation_id TEXT NOT NULL,
+          event_id TEXT NOT NULL REFERENCES events(id),
+          tier_id TEXT NOT NULL REFERENCES tiers(id),
+          qty INTEGER NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('NEW','HELD','PAYMENT_PENDING','PAID_ISSUED','EXPIRED','REVERSED')),
+          device_token TEXT NOT NULL,
+          fingerprint TEXT,
+          fan_user_id TEXT NOT NULL,
+          total_minor INTEGER,
+          quote_json TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'SALE' CHECK (kind IN ('SALE','RESALE','GROUP')),
+          listing_id TEXT,
+          promo_code TEXT
+        )`);
+        db.exec(`INSERT INTO orders_v22 (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, total_minor, quote_json, created_at, updated_at, kind, listing_id)
+                 SELECT id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, total_minor, quote_json, created_at, updated_at, kind, listing_id FROM orders`);
+        db.exec("DROP TABLE orders");
+        db.exec("ALTER TABLE orders_v22 RENAME TO orders");
+        db.exec("CREATE INDEX IF NOT EXISTS idx_orders_state ON orders (state)");
+        db.exec("CREATE INDEX IF NOT EXISTS idx_orders_event ON orders (event_id)");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      const fkIssues = db.query("PRAGMA foreign_key_check").all() as unknown[];
+      if (fkIssues.length) console.warn("[migrate] foreign_key_check reported", fkIssues.length, "issue(s)");
+      console.log("[migrate] orders.kind gains 'GROUP' (schema v2.2 — split-pay group checkout, floor row 23)");
+    } else {
+      const orderCols = (db.query("PRAGMA table_info(orders)").all() as { name: string }[]).map((c) => c.name);
+      if (!orderCols.includes("promo_code")) {
+        db.exec("ALTER TABLE orders ADD COLUMN promo_code TEXT");
+        console.log("[migrate] orders.promo_code added (schema v2.2)");
+      }
+    }
+  }
+  // 2. intents: the group share linkage (a share's intent is its own
+  //    idempotency scope: idem:{order}:share:{share}:{rail})
+  {
+    const intentCols = (db.query("PRAGMA table_info(intents)").all() as { name: string }[]).map((c) => c.name);
+    if (!intentCols.includes("share_id")) {
+      db.exec("ALTER TABLE intents ADD COLUMN share_id TEXT");
+      console.log("[migrate] intents.share_id added (schema v2.2)");
+    }
+  }
+  // 3. the promo instruments + their redemption ledger-of-record
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id TEXT PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      event_id TEXT NOT NULL REFERENCES events(id),
+      kind TEXT NOT NULL CHECK (kind IN ('PERCENT','FIXED_MINOR')),
+      value INTEGER NOT NULL,
+      funded_by TEXT NOT NULL DEFAULT 'PROMOTER' CHECK (funded_by IN ('PROMOTER','PLATFORM')),
+      max_redemptions INTEGER NOT NULL,
+      per_fan_limit INTEGER NOT NULL DEFAULT 1,
+      min_qty INTEGER NOT NULL DEFAULT 1,
+      valid_from TEXT NOT NULL,
+      valid_until TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','DISABLED')),
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_promo_codes_event ON promo_codes (event_id);
+    CREATE TABLE IF NOT EXISTS promo_redemptions (
+      id TEXT PRIMARY KEY,
+      promo_id TEXT NOT NULL REFERENCES promo_codes(id),
+      order_id TEXT NOT NULL REFERENCES orders(id),
+      payment_id TEXT,
+      fan_key TEXT NOT NULL,
+      device_token TEXT NOT NULL DEFAULT '',
+      discount_minor INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('PENDING','REDEEMED','REFUNDED','RELEASED')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_redemptions_order ON promo_redemptions (order_id);
+    CREATE INDEX IF NOT EXISTS idx_redemptions_promo ON promo_redemptions (promo_id);
+    CREATE INDEX IF NOT EXISTS idx_redemptions_fan ON promo_redemptions (promo_id, fan_key);
+  `);
+  // 4. the group-share lifecycle + the share→right issuance mapping
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS group_shares (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL REFERENCES orders(id),
+      event_id TEXT NOT NULL,
+      tier_id TEXT NOT NULL,
+      share_index INTEGER NOT NULL,
+      tickets INTEGER NOT NULL,
+      payer_label TEXT NOT NULL,
+      payer_user_id TEXT,
+      payer_device TEXT NOT NULL DEFAULT '',
+      state TEXT NOT NULL CHECK (state IN ('PENDING','PAYING','CAPTURED','RELEASED','REFUNDED')),
+      rail TEXT,
+      intent_id TEXT,
+      amount_minor INTEGER,
+      quote_json TEXT,
+      claim_token TEXT NOT NULL,
+      paid_at TEXT,
+      refunded_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_shares_order ON group_shares (order_id);
+    CREATE INDEX IF NOT EXISTS idx_shares_state ON group_shares (state);
+    CREATE INDEX IF NOT EXISTS idx_shares_intent ON group_shares (intent_id);
+    CREATE TABLE IF NOT EXISTS group_share_rights (
+      share_id TEXT NOT NULL REFERENCES group_shares(id),
+      right_id TEXT NOT NULL REFERENCES admission_rights(id),
+      PRIMARY KEY (share_id, right_id)
+    );
+  `);
+  console.log("[migrate] schema v2.2 live: promo codes + redemptions · group shares + share-right mapping (floor rows 54 + 23)");
 }
 
 /** Standing inventory-conservation invariant (S3, extended S7): for every

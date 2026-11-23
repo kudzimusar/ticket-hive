@@ -1,0 +1,75 @@
+{
+ "event": {
+  "slug": "african-stars-tour-harare",
+  "city": "Harare",
+  "kind": "tour",
+  "id": "evt_lh_hre_tour"
+ },
+ "door_list": {
+  "entries": 3906,
+  "sale_rights": 3906,
+  "revoked_or_refunded_fail_closed": 0
+ },
+ "show_day": {
+  "rights_eligible": 3457,
+  "admitted": 0,
+  "duplicate_same_lane": 3090,
+  "unknown_code_rejected": 2,
+  "scan_errors": 0,
+  "no_shows": 367
+ },
+ "closeout": {
+  "ok": true,
+  "event_id": "evt_lh_hre_tour",
+  "lanes": [],
+  "chains": [],
+  "exceptions": {
+   "total": 0,
+   "open": 0,
+   "adjudicated": 0
+  },
+  "totals": {
+   "expected": 0,
+   "admitted": 0,
+   "assisted_paper": 0,
+   "admitted_total": 0,
+   "within_manifest": true
+  }
+ },
+ "tie_out": {
+  "checked_in": 3539,
+  "admitted": 0,
+  "exact": true
+ },
+ "settlement": {
+  "payments": {
+   "captured": 1568,
+   "refunded": 0
+  },
+  "sheet": {
+   "gross_captured_minor": 8822309,
+   "refunds_minor": 0,
+   "net_sales_minor": 8822309,
+   "fan_fees_minor": 626968,
+   "client_fees_minor": 235113,
+   "payments_margin_minor": 67648,
+   "platform_fees_minor": 929729,
+   "rail_fees_minor": 290593,
+   "vat_minor": 0,
+   "wht_minor": 117582,
+   "artist_payable_minor": 1057983,
+   "venue_payable_minor": 391855,
+   "promoter_earned_minor": 6034567,
+   "payouts_executed_minor": 0,
+   "promoter_payable_minor": 6034567,
+   "identity_diff_minor": 0
+  },
+  "identity_ok": true
+ },
+ "conservation": {
+  "tiers": 3,
+  "violations": 0,
+  "sold": 3906
+ },
+ "wall_sec": 2
+}

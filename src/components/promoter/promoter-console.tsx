@@ -69,10 +69,10 @@ const ALLOCATION_KINDS: Array<{ value: AllocationKind; label: string }> = [
 ];
 
 const ALLOCATION_KIND_BADGE: Record<AllocationKind, string> = {
-  COMP: "bg-[#2A2117] border border-[#F6C453]/40 text-[#F6C453] hover:bg-[#2A2117] text-[10px]",
-  ARTIST: "bg-[#2A2117] border border-[#2E9C83]/40 text-[#2E9C83] hover:bg-[#2A2117] text-[10px]",
-  PROMO: "bg-[#2A2117] border border-[#3A2E1E] text-[#C9B896] hover:bg-[#2A2117] text-[10px]",
-  HOLDBACK: "bg-[#2A2117] border border-[#E8821E]/40 text-[#E8821E] hover:bg-[#2A2117] text-[10px]",
+  COMP: "bg-th-surface border border-[#F6C453]/40 text-th-gold hover:bg-th-surface text-[10px]",
+  ARTIST: "bg-th-surface border border-[#2E9C83]/40 text-th-ok hover:bg-th-surface text-[10px]",
+  PROMO: "bg-th-surface border border-th-line text-th-soft hover:bg-th-surface text-[10px]",
+  HOLDBACK: "bg-th-surface border border-[#E8821E]/40 text-th-warn hover:bg-th-surface text-[10px]",
 };
 
 export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) => void }) {
@@ -333,41 +333,41 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
     <div className="space-y-6">
       <section>
         <div className="flex items-start gap-2 mb-1">
-          <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">
+          <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">
             Phase 1 · Sprint S2 — promoter self-service
           </p>
         </div>
-        <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-[#FAF5EC]">
-          Set up an event. <span className="text-[#F6C453]">Live in discovery in under a minute.</span>
+        <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-th-ink">
+          Set up an event. <span className="text-th-gold">Live in discovery in under a minute.</span>
         </h1>
-        <p className="mt-2 text-sm text-[#A89878] max-w-2xl">
+        <p className="mt-2 text-sm text-th-muted max-w-2xl">
           Zones, price tiers and the venue-map JSON in one form — no approval queue, no kickoff call.
           The all-in price preview fans see is computed by the same engine that holds the inventory.
         </p>
       </section>
 
       {error && (
-        <Card className="border-[#E8505A]/40 bg-[#2A2117]">
-          <CardContent className="p-4 text-sm text-[#F0A8AC]">{error}</CardContent>
+        <Card className="border-[#E8505A]/40 bg-th-surface">
+          <CardContent className="p-4 text-sm text-th-danger-soft">{error}</CardContent>
         </Card>
       )}
 
       {created && (
         <Card className="border-[#2E9C83]/50 bg-[#1E2A22]">
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-            <CheckCircle2 className="h-5 w-5 text-[#2E9C83] shrink-0" aria-hidden />
+            <CheckCircle2 className="h-5 w-5 text-th-ok shrink-0" aria-hidden />
             <div className="flex-1">
-              <p className="text-sm font-semibold text-[#FAF5EC]">
+              <p className="text-sm font-semibold text-th-ink">
                 “{created.title}” is live in public discovery
               </p>
-              <p className="text-xs text-[#8FBFAC] mt-0.5">
+              <p className="text-xs text-th-ok-soft mt-0.5">
                 create → verified in discovery: <span className="font-mono">{(created.msToLive / 1000).toFixed(1)}s</span>
                 {" "}· slug <span className="font-mono">{created.slug}</span> · S2 acceptance budget: ≤ 60s
               </p>
             </div>
             <Button
               size="sm"
-              className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
               onClick={() => onOpenEvent(created.slug)}
             >
               <Ticket className="h-4 w-4 mr-1.5" aria-hidden /> View event page
@@ -378,35 +378,35 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
 
       <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
         {/* create form */}
-        <Card className="border-[#3A2E1E] bg-[#2A2117] h-fit">
+        <Card className="border-th-line bg-th-surface h-fit">
           <CardContent className="p-5 space-y-4">
-            <h2 className="font-outfit text-base font-semibold text-[#FAF5EC]">New event</h2>
+            <h2 className="font-outfit text-base font-semibold text-th-ink">New event</h2>
 
             <div>
-              <label htmlFor="pm-title" className="text-xs text-[#C9B896] mb-1 block">Event title</label>
+              <label htmlFor="pm-title" className="text-xs text-th-soft mb-1 block">Event title</label>
               <Input
                 id="pm-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Sungura Spectacular №7"
-                className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]"
+                className="bg-th-bg border-th-line text-th-ink"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="pm-cat" className="text-xs text-[#C9B896] mb-1 block">Category</label>
+                <label htmlFor="pm-cat" className="text-xs text-th-soft mb-1 block">Category</label>
                 <select
                   id="pm-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm"
+                  className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
                 >
                   {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
               <div>
-                <label htmlFor="pm-market" className="text-xs text-[#C9B896] mb-1 block">Market</label>
+                <label htmlFor="pm-market" className="text-xs text-th-soft mb-1 block">Market</label>
                 <select
                   id="pm-market"
                   value={market}
@@ -415,7 +415,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                     setMarket(m);
                     setCity(m === "ZW" ? "Harare" : "Johannesburg");
                   }}
-                  className="w-full h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm"
+                  className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
                 >
                   <option value="ZW">Zimbabwe (USD)</option>
                   <option value="ZA">South Africa (ZAR)</option>
@@ -425,22 +425,22 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="pm-city" className="text-xs text-[#C9B896] mb-1 block">City</label>
-                <Input id="pm-city" value={city} onChange={(e) => setCity(e.target.value)} className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]" />
+                <label htmlFor="pm-city" className="text-xs text-th-soft mb-1 block">City</label>
+                <Input id="pm-city" value={city} onChange={(e) => setCity(e.target.value)} className="bg-th-bg border-th-line text-th-ink" />
               </div>
               <div>
-                <label htmlFor="pm-date" className="text-xs text-[#C9B896] mb-1 block">Starts (SAST)</label>
-                <Input id="pm-date" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]" />
+                <label htmlFor="pm-date" className="text-xs text-th-soft mb-1 block">Starts (SAST)</label>
+                <Input id="pm-date" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className="bg-th-bg border-th-line text-th-ink" />
               </div>
             </div>
 
             <div>
-              <label htmlFor="pm-venue" className="text-xs text-[#C9B896] mb-1 block">Venue</label>
-              <Input id="pm-venue" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Reprieve Theatre" className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]" />
+              <label htmlFor="pm-venue" className="text-xs text-th-soft mb-1 block">Venue</label>
+              <Input id="pm-venue" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Reprieve Theatre" className="bg-th-bg border-th-line text-th-ink" />
             </div>
 
             <div>
-              <label className="text-xs text-[#C9B896] mb-1 block">Venue map</label>
+              <label className="text-xs text-th-soft mb-1 block">Venue map</label>
               <div className="flex gap-2">
                 {(["ga", "seated"] as const).map((k) => (
                   <button
@@ -448,7 +448,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                     onClick={() => setVenueKind(k)}
                     aria-pressed={venueKind === k}
                     className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                      venueKind === k ? "border-[#F6C453] text-[#F6C453] bg-[#F6C453]/10" : "border-[#3A2E1E] text-[#8A7A5C]"
+                      venueKind === k ? "border-th-gold-fill text-th-gold bg-[#F6C453]/10" : "border-th-line text-th-faint"
                     }`}
                   >
                     {k === "ga" ? "General admission" : "Seated (rows × seats)"}
@@ -458,22 +458,22 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             </div>
 
             <div>
-              <label htmlFor="pm-zones" className="text-xs text-[#C9B896] mb-1 block">Zones (comma-separated)</label>
+              <label htmlFor="pm-zones" className="text-xs text-th-soft mb-1 block">Zones (comma-separated)</label>
               <Input
                 id="pm-zones"
                 value={zonesText}
                 onChange={(e) => setZonesText(e.target.value)}
                 placeholder="Main Floor, Golden Circle"
-                className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]"
+                className="bg-th-bg border-th-line text-th-ink"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs text-[#C9B896]">Price tiers</label>
+                <label className="text-xs text-th-soft">Price tiers</label>
                 <Button
                   variant="ghost" size="sm"
-                  className="h-7 text-xs text-[#C9B896] hover:text-[#F6C453]"
+                  className="h-7 text-xs text-th-soft hover:text-th-gold"
                   onClick={() => setTiers((ts) => [...ts, { name: "", zone: zoneNames[0] ?? "", price: "", qty: "" }])}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1" aria-hidden /> Add tier
@@ -487,13 +487,13 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       value={t.name}
                       onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
                       placeholder="Name"
-                      className="h-8 bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC] text-sm"
+                      className="h-8 bg-th-bg border-th-line text-th-ink text-sm"
                     />
                     <select
                       aria-label={`Tier ${i + 1} zone`}
                       value={zoneNames.includes(t.zone) ? t.zone : zoneNames[0] ?? ""}
                       onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, zone: e.target.value } : x)))}
-                      className="h-8 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-1.5 text-sm"
+                      className="h-8 rounded-md bg-th-bg border border-th-line text-th-ink px-1.5 text-sm"
                     >
                       {zoneNames.map((z) => <option key={z} value={z}>{z}</option>)}
                     </select>
@@ -503,7 +503,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       value={t.price}
                       onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))}
                       placeholder="Price"
-                      className="h-8 bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC] text-sm"
+                      className="h-8 bg-th-bg border-th-line text-th-ink text-sm"
                     />
                     <Input
                       aria-label={`Tier ${i + 1} quantity`}
@@ -511,11 +511,11 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       value={t.qty}
                       onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))}
                       placeholder="Qty"
-                      className="h-8 bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC] text-sm"
+                      className="h-8 bg-th-bg border-th-line text-th-ink text-sm"
                     />
                     <Button
                       variant="ghost" size="icon"
-                      className="h-7 w-7 text-[#8A7A5C] hover:text-[#E8505A]"
+                      className="h-7 w-7 text-th-faint hover:text-th-danger"
                       aria-label={`Remove tier ${i + 1}`}
                       onClick={() => setTiers((ts) => ts.filter((_, j) => j !== i))}
                     >
@@ -524,13 +524,13 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                   </div>
                 ))}
               </div>
-              <p className="text-[11px] text-[#8A7A5C] mt-1.5">
+              <p className="text-[11px] text-th-faint mt-1.5">
                 {market === "ZW" ? "USD" : "ZAR"} prices · per-order limit 4 · all-in preview automatic
               </p>
             </div>
 
             <Button
-              className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11"
+              className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11"
               disabled={busy || title.trim().length < 3}
               onClick={() => void submit()}
             >
@@ -543,15 +543,15 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
         {/* catalog */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-outfit text-base font-semibold text-[#FAF5EC]">
+            <h2 className="font-outfit text-base font-semibold text-th-ink">
               Your catalog {events ? `· ${events.length}` : ""}
             </h2>
-            <Button variant="ghost" size="sm" className="text-[#C9B896] hover:text-[#F6C453]" onClick={() => void load()} aria-label="Refresh catalog">
+            <Button variant="ghost" size="sm" className="text-th-soft hover:text-th-gold" onClick={() => void load()} aria-label="Refresh catalog">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
             </Button>
           </div>
           {events === null ? (
-            <div className="rounded-2xl border border-[#3A2E1E] bg-[#2A2117] p-10 flex items-center justify-center text-[#8A7A5C]">
+            <div className="rounded-2xl border border-th-line bg-th-surface p-10 flex items-center justify-center text-th-faint">
               <Loader2 className="h-5 w-5 animate-spin mr-2" aria-hidden /> Loading catalog…
             </div>
           ) : (
@@ -560,30 +560,30 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                 <button
                   key={e.id}
                   onClick={() => onOpenEvent(e.slug)}
-                  className="w-full text-left rounded-xl border border-[#3A2E1E] bg-[#2A2117] p-3.5 hover:border-[#F6C453]/50 transition-colors"
+                  className="w-full text-left rounded-xl border border-th-line bg-th-surface p-3.5 hover:border-[#F6C453]/50 transition-colors"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-medium text-[#FAF5EC] truncate">{e.title}</p>
-                      <p className="text-xs text-[#8A7A5C] mt-0.5">
+                      <p className="font-medium text-th-ink truncate">{e.title}</p>
+                      <p className="text-xs text-th-faint mt-0.5">
                         {e.city} · {fmtDate(e.starts_at)} · {e.tier_count} tier{e.tier_count > 1 ? "s" : ""} · {e.venue}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="font-outfit text-sm font-bold text-[#F6C453]">
+                      <p className="font-outfit text-sm font-bold text-th-gold">
                         {e.from_price_minor !== null ? fmtMinor(e.from_price_minor, e.currency) : "—"}
                       </p>
-                      <p className="text-[11px] text-[#8A7A5C]">
+                      <p className="text-[11px] text-th-faint">
                         {e.tickets_sold}/{e.capacity} sold
                       </p>
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-1.5">
-                    <Badge className="bg-[#2A2117] border border-[#3A2E1E] text-[#C9B896] hover:bg-[#2A2117] capitalize text-[10px]">{e.category}</Badge>
-                    <Badge className="bg-[#2A2117] border border-[#2E9C83]/40 text-[#2E9C83] hover:bg-[#2A2117] text-[10px]">
+                    <Badge className="bg-th-surface border border-th-line text-th-soft hover:bg-th-surface capitalize text-[10px]">{e.category}</Badge>
+                    <Badge className="bg-th-surface border border-[#2E9C83]/40 text-th-ok hover:bg-th-surface text-[10px]">
                       {e.status === "ON_SALE" ? "ON SALE" : e.status}
                     </Badge>
-                    <span className="text-[10px] text-[#6E6148] font-mono ml-auto">{e.slug}</span>
+                    <span className="text-[10px] text-th-ghost font-mono ml-auto">{e.slug}</span>
                   </div>
                 </button>
               ))}
@@ -594,17 +594,17 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
 
       {/* allocations & comp blocks (S3) */}
       <section aria-labelledby="pm-allocations-title">
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardContent className="p-5 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">
                   Sprint S3 — holds, allocations &amp; comp blocks
                 </p>
-                <h2 id="pm-allocations-title" className="font-outfit text-base font-semibold text-[#FAF5EC] mt-1">
+                <h2 id="pm-allocations-title" className="font-outfit text-base font-semibold text-th-ink mt-1">
                   Allocations &amp; comp blocks
                 </h2>
-                <p className="text-xs text-[#8A7A5C] mt-1 max-w-xl">
+                <p className="text-xs text-th-faint mt-1 max-w-xl">
                   Comp, artist, promo and holdback pools — seats leave saleable inventory under the same
                   zero-oversell guard and return on release.
                 </p>
@@ -612,7 +612,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-[#C9B896] hover:text-[#F6C453] shrink-0"
+                className="text-th-soft hover:text-th-gold shrink-0"
                 onClick={() => void loadAllocations()}
                 aria-label="Refresh allocations"
                 disabled={allocLoading}
@@ -622,13 +622,13 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             </div>
 
             {allocError && (
-              <div role="alert" className="rounded-xl border border-[#E8505A]/40 bg-[#2A2117] px-3.5 py-2.5 text-sm text-[#F0A8AC]">
+              <div role="alert" className="rounded-xl border border-[#E8505A]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
                 {allocError}
               </div>
             )}
 
             {allocData === null && allocLoading && (
-              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/40 p-8 flex items-center justify-center text-[#8A7A5C]">
+              <div className="rounded-xl border border-th-line bg-th-tile-soft p-8 flex items-center justify-center text-th-faint">
                 <Loader2 className="h-5 w-5 animate-spin mr-2" aria-hidden /> Loading allocations…
               </div>
             )}
@@ -639,14 +639,14 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                 {allocData.summaries.map((s, idx) => (
                   <div key={s.event?.id ?? idx}>
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 mb-1.5">
-                      <p className="text-sm font-medium text-[#FAF5EC] truncate">{s.event?.title ?? "Event"}</p>
+                      <p className="text-sm font-medium text-th-ink truncate">{s.event?.title ?? "Event"}</p>
                       <div className="flex flex-wrap items-center gap-2">
                         {s.house.allocated_pct > 10 && (
-                          <Badge className="bg-[#2A2117] border border-[#E8821E]/50 text-[#E8821E] hover:bg-[#2A2117] text-[10px]">
+                          <Badge className="bg-th-surface border border-[#E8821E]/50 text-th-warn hover:bg-th-surface text-[10px]">
                             <AlertTriangle className="h-3 w-3 mr-1" aria-hidden /> Above the 5–10% parity band
                           </Badge>
                         )}
-                        <span className="text-[11px] text-[#8A7A5C] font-mono">
+                        <span className="text-[11px] text-th-faint font-mono">
                           house {s.house.allocated.toLocaleString()}/{s.house.capacity.toLocaleString()} allocated · {s.house.allocated_pct.toFixed(1)}%
                         </span>
                       </div>
@@ -655,7 +655,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       <table className="w-full text-xs">
                         <caption className="sr-only">Tier pool for {s.event?.title ?? "event"}</caption>
                         <thead>
-                          <tr className="text-left text-[#8A7A5C] border-b border-[#3A2E1E]">
+                          <tr className="text-left text-th-faint border-b border-th-line">
                             <th scope="col" className="py-1.5 pr-2 font-medium whitespace-nowrap">Tier</th>
                             <th scope="col" className="py-1.5 px-2 font-medium text-right whitespace-nowrap">Saleable</th>
                             <th scope="col" className="py-1.5 px-2 font-medium text-right whitespace-nowrap">Allocated</th>
@@ -666,11 +666,11 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                         <tbody>
                           {s.tiers.filter((t): t is TierPool => t !== null).map((t) => (
                             <tr key={t.tier_id} className="border-b border-[#3A2E1E]/50 last:border-0">
-                              <td className="py-1.5 pr-2 text-[#FAF5EC] whitespace-nowrap">{t.name}</td>
-                              <td className="py-1.5 px-2 text-right font-mono text-[#C9B896] whitespace-nowrap">{t.saleable.toLocaleString()}</td>
-                              <td className="py-1.5 px-2 text-right font-mono text-[#F6C453] whitespace-nowrap">{t.allocated.toLocaleString()}</td>
-                              <td className="py-1.5 px-2 text-right font-mono text-[#C9B896] whitespace-nowrap">{t.sold.toLocaleString()}</td>
-                              <td className="py-1.5 pl-2 text-right font-mono text-[#8A7A5C] whitespace-nowrap">{t.capacity.toLocaleString()}</td>
+                              <td className="py-1.5 pr-2 text-th-ink whitespace-nowrap">{t.name}</td>
+                              <td className="py-1.5 px-2 text-right font-mono text-th-soft whitespace-nowrap">{t.saleable.toLocaleString()}</td>
+                              <td className="py-1.5 px-2 text-right font-mono text-th-gold whitespace-nowrap">{t.allocated.toLocaleString()}</td>
+                              <td className="py-1.5 px-2 text-right font-mono text-th-soft whitespace-nowrap">{t.sold.toLocaleString()}</td>
+                              <td className="py-1.5 pl-2 text-right font-mono text-th-faint whitespace-nowrap">{t.capacity.toLocaleString()}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -683,23 +683,23 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
 
             {/* empty state */}
             {allocData !== null && allocData.allocations.length === 0 && (
-              <p className="text-sm text-[#A89878]">
+              <p className="text-sm text-th-muted">
                 Hold back comp, artist and promo seats — removed from sale by the same zero-oversell guard,
                 returnable any time. Comp issuance at the door lands in S7.
               </p>
             )}
 
             {/* block seats form */}
-            <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/40 p-4 space-y-3">
-              <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">Block seats</p>
+            <div className="rounded-xl border border-th-line bg-th-tile-soft p-4 space-y-3">
+              <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">Block seats</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <label htmlFor="pm-alloc-event" className="text-xs text-[#C9B896] mb-1 block">Event</label>
+                  <label htmlFor="pm-alloc-event" className="text-xs text-th-soft mb-1 block">Event</label>
                   <select
                     id="pm-alloc-event"
                     value={blockEventId}
                     onChange={(e) => void onPickBlockEvent(e.target.value)}
-                    className="w-full h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm"
+                    className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
                   >
                     <option value="">{events === null ? "Loading events…" : "Select an event…"}</option>
                     {(events ?? []).map((e) => (
@@ -708,13 +708,13 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="pm-alloc-tier" className="text-xs text-[#C9B896] mb-1 block">Tier</label>
+                  <label htmlFor="pm-alloc-tier" className="text-xs text-th-soft mb-1 block">Tier</label>
                   <select
                     id="pm-alloc-tier"
                     value={blockTierId}
                     onChange={(e) => setBlockTierId(e.target.value)}
                     disabled={blockEventId === "" || blockTiers === null}
-                    className="w-full h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm disabled:opacity-60"
+                    className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm disabled:opacity-60"
                   >
                     <option value="">
                       {blockEventId === "" ? "Select an event first…" : blockTiersLoading ? "Loading tiers…" : "Select a tier…"}
@@ -725,12 +725,12 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="pm-alloc-kind" className="text-xs text-[#C9B896] mb-1 block">Kind</label>
+                  <label htmlFor="pm-alloc-kind" className="text-xs text-th-soft mb-1 block">Kind</label>
                   <select
                     id="pm-alloc-kind"
                     value={blockKind}
                     onChange={(e) => setBlockKind(e.target.value as AllocationKind)}
-                    className="w-full h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm"
+                    className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
                   >
                     {ALLOCATION_KINDS.map((k) => (
                       <option key={k.value} value={k.value}>{k.label}</option>
@@ -738,31 +738,31 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="pm-alloc-qty" className="text-xs text-[#C9B896] mb-1 block">Qty</label>
+                  <label htmlFor="pm-alloc-qty" className="text-xs text-th-soft mb-1 block">Qty</label>
                   <Input
                     id="pm-alloc-qty"
                     inputMode="numeric"
                     value={blockQty}
                     onChange={(e) => setBlockQty(e.target.value)}
                     placeholder="e.g. 20"
-                    className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]"
+                    className="bg-th-bg border-th-line text-th-ink"
                   />
                 </div>
                 <div>
-                  <label htmlFor="pm-alloc-note" className="text-xs text-[#C9B896] mb-1 block">Note (optional)</label>
+                  <label htmlFor="pm-alloc-note" className="text-xs text-th-soft mb-1 block">Note (optional)</label>
                   <Input
                     id="pm-alloc-note"
                     value={blockNote}
                     onChange={(e) => setBlockNote(e.target.value)}
                     maxLength={200}
                     placeholder="e.g. band guest list +1s"
-                    className="bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC]"
+                    className="bg-th-bg border border-th-line text-th-ink"
                   />
                 </div>
               </div>
               <div className="space-y-2">
                 <Button
-                  className="w-full sm:w-auto bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-10"
+                  className="w-full sm:w-auto bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-10"
                   disabled={blockBusy || blockEventId === "" || blockTierId === "" || !blockQtyValid}
                   onClick={() => void submitBlock()}
                 >
@@ -770,8 +770,8 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                   {blockBusy ? "Blocking…" : "Block seats"}
                 </Button>
                 {blockSuccess && (
-                  <p role="status" className="flex items-start gap-1.5 text-xs text-[#8FBFAC]">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0 mt-px" aria-hidden />
+                  <p role="status" className="flex items-start gap-1.5 text-xs text-th-ok-soft">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-th-ok shrink-0 mt-px" aria-hidden />
                     <span>{blockSuccess}</span>
                   </p>
                 )}
@@ -781,7 +781,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             {/* open allocations */}
             {allocData !== null && allocData.allocations.length > 0 && (
               <div>
-                <h3 className="text-xs text-[#C9B896] mb-2">Open allocations</h3>
+                <h3 className="text-xs text-th-soft mb-2">Open allocations</h3>
                 <div className="max-h-80 overflow-y-auto pr-1 space-y-2">
                   {allocData.allocations.map((a) => {
                     const dead = a.live === 0;
@@ -789,16 +789,16 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       <div
                         key={a.id}
                         className={`flex items-center gap-3 rounded-xl border p-3 transition-opacity ${
-                          dead ? "border-[#3A2E1E]/60 bg-[#2A2117]/50 opacity-50" : "border-[#3A2E1E] bg-[#2A2117]"
+                          dead ? "border-[#3A2E1E]/60 bg-[#2A2117]/50 opacity-50" : "border-th-line bg-th-surface"
                         }`}
                       >
                         <Badge className={ALLOCATION_KIND_BADGE[a.kind]}>{a.kind}</Badge>
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm text-[#FAF5EC] truncate">
+                          <p className="text-sm text-th-ink truncate">
                             {a.live}/{a.qty} live
-                            {a.note ? <span className="text-[#8A7A5C]"> · {a.note}</span> : null}
+                            {a.note ? <span className="text-th-faint"> · {a.note}</span> : null}
                           </p>
-                          <p className="text-[11px] text-[#8A7A5C] mt-0.5 truncate">
+                          <p className="text-[11px] text-th-faint mt-0.5 truncate">
                             {eventNameById.get(a.event_id) ?? a.event_id} · {tierNameById.get(a.tier_id) ?? a.tier_id} · {fmtDate(a.created_at)}
                           </p>
                         </div>
@@ -806,7 +806,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-[#C9B896] hover:text-[#F6C453] shrink-0"
+                            className="text-th-soft hover:text-th-gold shrink-0"
                             disabled={releaseBusyId !== null}
                             onClick={() => void releaseAllocation(a)}
                           >

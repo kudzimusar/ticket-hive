@@ -1,0 +1,257 @@
+{
+ "run": {
+  "date": "2026-11-22T09:21:17.901Z",
+  "smoke": false,
+  "posture": "GA DAY ONE — first paid on-sales on 4 rails, signed-webhook depth, lighthouse catalog"
+ },
+ "oncall_at_open": {
+  "primary": "T. Moyo — Ops Lead (ZW)",
+  "secondary": "T. Ndlovu — Ops Lead (ZA)",
+  "week": "2026-11-16"
+ },
+ "monitor": {
+  "pre": {
+   "ok": true,
+   "ms": 0,
+   "recorded": true
+  },
+  "mid": {
+   "ok": true,
+   "ms": 2,
+   "recorded": true
+  },
+  "post": {
+   "ok": true,
+   "ms": 0,
+   "recorded": true
+  }
+ },
+ "cohorts": {
+  "approve": 24,
+  "replay": 3,
+  "forged": 2,
+  "decline": 2,
+  "delayed": 4
+ },
+ "outcomes": {
+  "approve_issued_paynow": 24,
+  "approve_issued": 96,
+  "forged_rejected": 8,
+  "declined_held": 8,
+  "replay_deduped": 12,
+  "retry_captured": 8,
+  "approve_issued_paystack": 24,
+  "approve_issued_stripe": 24,
+  "approve_issued_paypal": 24,
+  "delayed_honored": 16
+ },
+ "requests": {
+  "total": 656,
+  "statuses": {
+   "200": 249,
+   "201": 407
+  }
+ },
+ "webhook_to_issued_engine_ms": {
+  "n": 132,
+  "p50": 1,
+  "p95": 1,
+  "max": 2
+ },
+ "rails_delta": {
+  "paynow": {
+   "intents": 35,
+   "captures": 33,
+   "declined": 2,
+   "deduped_webhooks": 6,
+   "rejected_webhooks": 2
+  },
+  "paystack": {
+   "intents": 35,
+   "captures": 33,
+   "declined": 2,
+   "deduped_webhooks": 6,
+   "rejected_webhooks": 2
+  },
+  "stripe": {
+   "intents": 35,
+   "captures": 33,
+   "declined": 2,
+   "deduped_webhooks": 6,
+   "rejected_webhooks": 2
+  },
+  "paypal": {
+   "intents": 35,
+   "captures": 33,
+   "declined": 2,
+   "deduped_webhooks": 6,
+   "rejected_webhooks": 2
+  },
+  "ozow": {
+   "intents": 0,
+   "captures": 0,
+   "declined": 0,
+   "deduped_webhooks": 0,
+   "rejected_webhooks": 0
+  },
+  "cash": {
+   "intents": 0,
+   "captures": 0,
+   "declined": 0,
+   "deduped_webhooks": 0,
+   "rejected_webhooks": 0
+  }
+ },
+ "rails_ok": {
+  "paynow": true,
+  "paystack": true,
+  "stripe": true,
+  "paypal": true
+ },
+ "conservation": {
+  "african-stars-tour-harare": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "harare-gospel-convention": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "african-stars-tour-bulawayo": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "bulawayo-praise-convention": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "african-stars-tour-joburg": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "joburg-gospel-convention": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "african-stars-tour-cape-town": {
+   "tiers": 3,
+   "violations": 0
+  },
+  "cape-town-praise-festival": {
+   "tiers": 3,
+   "violations": 0
+  }
+ },
+ "invariants": {
+  "journal_monotonic": true,
+  "postings_balanced": true,
+  "no_negative_balances": true,
+  "refunds_within_captured": true,
+  "details": {
+   "journal_len": 668,
+   "unbalanced_events": [],
+   "negative_accounts": [],
+   "refund_violations": []
+  }
+ },
+ "recon": {
+  "all_ok": true,
+  "days": [
+   {
+    "day": "2026-11-22",
+    "ok": true,
+    "rows": [
+     {
+      "rail": "paynow",
+      "ledger_gross": 109788,
+      "psp_gross": 109788,
+      "ledger_refunded": 0,
+      "psp_refunds": 0,
+      "psp_net": 107978,
+      "bank_net": 107978,
+      "match": true
+     },
+     {
+      "rail": "paypal",
+      "ledger_gross": 112848,
+      "psp_gross": 112848,
+      "ledger_refunded": 0,
+      "psp_refunds": 0,
+      "psp_net": 109514,
+      "bank_net": 109514,
+      "match": true
+     },
+     {
+      "rail": "paystack",
+      "ledger_gross": 4719560,
+      "psp_gross": 4719560,
+      "ledger_refunded": 0,
+      "psp_refunds": 0,
+      "psp_net": 4620146,
+      "bank_net": 4620146,
+      "match": true
+     },
+     {
+      "rail": "stripe",
+      "ledger_gross": 111266,
+      "psp_gross": 111266,
+      "ledger_refunded": 0,
+      "psp_refunds": 0,
+      "psp_net": 107978,
+      "bank_net": 107978,
+      "match": true
+     }
+    ],
+    "discrepancies": []
+   }
+  ],
+  "runs": [],
+  "standing": {
+   "ok": true,
+   "rows": [
+    {
+     "rail": "paynow",
+     "ledger_gross": 109788,
+     "psp_gross": 109788,
+     "ledger_refunded": 0,
+     "psp_refunds": 0,
+     "psp_net": 107978,
+     "bank_net": 107978,
+     "match": true
+    },
+    {
+     "rail": "paypal",
+     "ledger_gross": 112848,
+     "psp_gross": 112848,
+     "ledger_refunded": 0,
+     "psp_refunds": 0,
+     "psp_net": 109514,
+     "bank_net": 109514,
+     "match": true
+    },
+    {
+     "rail": "paystack",
+     "ledger_gross": 4719560,
+     "psp_gross": 4719560,
+     "ledger_refunded": 0,
+     "psp_refunds": 0,
+     "psp_net": 4620146,
+     "bank_net": 4620146,
+     "match": true
+    },
+    {
+     "rail": "stripe",
+     "ledger_gross": 111266,
+     "psp_gross": 111266,
+     "ledger_refunded": 0,
+     "psp_refunds": 0,
+     "psp_net": 107978,
+     "bank_net": 107978,
+     "match": true
+    }
+   ],
+   "discrepancies": []
+  }
+ },
+ "verdict": "PASS"
+}

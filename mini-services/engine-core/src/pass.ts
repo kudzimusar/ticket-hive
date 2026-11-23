@@ -47,6 +47,33 @@ export function verifyCode(seedHex: string, code: string, at: Date = new Date(),
   return false;
 }
 
+/** GA-scale fix (2026-11-22, found live by the lighthouse circles at 52k
+ * issued rights): gateScan used to verify every scan against EVERY active
+ * right — O(rights) HMAC derivations per scan, seconds of crypto at
+ * lighthouse volume, wedging the single-threaded engine. This index builds,
+ * once per rotation window (and invalidated the moment new rights are
+ * issued), a code→right map so a scan is an O(1) lookup. Semantics are
+ * identical: same per-window derivation, same ±1 window tolerance, codes
+ * still never stored at rest (the index lives in process memory only). */
+const codeIndexCache = new Map<number, Map<string, { id: string; status: string; event_id: string }>>();
+function codeIndexFor(windowIdx: number): Map<string, { id: string; status: string; event_id: string }> {
+  let idx = codeIndexCache.get(windowIdx);
+  if (!idx) {
+    idx = new Map();
+    const rights = db
+      .query("SELECT id, holder_seed, status, event_id FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED','REVOKED','TRANSFERRED')")
+      .all() as { id: string; holder_seed: string; status: string; event_id: string }[];
+    const at = new Date(windowIdx * ROTATION_WINDOW_SECS * 1000 + 1);
+    for (const r of rights) idx.set(displayCode(r.holder_seed, at), r);
+    codeIndexCache.set(windowIdx, idx);
+    for (const k of codeIndexCache.keys()) if (Math.abs(k - windowIdx) > 1) codeIndexCache.delete(k);
+  }
+  return idx;
+}
+function invalidateCodeIndex(): void {
+  codeIndexCache.delete(windowIndex());
+}
+
 export function offlineExpiresAt(lastRefresh: Date = new Date()): string {
   return new Date(lastRefresh.getTime() + OFFLINE_VALIDITY_SECS * 1000).toISOString();
 }
@@ -64,9 +91,23 @@ export function issueRights(orderId: string, eventId: string, tierId: string, qt
       "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin) VALUES (?,?,?,?,?,?,?,?,?,'ORDER')",
       [id, orderId, eventId, tierId, randomBytes(32).toString("hex"), "ACTIVE", holderLabel, 0, now()],
     );
+    invalidateCodeIndex(); // a new code exists this window — the index rebuilds on the next scan
     rights.push(id);
   }
   return rights;
+}
+
+/** P2-S7 (floor row 23): group-checkout issuance — one right per named
+ * holder (each share's payer gets THEIR OWN rotating-code pass), returned
+ * per holder so the group module can map share → rights for share-scoped
+ * refunds. Same INSERT as issueRights (origin ORDER, chain 0). MUST run
+ * inside the caller-owned capture transaction. */
+export function issueRightsPerHolder(orderId: string, eventId: string, tierId: string, holders: { label: string; count: number }[]): string[][] {
+  const out: string[][] = [];
+  for (const h of holders) {
+    out.push(issueRights(orderId, eventId, tierId, h.count, h.label));
+  }
+  return out;
 }
 
 /** S7 — issue comp rights from an allocation pool: the SAME credential
@@ -87,6 +128,7 @@ export function issueCompRights(
       "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin) VALUES (?,NULL,?,?,?,?,?,?,?,?)",
       [id, eventId, tierId, randomBytes(32).toString("hex"), "ACTIVE", g.name, 0, now(), origin],
     );
+    invalidateCodeIndex(); // a new code exists this window — the index rebuilds on the next scan
     out.push({ id, label: g.name });
   }
   return out;
@@ -132,7 +174,41 @@ export function revokeRight(rightId: string, reason: string): boolean {
   if (!right || (right.status !== "ACTIVE" && right.status !== "CONSUMED")) return false;
   db.run("UPDATE admission_rights SET status = 'REVOKED' WHERE id = ?", [rightId]);
   db.run("INSERT OR REPLACE INTO revocations (right_id, reason, revoked_at) VALUES (?,?,?)", [rightId, reason, now()]);
+  // P2-S2: a revoked right can never be SOLD out from under the revocation —
+  // any open listing dies atomically with the credential (a refunded or
+  // revoked pass is not marketplace inventory, ever).
+  db.run(
+    "UPDATE resale_listings SET state = 'CANCELLED', cancel_reason = ?, updated_at = ? WHERE right_id = ? AND state IN ('LISTED','RESERVED')",
+    [`RIGHT_REVOKED: ${reason}`, now(), rightId],
+  );
   return true;
+}
+
+/** P2-S2 — the resale reissue: the credential-chain transfer. The ORIGINAL
+ * right moves to TRANSFERRED (its seed stays index-matched so the scanner
+ * CLASSIFIES the dead code honestly — REJECTED_NOT_ACTIVE, fail-closed),
+ * and a NEW right is minted for the buyer: fresh seed (fresh rotating
+ * codes), chain_count = old + 1, origin 'RESALE' — provenance named, chain
+ * auditable (floor row 33's transfer-chain family, now earning its keep). */
+export function reissueRightForSale(oldRightId: string, newOrderId: string, holderLabel: string): { right_id_new: string; chain_count: number } {
+  const old = db
+    .query("SELECT id, event_id, tier_id, chain_count, status FROM admission_rights WHERE id = ?")
+    .get(oldRightId) as { id: string; event_id: string; tier_id: string; chain_count: number; status: string } | undefined;
+  if (!old) throw new Error(`reissue: right ${oldRightId} not found`);
+  if (old.status !== "ACTIVE") throw new Error(`reissue: right ${oldRightId} is ${old.status} — only ACTIVE rights reissue`);
+  const newId = `aright_${randomBytes(9).toString("hex")}`;
+  const chain = old.chain_count + 1;
+  db.run("UPDATE admission_rights SET status = 'TRANSFERRED', chain_count = ? WHERE id = ?", [chain, oldRightId]);
+  db.run(
+    "INSERT INTO admission_rights (id, order_id, event_id, tier_id, holder_seed, status, holder_label, chain_count, issued_at, origin) VALUES (?,?,?,?,?,'ACTIVE',?,?,?,'RESALE')",
+    [newId, newOrderId, old.event_id, old.tier_id, randomBytes(32).toString("hex"), holderLabel, chain, now()],
+  );
+  // the old code is dead twice over: status TRANSFERRED engine-side, and the
+  // revocation snapshot entry (RESALE_LISTED while it was on the market)
+  // becomes RESALE_SOLD for the hardened offline scanners
+  db.run("UPDATE revocations SET reason = 'RESALE_SOLD' WHERE right_id = ? AND reason = 'RESALE_LISTED'", [oldRightId]);
+  invalidateCodeIndex(); // both codes changed class this window — rebuild
+  return { right_id_new: newId, chain_count: chain };
 }
 
 export interface RevocationSnapshot {
@@ -162,7 +238,8 @@ export type ScanResult =
   | "REJECTED_EXPIRED_WINDOW"
   | "REJECTED_REVOKED"
   | "REJECTED_UNKNOWN_CODE"
-  | "REJECTED_NOT_ACTIVE";
+  | "REJECTED_NOT_ACTIVE"
+  | "REJECTED_LISTED_FOR_RESALE";
 
 export interface ScanOutcome {
   result: ScanResult;
@@ -180,15 +257,14 @@ export interface ScanOutcome {
  * matched by seed so the scanner can CLASSIFY the rejection (fail-closed;
  * runbook: a stale revocation list never admits). */
 export function gateScan(code: string, lane: string, stewardId: string): ScanOutcome {
-  const active = db
-    .query("SELECT id, holder_seed, status, event_id FROM admission_rights WHERE status IN ('ACTIVE','CONSUMED','REVOKED','TRANSFERRED')")
-    .all() as { id: string; holder_seed: string; status: string; event_id: string }[];
-  let matched: { id: string; holder_seed: string; event_id: string } | undefined;
-  for (const right of active) {
-    if (verifyCode(right.holder_seed, code)) {
-      matched = right;
-      break;
-    }
+  // GA-scale: O(1) code lookup via the per-window index (same derivation,
+  // same ±1 tolerance as the original verifyCode loop — see codeIndexFor).
+  const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const w = windowIndex();
+  let matched: { id: string; status: string; event_id: string } | undefined;
+  for (const delta of [0, -1, 1]) {
+    matched = codeIndexFor(w + delta).get(normalized);
+    if (matched) break;
   }
   const base = { lane, steward_id: stewardId, offline_verified: true as const, scanned_at: now() };
   const insert = (rightId: string, result: ScanResult, classification: ScanOutcome["classification"], eventId: string | null) =>
@@ -208,6 +284,17 @@ export function gateScan(code: string, lane: string, stewardId: string): ScanOut
   if (status.status === "REVOKED") {
     insert(matched.id, "REJECTED_REVOKED", "rejected", matched.event_id);
     return { result: "REJECTED_REVOKED", right_id: matched.id, classification: "rejected", ...base };
+  }
+  // P2-S2: an open resale listing fail-closes the seller's own admission —
+  // a live rotating code and an open sale of the same right cannot coexist
+  // (the listing also rides the signed revocation snapshot for offline
+  // scanners; delisting re-admits the pass).
+  const listedForResale = db
+    .query("SELECT id FROM resale_listings WHERE right_id = ? AND state IN ('LISTED','RESERVED')")
+    .get(matched.id) as { id: string } | undefined;
+  if (listedForResale) {
+    insert(matched.id, "REJECTED_LISTED_FOR_RESALE", "rejected", matched.event_id);
+    return { result: "REJECTED_LISTED_FOR_RESALE", right_id: matched.id, classification: "rejected", ...base };
   }
   if (status.status !== "ACTIVE") {
     insert(matched.id, "REJECTED_NOT_ACTIVE", "rejected", matched.event_id);

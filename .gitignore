@@ -56,4 +56,4 @@ server.log
 # clean-room hygiene (R5 audit 2026-11-20): session artifacts + runtime data never ship
 tool-results/
 db/*.db
-mini-services/engine-core/data/
+mini-services/engine-core/data/platform/remotes/

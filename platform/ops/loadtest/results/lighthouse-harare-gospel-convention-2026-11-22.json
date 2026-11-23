@@ -1,0 +1,75 @@
+{
+ "event": {
+  "slug": "harare-gospel-convention",
+  "city": "Harare",
+  "kind": "convention",
+  "id": "evt_lh_hre_conv"
+ },
+ "door_list": {
+  "entries": 3004,
+  "sale_rights": 3004,
+  "revoked_or_refunded_fail_closed": 0
+ },
+ "show_day": {
+  "rights_eligible": 3004,
+  "admitted": 2741,
+  "duplicate_same_lane": 7,
+  "unknown_code_rejected": 2,
+  "scan_errors": 0,
+  "no_shows": 263
+ },
+ "closeout": {
+  "ok": true,
+  "event_id": "evt_lh_hre_conv",
+  "lanes": [],
+  "chains": [],
+  "exceptions": {
+   "total": 0,
+   "open": 0,
+   "adjudicated": 0
+  },
+  "totals": {
+   "expected": 0,
+   "admitted": 0,
+   "assisted_paper": 0,
+   "admitted_total": 0,
+   "within_manifest": true
+  }
+ },
+ "tie_out": {
+  "checked_in": 2741,
+  "admitted": 2741,
+  "exact": true
+ },
+ "settlement": {
+  "payments": {
+   "captured": 1206,
+   "refunded": 0
+  },
+  "sheet": {
+   "gross_captured_minor": 3932760,
+   "refunds_minor": 0,
+   "net_sales_minor": 3932760,
+   "fan_fees_minor": 279472,
+   "client_fees_minor": 104802,
+   "payments_margin_minor": 30383,
+   "platform_fees_minor": 414657,
+   "rail_fees_minor": 129505,
+   "vat_minor": 0,
+   "wht_minor": 0,
+   "artist_payable_minor": 0,
+   "venue_payable_minor": 104802,
+   "promoter_earned_minor": 3283796,
+   "payouts_executed_minor": 0,
+   "promoter_payable_minor": 3283796,
+   "identity_diff_minor": 0
+  },
+  "identity_ok": true
+ },
+ "conservation": {
+  "tiers": 3,
+  "violations": 0,
+  "sold": 3004
+ },
+ "wall_sec": 3
+}

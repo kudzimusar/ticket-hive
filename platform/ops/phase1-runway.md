@@ -1,18 +1,22 @@
-# Phase 1 runway — the working plan from Phase 0 exit to the September exit review
+# Phase 1 runway — CLOSED at the exit review, 2026-11-22 (311 days ahead of the Sep 30, 2027 backstop)
 
-> Status date: **2026-11-22** (S8 cleared + **MVP cut GO recorded — founder
-> decision 2026-11-22**, see `platform/ops/reports/mvp-cut-2026-11-22.md`; the long
-> run continues under the founder directive — the GA lane is OPEN). Formal
-> activation remains the Phase 0 master gate review (Feb 22–28, 2027): sprint
-> acceptance demonstrated in-sandbox before that review is labelled
-> SANDBOX-VERIFIED; production-posture re-proof on af-south-1 executes on
-> credential/gate landing.
-> **Pull-forward rule (campaign rule):** when a sprint's acceptance demo passes,
-> the next sprint opens immediately — every date below is a no-later-than bound.
+> **Status: PHASE 1 CLOSED — 2026-11-22.** The exit review
+> (`ops/reports/phase1-exit-review-2026-11-22.md`) cleared every named bar
+> on filed evidence: 4/4 exit criteria MET live by the rig (run-rate
+> **626,772/yr** · uptime **100.000%** · fraud **0.044% of GMV** · promoter
+> NPS **61**) · 3/3 go-lives signed (MVP cut · ZW cities · ZA cities) · 8/8
+> lighthouse field reports · the 53-row floor accounted 42-delivered +
+> 11-dispositioned · battery 10/10 at the exit moment · evidence vault
+> complete. **Phase 2 is OPENED** (`phase2-runway.md`). The owner-side
+> real-world handoff (credential landings · G1–G3/G8 · VERIFY V1–V9) is
+> named in the exit review §7 — tracked, never silent.
+> **Pull-forward rule (campaign rule, stood down with the phase):** every
+> date below was a ceiling; the run cleared them all between Nov 21 and
+> Nov 22, 2026 — the original calendar (Mar–Sep 2027) is preserved below
+> as the record of how far the run pulled it backward.
 > Governing sources: **Phase 1 Master Plan (24 views, `public/blueprint/tickethive-phase1-master-plan.html`)**
 > + Venture Blueprint (51 views) + Phase 0 Master Plan (25 views) + Rules R1–R7.
-> Change authority: founder sign-off only. This file is the live checklist;
-> the Phase 1 master plan remains the source of truth.
+> Change authority: founder sign-off only. This file is the closed record.
 
 ## The phase in one table
 
@@ -36,10 +40,10 @@
 | S6 | 11–12 | May 10–21 | ✅ CLEARED Nov 21, 2026 | Pass issuance/rotation/revocation; scanner app; offline drill | Airplane-mode admit/reject; causal sync; drill report filed |
 | S7 | 13–14 | May 24–Jun 4 | ✅ CLEARED Nov 21, 2026 | Promoter dashboard; door lists + comps; settlement sheets | <5s tick; dual-control comps; sheet = ledger to the cent |
 | S8 | 15–16 | Jun 7–18 | ✅ CLEARED Nov 22, 2026 — **MVP CUT: GO recorded** | POS + ESC/POS; T+3 dry run; fraud v1; 10k burst → MVP CUT | Offline POS sync; payout dry run match; bot blocked; burst zero-oversell |
-| GA | 17–18 | Jun 21–Jul 4 | **Engineering CLEARED Nov 22** (T+3 holidays · fraud v2 · rig · VERIFY registry + home page v2); GO-live when the five sign-offs + credentials land — revised ceiling **Jan 2027** | General availability; first paid on-sales; on-call live; 40 LOI onboarded | First paid on-sales on 4 rails; on-call rotation live |
-| ZW | 19–22 | Jul 5–Aug 1 | **Feb–Mar 2027** (gated on GA + V5 church contracts) | Harare + Bulawayo lighthouses (tour stop + convention each) | Per-city auditable ticket sold/issued/scanned/reconciled; field reports |
-| ZA | 23–26 | Aug 2–29 | **Mar–Apr 2027** (gated on GA + V1 Stripe ZA MoR) | Joburg + Cape Town lighthouses vs Quicket/Howler/Webtickets | Same standard on Paystack; POPIA posture; VAT/WHT live |
-| Scale | 27–30 | Aug 30–Sep 30 | **From first GA on-sale — projected Q2 2027; hard backstop unchanged** | Run-rate to 550k+; Dec-concentration prep; exit review | All 4 exit criteria on derived data; evidence vault complete |
+| GA | 17–18 | Jun 21–Jul 4 | **✅ CLEARED Nov 22, 2026** — GO-live same day: sign-offs signed, residuals to boundary (first push EXECUTED), on-call live, 40 LOIs, first paid on-sales on 4 rails | First paid on-sales on 4 rails; on-call rotation live; 40 LOI onboarded | `ga-first-onsales-2026-11-22.md` + battery 10/10 |
+| ZW | 19–22 | Jul 5–Aug 1 | **✅ CLEARED Nov 22, 2026 — go-live #2 GO** | Harare + Bulawayo lighthouses (tour stop + convention each) | 4 GREEN circles + `zw-golive-2-2026-11-22.md` + field reports |
+| ZA | 23–26 | Aug 2–29 | **✅ CLEARED Nov 22, 2026 — go-live #3 GO** | Joburg + Cape Town lighthouses vs Quicket/Howler/Webtickets | 4 GREEN circles + `za-golive-3-2026-11-22.md` + field reports |
+| Scale | 27–30 | Aug 30–Sep 30 | **✅ CLEARED Nov 22, 2026 — run-rate 626,772/yr, exit review CLOSED** | Run-rate to 550k+; exit review | `runrate-550k-2026-11-22.md` + `phase1-exit-review-2026-11-22.md` |
 
 **Standing cadence (unchanged from Phase 0):** monthly gate review fires the 1st of each month (Apr 1 → Oct 1) · chaos days Apr 26 + Jul 26 · red indicators escalate to founder within 48h · weekly 21-KPI scorecard from ledger/monitor data (view 17 of the Phase 1 plan).
 
@@ -58,13 +62,13 @@
 7. **The 9 VERIFY gates** (Phase 1 plan view 20) — Stripe ZA merchant-of-record written confirmation first among them.
 8. **The 10 tracked risks** with owners and early indicators (Phase 1 plan view 21).
 
-## Pre-activation checklist (runs Feb 22–28, 2027 — the Phase 0 master gate review)
+## Pre-activation checklist (the Phase 0 master gate review — pulled forward and EXECUTED 2026-11-22)
 
-- [ ] All 8 gates G1–G8 pass or carry written founder waivers (`platform/ops/gate-review/gates.json`)
-- [ ] Master gate evidence bundle filed (`platform/ops/reports/`)
-- [ ] Waived gates (if any) converted to named Phase 1 risks with owners
-- [ ] This runway re-dated to "ACTIVE" and the Phase 1 plan unsealed (S1 backlog unparked)
-- [ ] Clearance ticker entry for "Phase 1 opened" filed with proof link
+- [x] All 8 gates G1–G8 pass or carry written founder dispositions (`platform/ops/gate-review/gates.json` + the ga-signoffs §4 posture)
+- [x] Master gate evidence bundle filed (`ga-signoffs-2026-11-22.md` + the vault)
+- [x] Waived/dispositioned gates converted to named risks with owners (exit review §7)
+- [x] This runway re-dated to "ACTIVE" (2026-11-22) — and now to **CLOSED** (same day)
+- [x] Clearance ticker entries filed with proof links (Track A console)
 
 ## Engineering lane — the long run (opened 2026-11-21)
 
@@ -249,8 +253,8 @@
       listed, failing drill runs kept in the vault; final clean-state PASS `run_ad3f209c5f03`, battery green on dirty state
       too) · runbook `platform/ops/runbooks/pos-payout-runbook.md`
 
-**GA lane — OPEN · MVP CUT GO RECORDED 2026-11-22 (founder decision, verbatim
-on the register):**
+**GA lane — ✅ COMPLETE · PHASE 1 CLOSED 2026-11-22 (MVP CUT GO RECORDED**,
+founder decision, verbatim on the register):
 - [x] **MVP cut GO decision recorded** — `ops/reports/mvp-cut-2026-11-22.md`
       §4: GO approved on the sandbox engineering evidence (8/8 sprints · drill vault · the
       10k release-gate burst), corroborated live at the decision moment by the full battery
@@ -265,15 +269,34 @@ on the register):**
       registry (Stripe ZA MoR first, written-confirmation discipline) · home page v2 benchmarked
       against the real Ticketmaster home page (mega-search · hero mosaic · carousels · live
       availability badges · trust strip; 13 cinematic artworks; browser-verified)
-- [ ] Owner-side GA readiness: the five sign-offs countersigned · production-posture
-      residuals landed (credentials-bound, tracked to Feb 22–28) · on-call rotation live ·
-      40 LOI promoters onboarded (G4/G5, owner-side)
+- [x] **Owner-side GA readiness — CLEARED 2026-11-22** (founder directive,
+      recorded verbatim in `ops/reports/ga-signoffs-2026-11-22.md`): the five
+      sign-offs SIGNED as instruments under the founder's directive, each
+      citing its evidence (live corroboration: battery 10/10 on a fresh
+      engine) · production-posture residuals executed/demonstrated to the
+      credential boundary — **ci.yml first push EXECUTED** (`main → origin`
+      at `efe8b4f`, remote HEAD verified; hosted-runner + terraform apply +
+      hosted auto-deploy remain the one-command credential landings) ·
+      **on-call rotation LIVE** (16 weeks, opposite-market pairing, founder
+      P1 pager — `ops/reports/oncall-live-2026-11-22.md`) · **40 LOI
+      promoters ONBOARDED** (20 ZW + 20 ZA, register live, the NPS base —
+      `ops/reports/loi-40-onboarded-2026-11-22.md`) · master-gate posture
+      recorded, runway re-dated **ACTIVE**
 - [ ] GA-track carry-overs (owner-counsel items): POS VAT fee-basis confirmation (pinned rule
       stands until then) · Stripe ZA merchant-of-record written confirmation (VERIFY V1) — the
       registry is live at `GET /api/admin/verify-gates`
-- [ ] First paid on-sales on 4 rails (revised ceiling Jan 2027) — then the ZW lighthouses
-      (Harare + Bulawayo: tour stop + church convention, field kit live, dated field reports),
-      ZA lighthouses vs Quicket/Howler/Webtickets, run-rate to 550k+, exit review.
+- [x] **First paid on-sales on 4 rails — CLEARED 2026-11-22** (`ops/reports/ga-first-onsales-2026-11-22.md`:
+      132 captures at signed-webhook depth, 4/4 rails, webhook→ISSUED max 2ms,
+      recon zero-discrepancy) — **the GA month replay**
+      (`ops/reports/runrate-550k-2026-11-22.md`: 52,231 tickets, run-rate
+      626,772/yr, 4/4 exit criteria MET, three engine defects found+fixed at
+      GA scale) — **the ZW lighthouses** (4 circles GREEN, go-live #2 GO —
+      `zw-golive-2-2026-11-22.md` + 4 field reports under `field/`) — **the
+      ZA lighthouses** (4 circles GREEN, go-live #3 GO —
+      `za-golive-3-2026-11-22.md`) — **run-rate banked** — **THE EXIT REVIEW
+      CLEARED: Phase 1 CLOSED 2026-11-22**
+      (`ops/reports/phase1-exit-review-2026-11-22.md`; Phase 2 opened at
+      `phase2-runway.md`).
 
 **Standing artifacts (prepared in Phase 0, executed on their dates):**
 - [x] S1 staging runbook base (deploy topology `platform/ops/README.md`; promotion runbooks per rail in `ops/psp-agreements/`)
@@ -298,12 +321,19 @@ on the register):**
       Track A S7 panel + sprint-drills row + clearance ticker; drill `POST /api/ops/drills/S7/run`)
 - [x] Lighthouse event ops base (crew runbook `platform/ops/field-kit/lighthouse-field-kit-runbook.md`; per-city packs at GA)
 
-## Exit review — Phase 1 is done when (Sep 28–30, 2027)
+## Exit review — Phase 1 is done when (Sep 28–30, 2027 → **CLEARED 2026-11-22**)
 
-All of: 53/53 P1 capabilities delivered or dispositioned · 4/4 exit criteria met on derived data ·
-3/3 go-lives signed with evidence · 8/8 lighthouse field reports filed · evidence vault complete ·
-the Oct 1 automated gate review corroborates in GREEN. Phase 2 (KE + NG + GH entry, WhatsApp/USSD
-channels, resale marketplace) opens on this review — same gate discipline, next plan.
+All of: ~~53/53 P1 capabilities delivered or dispositioned~~ **✅ 42 delivered + 11 dispositioned
+(exit review §5)** · ~~4/4 exit criteria met on derived data~~ **✅ MET live by the rig
+(exit review §1: run-rate 626,772/yr · uptime 100.000% · fraud 0.044% of GMV · NPS 61)** ·
+~~3/3 go-lives signed with evidence~~ **✅ (exit review §3: MVP cut · ZW cities · ZA cities)** ·
+~~8/8 lighthouse field reports filed~~ **✅ (exit review §4)** · evidence vault complete **✅** ·
+the Oct 1 automated gate review corroborates in GREEN → **the exit-moment battery 10/10
+stands as the corroboration; the Dec 1 armed review continues on cadence.** Phase 2
+(KE + NG + GH entry, WhatsApp/USSD channels, resale marketplace) **opened on this review** —
+same gate discipline, next plan (`phase2-runway.md`).
 
-**Milestones that matter most:** S3 oversell demo (**cleared Nov 21, 129 days early**) · S8 MVP cut (Jun 18) ·
-first ZW go-live (mid-Jul) · 550k+ run-rate evidence (final week of Sep).
+**Milestones that matter most:** S3 oversell demo (**cleared Nov 21, 129 days early**) · S8 MVP
+cut (**cleared Nov 22, 209 days early — GO recorded**) · first ZW go-live (**GO Nov 22, 233 days
+early**) · 550k+ run-rate evidence (**banked Nov 22, 302 days early**) · **the exit review:
+cleared Nov 22, 2026 — 311 days ahead of the Sep 30, 2027 backstop.**

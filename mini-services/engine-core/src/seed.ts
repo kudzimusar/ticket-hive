@@ -1,13 +1,16 @@
 /**
  * TicketHive engine-core — seed data.
  *
- * Eight curated anchor events across the Wave 1 co-anchors (Rule R1) plus a
- * deterministic generated catalog to the S2 scale target ("100 seeded events
- * (est.) render SSR" — Phase 1 plan view 5). Zimbabwe (Harare/Bulawayo — live
- * music, comedy, gospel, festivals) and South Africa (Joburg/Cape Town and
- * beyond). TrailBase schema v1 + v1.1 venue-map JSON.
+ * Sixteen curated anchor events across the Wave 1 co-anchors (Rule R1) — the
+ * eight S2-era anchors plus the eight GA lighthouses (1 international tour
+ * stop + 1 church convention per city: Harare, Bulawayo, Joburg, Cape Town) —
+ * plus a deterministic generated catalog to the S2 scale target ("100 seeded
+ * events (est.) render SSR" — Phase 1 plan view 5). Zimbabwe (Harare/Bulawayo
+ * — live music, comedy, gospel, festivals) and South Africa (Joburg/Cape Town
+ * and beyond). TrailBase schema v1 + v1.1 venue-map JSON.
  */
 import { db, now } from "./db";
+import { MARKET_EVENTS, type MarketAnchorEvent } from "./market-entries";
 
 type SeedTier = { id: string; zone: string; name: string; price: number; remaining: number };
 type SeedEvent = {
@@ -16,12 +19,12 @@ type SeedEvent = {
   title: string;
   category: string;
   city: string;
-  country: "ZW" | "ZA";
+  country: MarketAnchorEvent["country"];
   venue: string;
   starts_at: string;
   organizer: string;
   description: string;
-  currency: "USD" | "ZAR";
+  currency: MarketAnchorEvent["currency"];
   cover?: string;
   artist_share_bps?: number;
   venue_share_bps?: number;
@@ -221,6 +224,212 @@ const EVENTS: SeedEvent[] = [
       { id: "tier_soweto_vip", zone: "zone_theatre", name: "VIP Meet & Greet", price: 48000, remaining: 100 },
     ],
   },
+  /* ---- The 8 lighthouse events (Phase 1 plan: 1 international tour stop +
+   * 1 church convention per city — Harare, Bulawayo, Joburg, Cape Town).
+   * Organizers are anchor-LOI promoters from the G5 register (loi_promoters);
+   * production show dates land in the Dec 2026 – Jan 2027 GA window. ---- */
+  {
+    id: "evt_lh_hre_tour",
+    slug: "african-stars-tour-harare",
+    title: "African Stars Tour 2027 — Harare Stop",
+    category: "music",
+    city: "Harare",
+    country: "ZW",
+    venue: "National Sports Stadium, Mount Hampden",
+    starts_at: "2026-12-05T18:00:00+02:00",
+    organizer: "Mbare Music Group",
+    cover: "/events/art-afrobeats.png",
+    description:
+      "The continental tour's Harare stop: three headline acts, a full sungura orchestra and a fireworks finale. Gates 15:00 — the field, the stands, one night.",
+    currency: "USD",
+    artist_share_bps: 1500,
+    venue_share_bps: 500,
+    zones: [
+      { id: "zone_lh_hre_field", name: "Field" },
+      { id: "zone_lh_hre_stands", name: "Stands" },
+    ],
+    tiers: [
+      { id: "tier_lh_hre_gc", zone: "zone_lh_hre_field", name: "Golden Circle", price: 6500, remaining: 450 },
+      { id: "tier_lh_hre_ga", zone: "zone_lh_hre_field", name: "GA — Field", price: 2000, remaining: 4000 },
+      { id: "tier_lh_hre_east", zone: "zone_lh_hre_stands", name: "East Stand", price: 1200, remaining: 2500 },
+    ],
+  },
+  {
+    id: "evt_lh_hre_conv",
+    slug: "harare-gospel-convention",
+    title: "Harare Gospel Convention 2027",
+    category: "gospel",
+    city: "Harare",
+    country: "ZW",
+    venue: "City Sports Centre, Belvedere",
+    starts_at: "2026-12-06T14:00:00+02:00",
+    organizer: "Zaoga Forward in Faith Events",
+    cover: "/events/art-gospel.png",
+    description:
+      "A two-session city convention: mass choir, guest psalmists and the afternoon youth programme. Family pricing by design; U-12s free with an adult delegate pass.",
+    currency: "USD",
+    artist_share_bps: 0,
+    venue_share_bps: 300,
+    zones: [
+      { id: "zone_lh_hrec_hall", name: "Main Hall" },
+      { id: "zone_lh_hrec_vip", name: "Platform Rows" },
+    ],
+    tiers: [
+      { id: "tier_lh_hrec_del", zone: "zone_lh_hrec_hall", name: "Delegate Pass", price: 800, remaining: 3000 },
+      { id: "tier_lh_hrec_fam", zone: "zone_lh_hrec_hall", name: "Family Pass (4)", price: 1500, remaining: 2000 },
+      { id: "tier_lh_hrec_vip", zone: "zone_lh_hrec_vip", name: "Platform Row", price: 3500, remaining: 400 },
+    ],
+  },
+  {
+    id: "evt_lh_byo_tour",
+    slug: "african-stars-tour-bulawayo",
+    title: "African Stars Tour 2027 — Bulawayo Stop",
+    category: "music",
+    city: "Bulawayo",
+    country: "ZW",
+    venue: "Queens Sports Club, Belmont",
+    starts_at: "2026-12-12T18:00:00+02:00",
+    organizer: "Mbare Music Group",
+    cover: "/events/art-sungura.png",
+    description:
+      "The tour's Matobo stop under the open sky: headline sungura, a tribute set and the city's own brass opening. Grandstand seating and pitch GA.",
+    currency: "USD",
+    artist_share_bps: 1500,
+    venue_share_bps: 500,
+    zones: [
+      { id: "zone_lh_byo_pitch", name: "Pitch" },
+      { id: "zone_lh_byo_stand", name: "Grandstand" },
+    ],
+    tiers: [
+      { id: "tier_lh_byo_gc", zone: "zone_lh_byo_pitch", name: "Golden Circle", price: 5000, remaining: 300 },
+      { id: "tier_lh_byo_ga", zone: "zone_lh_byo_pitch", name: "GA — Pitch", price: 1500, remaining: 3000 },
+      { id: "tier_lh_byo_gs", zone: "zone_lh_byo_stand", name: "Grandstand", price: 2500, remaining: 1200 },
+    ],
+  },
+  {
+    id: "evt_lh_byo_conv",
+    slug: "bulawayo-praise-convention",
+    title: "Bulawayo Praise & Worship Convention",
+    category: "gospel",
+    city: "Bulawayo",
+    country: "ZW",
+    venue: "Zimbabwe International Trade Fair Hall 4",
+    starts_at: "2026-12-13T13:00:00+02:00",
+    organizer: "Bulawayo Christian Centre",
+    cover: "/events/art-gospel.png",
+    description:
+      "The city's gathering of choirs: forty congregations, one afternoon of praise, closing with the mass ensemble. Delegate and family pricing.",
+    currency: "USD",
+    artist_share_bps: 0,
+    venue_share_bps: 300,
+    zones: [{ id: "zone_lh_byoc_hall", name: "Convention Hall" }],
+    tiers: [
+      { id: "tier_lh_byoc_del", zone: "zone_lh_byoc_hall", name: "Delegate Pass", price: 700, remaining: 2800 },
+      { id: "tier_lh_byoc_fam", zone: "zone_lh_byoc_hall", name: "Family Pass (4)", price: 1200, remaining: 1600 },
+      { id: "tier_lh_byoc_vip", zone: "zone_lh_byoc_hall", name: "Choir Circle", price: 2800, remaining: 300 },
+    ],
+  },
+  {
+    id: "evt_lh_jhb_tour",
+    slug: "african-stars-tour-joburg",
+    title: "African Stars Tour 2027 — Joburg Stop",
+    category: "music",
+    city: "Johannesburg",
+    country: "ZA",
+    venue: "FNB Stadium, Soweto",
+    starts_at: "2026-12-19T17:00:00+02:00",
+    organizer: "Soweto Live Entertainment",
+    cover: "/events/art-amapiano.png",
+    description:
+      "The tour's biggest night: 31,000 seats at Soccer City, amapiano headliners, the calabash lit. All-in ZAR pricing; Paystack cards, Ozow EFT and SnapScan at checkout.",
+    currency: "ZAR",
+    artist_share_bps: 1800,
+    venue_share_bps: 600,
+    zones: [
+      { id: "zone_lh_jhb_field", name: "Field Level" },
+      { id: "zone_lh_jhb_mid", name: "Mid Tier" },
+    ],
+    tiers: [
+      { id: "tier_lh_jhb_gc", zone: "zone_lh_jhb_field", name: "Golden Circle", price: 95000, remaining: 5000 },
+      { id: "tier_lh_jhb_ga", zone: "zone_lh_jhb_mid", name: "GA", price: 45000, remaining: 25000 },
+      { id: "tier_lh_jhb_hosp", zone: "zone_lh_jhb_mid", name: "Hospitality", price: 250000, remaining: 1000 },
+    ],
+  },
+  {
+    id: "evt_lh_jhb_conv",
+    slug: "joburg-gospel-convention",
+    title: "Joburg Gospel Convention 2027",
+    category: "gospel",
+    city: "Johannesburg",
+    country: "ZA",
+    venue: "Johannesburg Expo Centre, Nasrec",
+    starts_at: "2026-12-20T13:00:00+02:00",
+    organizer: "Grace Bible Church Events",
+    cover: "/events/art-gospel.png",
+    description:
+      "Gauteng's mass choir convention: 9,800 delegates, massed voices, POPIA-clean digital passes and VAT-invoice-ready checkout by design.",
+    currency: "ZAR",
+    artist_share_bps: 0,
+    venue_share_bps: 300,
+    zones: [
+      { id: "zone_lh_jhbc_hall", name: "Main Hall" },
+      { id: "zone_lh_jhbc_lounge", name: "Delegate Lounge" },
+    ],
+    tiers: [
+      { id: "tier_lh_jhbc_del", zone: "zone_lh_jhbc_hall", name: "Delegate Pass", price: 35000, remaining: 6000 },
+      { id: "tier_lh_jhbc_grp", zone: "zone_lh_jhbc_hall", name: "Group Pass (10)", price: 300000, remaining: 3000 },
+      { id: "tier_lh_jhbc_vip", zone: "zone_lh_jhbc_lounge", name: "Delegate Lounge", price: 120000, remaining: 800 },
+    ],
+  },
+  {
+    id: "evt_lh_cpt_tour",
+    slug: "african-stars-tour-cape-town",
+    title: "African Stars Tour 2027 — Cape Town Stop",
+    category: "music",
+    city: "Cape Town",
+    country: "ZA",
+    venue: "Cape Town Stadium, Green Point",
+    starts_at: "2027-01-09T17:00:00+02:00",
+    organizer: "Atlantic Live Co.",
+    cover: "/events/art-reggae.png",
+    description:
+      "The tour closes beneath Table Mountain: 19,300 under the stadium lights, the sunset set first, the headline finale after dark.",
+    currency: "ZAR",
+    artist_share_bps: 1800,
+    venue_share_bps: 600,
+    zones: [
+      { id: "zone_lh_cpt_field", name: "Field Level" },
+      { id: "zone_lh_cpt_up", name: "Upper Tier" },
+    ],
+    tiers: [
+      { id: "tier_lh_cpt_gc", zone: "zone_lh_cpt_field", name: "Golden Circle", price: 85000, remaining: 3500 },
+      { id: "tier_lh_cpt_ga", zone: "zone_lh_cpt_up", name: "GA", price: 39000, remaining: 15000 },
+      { id: "tier_lh_cpt_vip", zone: "zone_lh_cpt_up", name: "VIP Lounge", price: 195000, remaining: 800 },
+    ],
+  },
+  {
+    id: "evt_lh_cpt_conv",
+    slug: "cape-town-praise-festival",
+    title: "Cape Town Praise Festival",
+    category: "gospel",
+    city: "Cape Town",
+    country: "ZA",
+    venue: "Bellville Velodrome",
+    starts_at: "2027-01-10T14:00:00+02:00",
+    organizer: "Cape Gospel Network",
+    cover: "/events/art-gospel.png",
+    description:
+      "The Wave 1 circle closes where the choir tradition lives: 6,600 voices under the Velodrome roof, afternoon youth session, evening mass ensemble.",
+    currency: "ZAR",
+    artist_share_bps: 0,
+    venue_share_bps: 300,
+    zones: [{ id: "zone_lh_cptc_hall", name: "Arena Floor" }],
+    tiers: [
+      { id: "tier_lh_cptc_std", zone: "zone_lh_cptc_hall", name: "Delegate Pass", price: 30000, remaining: 4000 },
+      { id: "tier_lh_cptc_grp", zone: "zone_lh_cptc_hall", name: "Group Pass (10)", price: 250000, remaining: 2000 },
+      { id: "tier_lh_cptc_vip", zone: "zone_lh_cptc_hall", name: "Choir Circle", price: 95000, remaining: 600 },
+    ],
+  },
 ];
 
 /* ---- deterministic catalog generation to the S2 scale target -------------
@@ -336,7 +545,7 @@ const GEN = (() => {
 })();
 
 export function seed() {
-  const all = [...EVENTS, ...GEN];
+  const all = [...EVENTS, ...MARKET_EVENTS, ...GEN];
   const tx = db.transaction(() => {
     for (const table of [
       // S8 POS/payout/fraud state (children first — they reference events,
@@ -346,7 +555,7 @@ export function seed() {
       // S7 door-list/comps state (children first — they reference events,
       // tiers and allocations, which are reset below)
       "door_list_entries", "comp_requests",
-      "scan_keys", "scans", "revocations", "admission_rights", "ledger_postings", "ledger_events",
+      "scan_keys", "scans", "revocations", "resale_listings", "admission_rights", "ledger_postings", "ledger_events",
       "webhook_receipts", "intents", "holds", "orders", "queue_tickets", "captcha",
       "allocations", // S3 comp/holdback pools belong to the reset
       "tiers", "zones", "events", "users", "psp_report", "bank_statement", "rails_state",
@@ -361,12 +570,20 @@ export function seed() {
       db.run(`DELETE FROM ${table}`);
     }
 
-    const users = [
+    const users: [string, string, string, string, string][] = [
       ["u_fan", "fan@tickethive.africa", "Tariro (Fan)", "fan", "demo-fan"],
       ["u_promoter", "promoter@tickethive.africa", "Kudzai (Promoter)", "promoter", "demo-promoter"],
       ["u_staff", "staff@tickethive.africa", "Sipho (Gate Staff)", "staff", "demo-staff"],
       ["u_admin", "admin@tickethive.africa", "Thandi (Admin)", "admin", "demo-admin"],
       ["u_drill", "drill@tickethive.africa", "Naledi (Ops Drill Runner)", "admin", "demo-drill"],
+      // The G5 LOI cohort (schema v1.9 + v2.1): 40 Wave-1 anchor promoters
+      // + the 24 KE/NG/GH anchors (market-entries.ts) — one promoter user
+      // each. Mirrors the static loi_promoters register seeded in db.ts
+      // (u_loi_01..64).
+      ...Array.from({ length: 64 }, (_, i) => {
+        const n = String(i + 1).padStart(2, "0");
+        return [`u_loi_${n}`, `loi${n}@promoters.tickethive.africa`, `LOI Promoter ${n}`, "promoter", `demo-loi-${n}`] as [string, string, string, string, string];
+      }),
     ];
     for (const u of users) {
       db.run("INSERT INTO users (id, email, name, role, token) VALUES (?,?,?,?,?)", u);
@@ -400,13 +617,13 @@ export function seed() {
       }
     }
 
-    for (const rail of ["paynow", "paystack", "stripe", "paypal", "ozow", "cash"]) {
+    for (const rail of ["paynow", "paystack", "stripe", "paypal", "ozow", "cash", "mpesa", "flutterwave", "paystack_ng", "momo"]) {
       db.run("INSERT INTO rails_state (rail) VALUES (?)", [rail]);
     }
   });
   tx();
   const seated = all.filter((e) => e.venue_map?.kind === "seated").length;
-  console.log(`[seed] ${all.length} events (${EVENTS.length} curated + ${GEN.length} generated · ${seated} seated venue maps) · 5 RBAC users · cash rail + schema v1.7 ready at ${now()}`);
+  console.log(`[seed] ${all.length} events (${EVENTS.length} curated incl. 8 lighthouses + ${MARKET_EVENTS.length} KE/NG/GH market anchors + ${GEN.length} generated · ${seated} seated venue maps) · ${5 + 64} RBAC users (incl. the 64-LOI promoter cohort) · cash rail + schema v2.1 ready at ${now()}`);
 }
 
 /** Boot path: destructive seed ONLY when the database is empty. `bun --hot`

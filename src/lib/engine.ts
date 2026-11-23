@@ -8,6 +8,17 @@ export const ENGINE_PORT = 3021;
 
 export type Role = "fan" | "promoter" | "staff" | "admin";
 
+/** The five-market map (P2-S3/S4/S5 — KE · NG · GH joined ZW · ZA, 2026-11-24). */
+export type MarketCode = "ZW" | "ZA" | "KE" | "NG" | "GH";
+
+export const MARKET_LABELS: Record<MarketCode, string> = {
+  ZW: "Zimbabwe",
+  ZA: "South Africa",
+  KE: "Kenya",
+  NG: "Nigeria",
+  GH: "Ghana",
+};
+
 export const ROLE_TOKENS: Record<Role, string> = {
   fan: "demo-fan",
   promoter: "demo-promoter",
@@ -70,8 +81,8 @@ export interface EventSummary {
   title: string;
   category: string;
   city: string;
-  country: "ZW" | "ZA";
-  market: "ZW" | "ZA";
+  country: MarketCode;
+  market: MarketCode;
   venue: string;
   starts_at: string;
   organizer: string;
@@ -120,6 +131,19 @@ export interface PriceQuote {
   fan_fee: number;
   payment_line: number;
   vat: number;
+  client_fee: number;
+  payments_margin: number;
+  /** P2-S7 (floor row 54): present when a validated promo code discounted
+   * this quote — `face` is the DISCOUNTED face, the promo_discount line
+   * carries the saving, list_face_minor the pre-code price. */
+  promo?: {
+    code: string;
+    kind: "PERCENT" | "FIXED_MINOR";
+    value: number;
+    funded_by: "PROMOTER" | "PLATFORM";
+    discount_minor: number;
+    list_face_minor: number;
+  };
 }
 
 export interface OrderView {
@@ -151,6 +175,78 @@ export interface QueueStatus {
   admitted_at: string | null;
   event: { slug: string; title: string };
   inventory_status: "tickets_available" | "all_tickets_held" | "tier_exhausted";
+}
+
+/* ---- P2-S7 (floor row 54): promo codes — the public validate + preview ---- */
+
+export interface PromoValidateResponse {
+  ok: true;
+  promo: {
+    code: string;
+    kind: "PERCENT" | "FIXED_MINOR";
+    value: number;
+    funded_by: "PROMOTER" | "PLATFORM";
+    discount_minor: number;
+    list_face_minor: number;
+  };
+  quote: PriceQuote;
+  formatted: { total: string; discount: string };
+}
+
+/* ---- P2-S7 (floor row 23): split-pay group checkout ---- */
+
+export interface GroupShareView {
+  share_id: string;
+  order_id: string;
+  state: "PENDING" | "PAYING" | "CAPTURED" | "RELEASED" | "REFUNDED";
+  payer_label: string;
+  tickets: number;
+  share_index: number;
+  shares_total: number;
+  shares_captured: number;
+  slice: {
+    list_face_minor: number;
+    face_minor: number;
+    fan_fee_minor: number;
+    vat_minor: number;
+    promo?: { code: string; discount_minor: number; funded_by: string };
+  };
+  rails: { id: string; label: string; total_minor: number }[];
+  event: { slug: string; title: string; venue: string; city: string; starts_at: string; cover: string; currency: string; market: string };
+  tier: { id: string; name: string; price_minor: number };
+  group_window_expires_at: string | null;
+  paid_at: string | null;
+  refunded_at: string | null;
+}
+
+export interface GroupView {
+  order_id: string;
+  state: "NEW" | "HELD" | "PAYMENT_PENDING" | "PAID_ISSUED" | "EXPIRED" | "REVERSED";
+  kind: "GROUP";
+  qty: number;
+  promo_code: string | null;
+  lead_user_id: string;
+  is_lead: boolean;
+  window_expires_at: string | null;
+  quote: PriceQuote | null;
+  captured_shares: number;
+  shares_total: number;
+  event: { slug: string; title: string; venue: string; city: string; starts_at: string; cover: string; currency: string; market: string };
+  tier: { id: string; name: string; price_minor: number };
+  shares: {
+    share_id: string;
+    share_index: number;
+    payer_label: string;
+    tickets: number;
+    state: GroupShareView["state"];
+    rail: string | null;
+    amount_minor: number | null;
+    paid_at: string | null;
+    claim_token?: string;
+    claim_url?: string;
+  }[];
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DisplayPass {
@@ -469,7 +565,7 @@ export interface FraudMetrics {
 export function fmtMinor(minor: number | null | undefined, ccy?: string): string {
   if (minor === null || minor === undefined) return "—";
   const currency = ccy ?? "USD";
-  const symbol = currency === "ZAR" ? "R" : "$";
+  const symbol = currency === "ZAR" ? "R" : currency === "KES" ? "KSh " : currency === "NGN" ? "₦" : currency === "GHS" ? "GH₵" : "$";
   return `${symbol}${(minor / 100).toFixed(2)}`;
 }
 
@@ -488,7 +584,39 @@ export function fmtTime(iso: string): string {
 
 export const LINE_LABELS: Record<string, string> = {
   face: "Ticket price",
+  promo_discount: "Promo code discount",
   fan_fee: "Service fee (8% cap)",
   payment_line: "Payment cost (rail + margin)",
-  vat: "VAT on fee (15%)",
+  vat: "VAT on fee (per market)",
+};
+
+/* ---- P2-S2: the resale marketplace (capped-price, ledger-exact) ---- */
+
+export interface ResaleListing {
+  listing_id: string;
+  right_id: string;
+  state: "LISTED" | "RESERVED" | "SOLD" | "CANCELLED";
+  event: { slug: string; title: string; city: string; venue: string; starts_at: string; cover: string; market: MarketCode; currency: string };
+  tier: { id: string; name: string; face_minor: number };
+  ask_minor: number;
+  face_minor: number;
+  cap_minor: number;
+  discount_pct: number;
+  seller_label: string;
+  chain_count: number;
+  from_price: { total_minor: number; rail: string; ccy: string } | null;
+  reserved_until: string | null;
+  buyer_order_id: string | null;
+  mine: boolean;
+  listed_at: string;
+}
+
+export interface ResaleMetrics {
+  policy: { cap_bps: number; cap_rule: string; resale_fee_bps: number; reserve_ttl_secs: number };
+  listings: { listed: number; reserved: number; sold: number; cancelled: number };
+  sold_count: number;
+  sold_gmv_minor: number;
+  platform_resale_fees_minor: number;
+  avg_ask_vs_face: number;
+  seller_payables_minor: number;
 };

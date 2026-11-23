@@ -57,7 +57,7 @@ function useLowData(): [boolean, () => void] {
   return [lowData, toggle];
 }
 
-function deviceToken(): string {
+export function deviceToken(): string {
   if (typeof window === "undefined") return "anon";
   let token = localStorage.getItem("th_device_token");
   if (!token) {
@@ -73,9 +73,9 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
   return (
     <button
       onClick={onOpen}
-      className="group text-left rounded-2xl overflow-hidden border border-[#3A2E1E] bg-[#2A2117] hover:border-[#F6C453]/60 hover:-translate-y-0.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#F6C453] focus-visible:outline-none"
+      className="group text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:border-[#F6C453]/60 hover:-translate-y-0.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
     >
-      <div className="relative aspect-[16/9] overflow-hidden bg-[#1A140D]">
+      <div className="th-photo relative aspect-[16/9] overflow-hidden bg-th-deep">
         <img
           src={event.cover}
           alt={`${event.title} — ${event.category} event in ${event.city}`}
@@ -83,30 +83,30 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
         <div className="absolute top-3 left-3 flex gap-2">
-          <span className="capitalize inline-flex items-center rounded-full border border-[#F6C453]/40 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-[#F6C453]">
+          <span className="capitalize inline-flex items-center rounded-full border border-[#F6C453]/40 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-th-gold">
             {event.category}
           </span>
-          <span className="inline-flex items-center rounded-full border border-[#FAF5EC]/25 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-[#FAF5EC]">
+          <span className="inline-flex items-center rounded-full border border-[#FAF5EC]/25 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-th-ink">
             {event.country}
           </span>
         </div>
       </div>
       <div className="p-4">
-        <p className="text-[11px] tracking-wider uppercase text-[#C9A96A] font-mono">
+        <p className="text-[11px] tracking-wider uppercase text-th-eyebrow font-mono">
           {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}
         </p>
-        <h3 className="mt-1 font-outfit text-lg font-semibold text-[#FAF5EC] leading-snug">{event.title}</h3>
-        <p className="mt-1 text-sm text-[#A89878] flex items-center gap-1">
+        <h3 className="mt-1 font-outfit text-lg font-semibold text-th-ink leading-snug">{event.title}</h3>
+        <p className="mt-1 text-sm text-th-muted flex items-center gap-1">
           <MapPin className="h-3.5 w-3.5" aria-hidden /> {event.venue}, {event.city}
         </p>
         <div className="mt-3 flex items-end justify-between">
           <div>
-            <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">All-in from</p>
-            <p className="font-outfit text-xl font-bold text-[#F6C453]">
+            <p className="text-[10px] uppercase tracking-wider text-th-faint">All-in from</p>
+            <p className="font-outfit text-xl font-bold text-th-gold">
               {fmtMinor(event.from_price?.total_minor ?? null, event.currency)}
             </p>
           </div>
-          <span className="text-xs text-[#A89878]">{event.tiers.length} price tier{event.tiers.length > 1 ? "s" : ""}</span>
+          <span className="text-xs text-th-muted">{event.tiers.length} price tier{event.tiers.length > 1 ? "s" : ""}</span>
         </div>
       </div>
     </button>
@@ -160,14 +160,14 @@ export function Discover({
             aria-pressed={city === c}
             className={`rounded-full px-3.5 py-1.5 text-sm border transition-colors ${
               city === c
-                ? "bg-[#F6C453] text-[#221A12] border-[#F6C453] font-semibold"
-                : "border-[#3A2E1E] text-[#C9B896] hover:border-[#F6C453]/50"
+                ? "bg-th-gold-fill text-th-on-gold border-th-gold-fill font-semibold"
+                : "border-th-line text-th-soft hover:border-[#F6C453]/50"
             }`}
           >
             {c}
           </button>
         ))}
-        <span className="mx-1 h-5 w-px bg-[#3A2E1E]" aria-hidden />
+        <span className="mx-1 h-5 w-px bg-th-pill" aria-hidden />
         {CATEGORIES.map((c) => (
           <button
             key={c.id}
@@ -175,8 +175,8 @@ export function Discover({
             aria-pressed={category === c.id}
             className={`rounded-full px-3.5 py-1.5 text-sm border transition-colors ${
               category === c.id
-                ? "bg-[#E8821E] text-[#221A12] border-[#E8821E] font-semibold"
-                : "border-[#3A2E1E] text-[#C9B896] hover:border-[#E8821E]/50"
+                ? "bg-th-warn-fill text-th-on-gold border-th-warn font-semibold"
+                : "border-th-line text-th-soft hover:border-[#E8821E]/50"
             }`}
           >
             {c.label}
@@ -187,12 +187,12 @@ export function Discover({
       {events === null && (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="rounded-2xl overflow-hidden border border-[#3A2E1E] bg-[#2A2117] animate-pulse">
-              <div className="aspect-[16/9] bg-[#241B12]" />
+            <div key={i} className="rounded-2xl overflow-hidden border border-th-line bg-th-surface animate-pulse">
+              <div className="aspect-[16/9] bg-th-sunken" />
               <div className="p-4 space-y-2">
-                <div className="h-3 w-1/3 rounded bg-[#241B12]" />
-                <div className="h-5 w-3/4 rounded bg-[#241B12]" />
-                <div className="h-3 w-1/2 rounded bg-[#241B12]" />
+                <div className="h-3 w-1/3 rounded bg-th-sunken" />
+                <div className="h-5 w-3/4 rounded bg-th-sunken" />
+                <div className="h-3 w-1/2 rounded bg-th-sunken" />
               </div>
             </div>
           ))}
@@ -200,8 +200,8 @@ export function Discover({
       )}
 
       {error && (
-        <Card className="border-[#E8505A]/40 bg-[#2A2117]">
-          <CardContent className="p-4 text-sm text-[#F0A8AC]">
+        <Card className="border-[#E8505A]/40 bg-th-surface">
+          <CardContent className="p-4 text-sm text-th-danger-soft">
             {error} — <button className="underline" onClick={() => void load()}>retry</button>
           </CardContent>
         </Card>
@@ -210,13 +210,13 @@ export function Discover({
       {events !== null && !error && (
         <>
           <div className="flex items-center justify-between mb-3">
-            <p className="text-sm text-[#8A7A5C]">
+            <p className="text-sm text-th-faint">
               {events.length} live event{events.length === 1 ? "" : "s"} on sale · Zimbabwe + South Africa
             </p>
             <button
               onClick={toggleLowData}
               className={`text-xs rounded-full border px-3 py-1 transition-colors ${
-                lowData ? "border-[#2E9C83] text-[#2E9C83]" : "border-[#3A2E1E] text-[#8A7A5C]"
+                lowData ? "border-th-ok text-th-ok" : "border-th-line text-th-faint"
               }`}
               title="Low-data mode: strip imagery on first load (view 12)"
             >
@@ -244,12 +244,15 @@ export function EventScreen({
   slug,
   onBack,
   onStartCheckout,
+  onStartGroupCheckout,
   initialEvent = null,
   initialPreview = null,
 }: {
   slug: string;
   onBack: () => void;
-  onStartCheckout: (event: EventDetail, tier: Tier, qty: number) => void;
+  onStartCheckout: (event: EventDetail, tier: Tier, qty: number, promoCode?: string) => void;
+  /** P2-S7 (floor row 23): the group entry — split the payment 4–10 */
+  onStartGroupCheckout: (event: EventDetail, tier: Tier, qty: number, promoCode?: string) => void;
   /** SSR: server-fetched event — the page paints server-side (S2 acceptance) */
   initialEvent?: EventDetail | null;
   /** SSR: server-fetched all-in preview for the first tier / default rail / qty 1 */
@@ -260,6 +263,12 @@ export function EventScreen({
   const [qty, setQty] = useState(2);
   const [preview, setPreview] = useState<PriceQuote | null>(initialEvent ? initialPreview : null);
   const [railId, setRailId] = useState<string | null>(initialEvent?.rails[0]?.id ?? null);
+  // P2-S7 (floor row 54): the promo entry — validate before a cent is shown;
+  // refusals render with their names (never a silent no-discount)
+  const [promoInput, setPromoInput] = useState("");
+  const [promoCode, setPromoCode] = useState("");
+  const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
 
   useEffect(() => {
     if (initialEvent && initialEvent.slug === slug) return; // SSR data already on screen
@@ -285,7 +294,7 @@ export function EventScreen({
       try {
         const data = await engineFetch<{ quote: PriceQuote }>("/api/pricing/preview", {
           method: "POST",
-          body: { slug: event.slug, tier_id: tierId, qty, rail: railId },
+          body: { slug: event.slug, tier_id: tierId, qty, rail: railId, ...(promoCode ? { promo_code: promoCode } : {}) },
         });
         if (!cancelled) setPreview(data.quote);
       } catch {
@@ -293,11 +302,31 @@ export function EventScreen({
       }
     })();
     return () => { cancelled = true; };
-  }, [event, tierId, qty, railId]);
+  }, [event, tierId, qty, railId, promoCode]);
+
+  /** Validate + apply a code: the honest answer renders either way. */
+  const applyPromo = async () => {
+    if (!event || !tierId || !promoInput.trim()) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const data = await engineFetch<{ promo: { code: string }; formatted: { discount: string } }>("/api/promos/validate", {
+        method: "POST",
+        body: { event_slug: event.slug, tier_id: tierId, qty, code: promoInput.trim() },
+      });
+      setPromoCode(data.promo.code);
+      setPromoMsg({ ok: true, text: `${data.promo.code} applied — you save ${data.formatted.discount} at this quantity.` });
+    } catch (e) {
+      setPromoCode("");
+      setPromoMsg({ ok: false, text: e instanceof EngineError ? e.message : "That code could not be applied." });
+    } finally {
+      setPromoBusy(false);
+    }
+  };
 
   if (!event) {
     return (
-      <div className="rounded-2xl border border-[#3A2E1E] bg-[#2A2117] p-10 flex items-center justify-center text-[#8A7A5C]">
+      <div className="rounded-2xl border border-th-line bg-th-surface p-10 flex items-center justify-center text-th-faint">
         <Loader2 className="h-5 w-5 animate-spin mr-2" aria-hidden /> Loading event…
       </div>
     );
@@ -310,49 +339,49 @@ export function EventScreen({
     <div>
       <button
         onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-sm text-[#C9B896] hover:text-[#F6C453] mb-4"
+        className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden /> All events
       </button>
 
-      <div className="rounded-2xl overflow-hidden border border-[#3A2E1E]">
-        <div className="relative aspect-[21/9] max-h-72 bg-[#1A140D]">
+      <div className="rounded-2xl overflow-hidden border border-th-line">
+        <div className="th-photo relative aspect-[21/9] max-h-72 bg-th-deep">
             <img src={event.cover} alt={`${event.title} cover art`} className="h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#221A12] via-transparent to-transparent" />
           <div className="absolute bottom-4 left-5 right-5">
             <div className="flex flex-wrap gap-2 mb-2">
-              <Badge className="bg-[#F6C453] text-[#221A12] border-0 hover:bg-[#F6C453] capitalize">{event.category}</Badge>
-              <Badge variant="outline" className="border-[#FAF5EC]/30 text-[#FAF5EC] bg-[#221A12]/60">{event.market === "ZW" ? "Zimbabwe" : "South Africa"}</Badge>
-              <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] bg-[#221A12]/60">ON SALE</Badge>
+              <Badge className="bg-th-gold-fill text-th-on-gold border-0 hover:bg-th-gold-fill capitalize">{event.category}</Badge>
+              <Badge variant="outline" className="border-[#FAF5EC]/30 text-th-ink bg-[#221A12]/60">{event.market === "ZW" ? "Zimbabwe" : "South Africa"}</Badge>
+              <Badge variant="outline" className="border-[#2E9C83]/60 text-th-ok bg-[#221A12]/60">ON SALE</Badge>
             </div>
-            <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-[#FAF5EC]">{event.title}</h1>
+            <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-th-ink">{event.title}</h1>
           </div>
         </div>
       </div>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_380px]">
         <div>
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#C9B896] mb-4">
-            <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-[#F6C453]" aria-hidden /> {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}</span>
-            <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4 text-[#F6C453]" aria-hidden /> {event.venue}, {event.city}</span>
-            <span className="inline-flex items-center gap-1.5"><User className="h-4 w-4 text-[#F6C453]" aria-hidden /> {event.organizer}</span>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-th-soft mb-4">
+            <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-th-gold" aria-hidden /> {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}</span>
+            <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4 text-th-gold" aria-hidden /> {event.venue}, {event.city}</span>
+            <span className="inline-flex items-center gap-1.5"><User className="h-4 w-4 text-th-gold" aria-hidden /> {event.organizer}</span>
           </div>
-          <p className="text-[#A89878] leading-relaxed max-w-2xl">{event.description}</p>
+          <p className="text-th-muted leading-relaxed max-w-2xl">{event.description}</p>
 
           {/* Venue zones + map (S2: the event page shows zones, tiers and the
               all-in preview — floor I rows 2–3: interactive seat maps are the
               TM-parity floor; the clean venue-map JSON is the day-one format) */}
-          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-[#FAF5EC]">Venue zones</h2>
-          <div className="rounded-xl border border-[#3A2E1E] bg-[#2A2117] p-4">
+          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">Venue zones</h2>
+          <div className="rounded-xl border border-th-line bg-th-surface p-4">
             <div className="flex flex-wrap gap-2 mb-3">
               {event.zones.map((z) => (
-                <span key={z.id} className="rounded-full border border-[#F6C453]/40 bg-[#F6C453]/10 px-3 py-1 text-xs text-[#F6C453]">
+                <span key={z.id} className="rounded-full border border-[#F6C453]/40 bg-[#F6C453]/10 px-3 py-1 text-xs text-th-gold">
                   {z.name}
                 </span>
               ))}
             </div>
             {event.venue_map ? (
-              <div className="text-xs text-[#A89878] space-y-1">
+              <div className="text-xs text-th-muted space-y-1">
                 <p>
                   {event.venue_map.kind === "seated" ? "Seated house" : "General admission"} ·
                   venue map v{event.venue_map.version} · {event.venue_map.sections.length} section
@@ -361,7 +390,7 @@ export function EventScreen({
                 <div className="flex flex-wrap gap-x-5 gap-y-1 mt-1">
                   {event.venue_map.sections.map((s) => (
                     <span key={s.id}>
-                      <span className="text-[#C9B896]">{s.name}</span>
+                      <span className="text-th-soft">{s.name}</span>
                       {s.kind === "seated" && s.rows && s.seats_per_row
                         ? ` — ${s.rows} rows × ${s.seats_per_row} seats`
                         : " — standing"}
@@ -371,11 +400,11 @@ export function EventScreen({
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-[#8A7A5C]">No venue map published.</p>
+              <p className="text-xs text-th-faint">No venue map published.</p>
             )}
           </div>
 
-          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-[#FAF5EC]">Price tiers</h2>
+          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">Price tiers</h2>
           <div className="space-y-2.5">
             {event.tiers.map((t) => (
               <button
@@ -385,18 +414,18 @@ export function EventScreen({
                 disabled={t.remaining <= 0}
                 className={`w-full text-left rounded-xl border p-4 transition-colors disabled:opacity-40 ${
                   tierId === t.id
-                    ? "border-[#F6C453] bg-[#F6C453]/10"
-                    : "border-[#3A2E1E] bg-[#2A2117] hover:border-[#F6C453]/50"
+                    ? "border-th-gold-fill bg-[#F6C453]/10"
+                    : "border-th-line bg-th-surface hover:border-[#F6C453]/50"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-[#FAF5EC]">{t.name}</p>
-                    <p className="text-xs text-[#8A7A5C] mt-0.5">
+                    <p className="font-medium text-th-ink">{t.name}</p>
+                    <p className="text-xs text-th-faint mt-0.5">
                       {t.remaining > 0 ? `${t.remaining} available · max ${t.per_order_limit} per order` : "Sold out"}
                     </p>
                   </div>
-                  <p className="font-outfit text-lg font-bold text-[#F6C453]">{fmtMinor(t.price_minor, event.currency)}</p>
+                  <p className="font-outfit text-lg font-bold text-th-gold">{fmtMinor(t.price_minor, event.currency)}</p>
                 </div>
               </button>
             ))}
@@ -405,10 +434,10 @@ export function EventScreen({
 
         {/* sticky purchase panel */}
         <div className="lg:sticky lg:top-24 h-fit">
-          <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <Card className="border-th-line bg-th-surface">
             <CardContent className="p-5">
-              <h3 className="font-outfit text-base font-semibold text-[#FAF5EC] mb-3">All-in price preview</h3>
-              <p className="text-[11px] text-[#8A7A5C] mb-3">
+              <h3 className="font-outfit text-base font-semibold text-th-ink mb-3">All-in price preview</h3>
+              <p className="text-[11px] text-th-faint mb-3">
                 Itemized before checkout — drip pricing is rejected (view 12). Payment cost varies by rail:
               </p>
               <div className="flex flex-wrap gap-1.5 mb-4">
@@ -418,7 +447,7 @@ export function EventScreen({
                     onClick={() => setRailId(r.id)}
                     aria-pressed={railId === r.id}
                     className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                      railId === r.id ? "border-[#F6C453] text-[#F6C453] bg-[#F6C453]/10" : "border-[#3A2E1E] text-[#8A7A5C]"
+                      railId === r.id ? "border-th-gold-fill text-th-gold bg-[#F6C453]/10" : "border-th-line text-th-faint"
                     }`}
                   >
                     {r.id}
@@ -427,44 +456,86 @@ export function EventScreen({
               </div>
 
               <div className="flex items-center justify-between mb-4">
-                <span className="text-sm text-[#C9B896]">Tickets</span>
+                <span className="text-sm text-th-soft">Tickets</span>
                 <div className="flex items-center gap-3">
                   <Button
-                    variant="outline" size="icon" className="h-8 w-8 border-[#3A2E1E] text-[#FAF5EC] hover:bg-[#F6C453]/10"
+                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-[#F6C453]/10"
                     onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity"
                   >–</Button>
-                  <span className="font-outfit text-lg font-bold w-6 text-center text-[#FAF5EC]">{qty}</span>
+                  <span className="font-outfit text-lg font-bold w-6 text-center text-th-ink">{qty}</span>
                   <Button
-                    variant="outline" size="icon" className="h-8 w-8 border-[#3A2E1E] text-[#FAF5EC] hover:bg-[#F6C453]/10"
+                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-[#F6C453]/10"
                     onClick={() => setQty(Math.min(tier?.per_order_limit ?? 4, qty + 1))} aria-label="Increase quantity"
                   >+</Button>
                 </div>
               </div>
 
               {preview && (
-                <div className="rounded-xl bg-[#221A12] border border-[#3A2E1E] p-4 space-y-1.5">
+                <div className="rounded-xl bg-th-bg border border-th-line p-4 space-y-1.5">
                   {preview.lines.map((l) => (
                     <div key={l.label} className="flex justify-between text-sm">
-                      <span className="text-[#A89878]">{LINE_LABELS[l.label] ?? l.label}{l.label === "face" ? ` × ${preview.qty}` : ""}</span>
-                      <span className="text-[#FAF5EC] font-mono">{fmtMinor(l.amount, preview.ccy)}</span>
+                      <span className={l.label === "promo_discount" ? "text-th-gold" : "text-th-muted"}>
+                        {LINE_LABELS[l.label] ?? l.label}{l.label === "face" ? ` × ${preview.qty}` : ""}
+                      </span>
+                      <span className={`${l.label === "promo_discount" ? "text-th-ok" : "text-th-ink"} font-mono`}>{fmtMinor(l.amount, preview.ccy)}</span>
                     </div>
                   ))}
-                  <Separator className="bg-[#3A2E1E] my-2" />
+                  <Separator className="bg-th-pill my-2" />
                   <div className="flex justify-between items-baseline">
-                    <span className="text-sm font-semibold text-[#FAF5EC]">Total, all-in</span>
-                    <span className="font-outfit text-2xl font-bold text-[#F6C453]">{fmtMinor(preview.total, preview.ccy)}</span>
+                    <span className="text-sm font-semibold text-th-ink">Total, all-in</span>
+                    <span className="font-outfit text-2xl font-bold text-th-gold">{fmtMinor(preview.total, preview.ccy)}</span>
                   </div>
                 </div>
               )}
 
+              {/* P2-S7 (floor row 54): the promo entry — validate + apply, honest refusals */}
+              <div className="mt-3">
+                {promoCode ? (
+                  <div className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${promoMsg?.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10 text-th-ok" : ""}`}>
+                    <span className="font-mono">{promoCode} applied</span>
+                    <button className="underline underline-offset-2 hover:text-th-danger" onClick={() => { setPromoCode(""); setPromoInput(""); setPromoMsg(null); }}>
+                      remove
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex gap-2">
+                      <Input
+                        value={promoInput}
+                        onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                        placeholder="Promo code"
+                        className="bg-th-bg border-th-line text-th-ink font-mono flex-1 h-9"
+                        aria-label="Promo code"
+                      />
+                      <Button variant="outline" className="border-th-line text-th-soft hover:text-th-gold h-9" disabled={promoBusy || !promoInput.trim()} onClick={() => void applyPromo()}>
+                        {promoBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : "Apply"}
+                      </Button>
+                    </div>
+                    {promoMsg && !promoMsg.ok && (
+                      <p className="mt-1.5 text-[11px] text-th-danger-soft" role="alert">{promoMsg.text}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <Button
-                className="w-full mt-4 bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11"
+                className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11"
                 disabled={soldOut || !tier}
-                onClick={() => event && tier && onStartCheckout(event, tier, qty)}
+                onClick={() => event && tier && onStartCheckout(event, tier, qty, promoCode || undefined)}
               >
                 {soldOut ? "Sold out" : <><Ticket className="h-4 w-4 mr-2" aria-hidden /> Hold {qty} ticket{qty > 1 ? "s" : ""} — 8 min</>}
               </Button>
-              <p className="mt-3 text-[11px] leading-relaxed text-[#8A7A5C] flex items-start gap-1.5">
+
+              {/* P2-S7 (floor row 23): the group entry — split the payment */}
+              <Button
+                variant="outline"
+                className="w-full mt-2 border-th-line text-th-soft hover:text-th-gold hover:border-[#F6C453]/50 h-11"
+                disabled={soldOut || !tier}
+                onClick={() => event && tier && onStartGroupCheckout(event, tier, Math.max(4, qty), promoCode || undefined)}
+              >
+                <Users className="h-4 w-4 mr-2" aria-hidden /> Buy for a group (4–10) — split the payment
+              </Button>
+              <p className="mt-3 text-[11px] leading-relaxed text-th-faint flex items-start gap-1.5">
                 <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />
                 Server-authoritative hold with a captcha gate and a live 8-minute countdown. Nothing is reserved until the server confirms.
               </p>
@@ -494,6 +565,7 @@ export function Checkout({
   event,
   tier,
   initialQty,
+  promoCode,
   onDone,
   onCancel,
   onOrderUpdated,
@@ -501,6 +573,10 @@ export function Checkout({
   event: EventDetail;
   tier: Tier;
   initialQty: number;
+  /** P2-S7 (floor row 54): the validated code rides the order; the discount
+   * freezes into the quote at the intent step (the same two-step as the
+   * preview — the battery re-fires with the money on the line). */
+  promoCode?: string;
   onDone: (order: OrderView) => void;
   onCancel: () => void;
   onOrderUpdated?: (order: OrderView) => void;
@@ -521,9 +597,9 @@ export function Checkout({
     setBusy(true);
     setError(null);
     try {
-      const data = await engineFetch<{ queued: boolean; order?: OrderView; queue_ticket_id?: string; position?: number; order_id?: string }>("/api/orders", {
+      const data = await engineFetch<{ queued: boolean; order?: OrderView; queue_ticket_id?: string; position?: number; order_id?: string; fraud_flagged?: boolean }>("/api/orders", {
         method: "POST",
-        body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken() },
+        body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken(), ...(promoCode ? { promo_code: promoCode } : {}) },
       });
       if (data.queued && data.queue_ticket_id) {
         // virtual waiting room (view 14 S3 / view 28): entry number recorded,
@@ -539,7 +615,7 @@ export function Checkout({
     } finally {
       setBusy(false);
     }
-  }, [event.slug, tier.id, initialQty]);
+  }, [event.slug, tier.id, initialQty, promoCode]);
 
   useEffect(() => {
     if (!order) void startOrder();
@@ -693,21 +769,21 @@ export function Checkout({
       if (queueStatus?.state === "CANCELLED") {
         return (
           <div className="max-w-xl mx-auto">
-            <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-[#C9B896] hover:text-[#F6C453] mb-4">
+            <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4">
               <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
             </button>
-            <Card className="border-[#3A2E1E] bg-[#2A2117]">
+            <Card className="border-th-line bg-th-surface">
               <CardContent className="p-8 text-center">
-                <XCircle className="h-12 w-12 text-[#E8505A] mx-auto mb-3" aria-hidden />
-                <h2 className="font-outfit text-2xl font-bold text-[#FAF5EC]">Sold out</h2>
-                <p className="text-sm text-[#A89878] mt-2 max-w-sm mx-auto">
+                <XCircle className="h-12 w-12 text-th-danger mx-auto mb-3" aria-hidden />
+                <h2 className="font-outfit text-2xl font-bold text-th-ink">Sold out</h2>
+                <p className="text-sm text-th-muted mt-2 max-w-sm mx-auto">
                   The queue closed — every seat for {event.title} is sold and nothing was returned.
                   Your place was kept to the end; you were never charged.
                 </p>
-                <p className="text-[11px] font-mono text-[#6E6148] mt-3">
+                <p className="text-[11px] font-mono text-th-ghost mt-3">
                   entry #{queue.entryNumber} · queue closed by the sold-out sweep (Smart Queue, view 28)
                 </p>
-                <Button className="mt-5 bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" onClick={onCancel}>
+                <Button className="mt-5 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={onCancel}>
                   Back to event
                 </Button>
               </CardContent>
@@ -727,11 +803,11 @@ export function Checkout({
             : "Tickets are being released in waves. Admission is randomized — your place is saved.";
       return (
         <div className="max-w-xl mx-auto">
-          <Card className="border-[#3A2E1E] bg-[#2A2117] overflow-hidden">
+          <Card className="border-th-line bg-th-surface overflow-hidden">
             <div className="h-1 bg-gradient-to-r from-[#E8821E] via-[#F6C453] to-[#E8821E]" aria-hidden />
             <CardContent className="p-8 text-center">
-              <p className="text-[11px] uppercase tracking-widest text-[#8A7A5C] mb-1">Virtual waiting room</p>
-              <h2 className="font-outfit text-xl font-bold text-[#FAF5EC] mb-6">{event.title}</h2>
+              <p className="text-[11px] uppercase tracking-widest text-th-faint mb-1">Virtual waiting room</p>
+              <h2 className="font-outfit text-xl font-bold text-th-ink mb-6">{event.title}</h2>
               <div className="relative mx-auto mb-4 h-28 w-28" aria-hidden>
                 <motion.span
                   className="absolute inset-0 rounded-full border-2 border-[#F6C453]/40"
@@ -739,51 +815,51 @@ export function Checkout({
                   transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
                   style={{ display: "block" }}
                 />
-                <span className="absolute inset-3 rounded-full bg-[#221A12] border border-[#3A2E1E] flex items-center justify-center">
+                <span className="absolute inset-3 rounded-full bg-th-bg border border-th-line flex items-center justify-center">
                   {queueStatus ? (
-                    <span className="font-outfit text-4xl font-bold text-[#F6C453]">{position}</span>
+                    <span className="font-outfit text-4xl font-bold text-th-gold">{position}</span>
                   ) : (
-                    <Loader2 className="h-6 w-6 animate-spin text-[#8A7A5C]" />
+                    <Loader2 className="h-6 w-6 animate-spin text-th-faint" />
                   )}
                 </span>
               </div>
               <div aria-live="polite">
-                <p className="text-sm text-[#C9B896]">
+                <p className="text-sm text-th-soft">
                   {queueStatus ? (
-                    <>Your position in line: <span className="font-semibold text-[#FAF5EC]">{position}</span>
+                    <>Your position in line: <span className="font-semibold text-th-ink">{position}</span>
                       {waitingTotal > 0 && <> of {waitingTotal} waiting</>}</>
                   ) : (
                     "Saving your place…"
                   )}
                 </p>
               </div>
-              <div className="mt-5 rounded-xl border border-[#E8821E]/30 bg-[#E8821E]/10 p-3.5 text-sm text-[#F2C48D] flex items-start gap-2.5 text-left">
+              <div className="mt-5 rounded-xl border border-[#E8821E]/30 bg-[#E8821E]/10 p-3.5 text-sm text-th-warn-soft flex items-start gap-2.5 text-left">
                 <Hourglass className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
                 <span>{inventoryLine}</span>
               </div>
-              <p className="mt-4 text-xs text-[#8A7A5C] flex items-center justify-center gap-1.5">
+              <p className="mt-4 text-xs text-th-faint flex items-center justify-center gap-1.5">
                 <Users className="h-3.5 w-3.5" aria-hidden />
                 Entry #{queue.entryNumber} — admission order is randomized: arriving first doesn&apos;t decide who gets in (fair queue, view 28).
               </p>
-              <p className="mt-2 text-[11px] text-[#6E6148]">
+              <p className="mt-2 text-[11px] text-th-ghost">
                 Keep this tab open — your place is held on the server. Low-data friendly: a ~1 KB status check every few seconds.
               </p>
               <button
                 onClick={onCancel}
-                className="mt-5 text-xs text-[#8A7A5C] underline underline-offset-2 hover:text-[#C9B896]"
+                className="mt-5 text-xs text-th-faint underline underline-offset-2 hover:text-th-soft"
               >
                 Leave queue (your place is not transferable)
               </button>
             </CardContent>
           </Card>
-          {error && <p className="mt-3 text-center text-sm text-[#F0A8AC]">{error.message}</p>}
+          {error && <p className="mt-3 text-center text-sm text-th-danger-soft">{error.message}</p>}
         </div>
       );
     }
     return (
-      <div className="max-w-lg mx-auto rounded-2xl border border-[#3A2E1E] bg-[#2A2117] p-10 text-center text-[#8A7A5C]">
+      <div className="max-w-lg mx-auto rounded-2xl border border-th-line bg-th-surface p-10 text-center text-th-faint">
         <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" aria-hidden /> Creating order intent…
-        {error && <p className="mt-3 text-sm text-[#F0A8AC]">{error.message}</p>}
+        {error && <p className="mt-3 text-sm text-th-danger-soft">{error.message}</p>}
       </div>
     );
   }
@@ -792,28 +868,28 @@ export function Checkout({
 
   return (
     <div className="max-w-xl mx-auto">
-      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-[#C9B896] hover:text-[#F6C453] mb-4">
+      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4">
         <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
       </button>
 
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardContent className="p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3 mb-1">
             <div>
-              <h2 className="font-outfit text-xl font-bold text-[#FAF5EC]">{event.title}</h2>
-              <p className="text-sm text-[#8A7A5C]">{tier.name} × {order.qty} · {event.city}</p>
+              <h2 className="font-outfit text-xl font-bold text-th-ink">{event.title}</h2>
+              <p className="text-sm text-th-faint">{tier.name} × {order.qty} · {event.city}</p>
             </div>
-            <Badge variant="outline" className="border-[#F6C453]/50 text-[#F6C453] font-mono">
+            <Badge variant="outline" className="border-[#F6C453]/50 text-th-gold font-mono">
               {order.state}
             </Badge>
           </div>
-          <p className="text-[11px] font-mono text-[#6E6148] mb-4">corr: {order.correlation_id}</p>
+          <p className="text-[11px] font-mono text-th-ghost mb-4">corr: {order.correlation_id}</p>
 
           {error && (
             <div className={`rounded-lg border p-3 mb-4 text-sm ${
               error.code === "QUEUED"
-                ? "border-[#E8821E]/50 bg-[#E8821E]/10 text-[#F2C48D]"
-                : "border-[#E8505A]/50 bg-[#E8505A]/10 text-[#F0A8AC]"
+                ? "border-[#E8821E]/50 bg-[#E8821E]/10 text-th-warn-soft"
+                : "border-[#E8505A]/50 bg-[#E8505A]/10 text-th-danger-soft"
             }`} role="alert">
               {error.message}
             </div>
@@ -821,23 +897,23 @@ export function Checkout({
 
           {order.state === "NEW" && captcha && (
             <div>
-              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 mb-4">
-                <p className="text-sm text-[#C9B896] mb-3 flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#2E9C83]" aria-hidden /> Captcha gate — prove you are human
+              <div className="rounded-xl border border-th-line bg-th-bg p-4 mb-4">
+                <p className="text-sm text-th-soft mb-3 flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-th-ok" aria-hidden /> Captcha gate — prove you are human
                 </p>
                 <div className="flex gap-2">
-                  <span className="font-mono text-lg text-[#FAF5EC] bg-[#2A2117] border border-[#3A2E1E] rounded-lg px-4 py-2">{captcha.question}</span>
+                  <span className="font-mono text-lg text-th-ink bg-th-surface border border-th-line rounded-lg px-4 py-2">{captcha.question}</span>
                   <Input
                     value={answer}
                     onChange={(e) => setAnswer(e.target.value)}
                     placeholder="Answer"
-                    className="bg-[#2A2117] border-[#3A2E1E] text-[#FAF5EC] w-28 font-mono"
+                    className="bg-th-surface border-th-line text-th-ink w-28 font-mono"
                     aria-label="Captcha answer"
                     inputMode="numeric"
                   />
                 </div>
               </div>
-              <Button className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
+              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Timer className="h-4 w-4 mr-2" aria-hidden />}
                 Place server-authoritative hold
               </Button>
@@ -848,19 +924,19 @@ export function Checkout({
             <div>
               <div className="rounded-xl border border-[#E8821E]/40 bg-[#E8821E]/10 p-4 mb-4">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-semibold text-[#F2C48D] flex items-center gap-2">
+                  <span className="text-sm font-semibold text-th-warn-soft flex items-center gap-2">
                     <Clock className="h-4 w-4" aria-hidden /> Seats held — complete payment in
                   </span>
-                  <span className={`font-mono text-2xl font-bold ${holdRemaining < 60 ? "text-[#E8505A]" : "text-[#F6C453]"}`}>
+                  <span className={`font-mono text-2xl font-bold ${holdRemaining < 60 ? "text-th-danger" : "text-th-gold"}`}>
                     {Math.floor(holdRemaining / 60)}:{String(holdRemaining % 60).padStart(2, "0")}
                   </span>
                 </div>
-                <Progress value={(holdRemaining / 480) * 100} className="h-1.5 bg-[#221A12]" />
-                <p className="text-[11px] text-[#C9A96A] mt-2">TTL expiry reclaims inventory automatically — zero oversell (view 12).</p>
+                <Progress value={(holdRemaining / 480) * 100} className="h-1.5 bg-th-bg" />
+                <p className="text-[11px] text-th-eyebrow mt-2">TTL expiry reclaims inventory automatically — zero oversell (view 12).</p>
               </div>
 
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-[#8A7A5C] mb-2">Payment rails for {event.market === "ZW" ? "Zimbabwe (USD)" : "South Africa (ZAR)"} — Rule R2</p>
+                <p className="text-[11px] uppercase tracking-wider text-th-faint mb-2">Payment rails for {event.market === "ZW" ? "Zimbabwe (USD)" : "South Africa (ZAR)"} — Rule R2</p>
                 <div className="space-y-2 mb-4">
                   {event.rails.map((r) => (
                     <button
@@ -868,21 +944,21 @@ export function Checkout({
                       onClick={() => setRail(r.id)}
                       aria-pressed={rail === r.id}
                       className={`w-full text-left rounded-xl border p-3 transition-colors ${
-                        rail === r.id ? "border-[#F6C453] bg-[#F6C453]/10" : "border-[#3A2E1E] hover:border-[#F6C453]/50"
+                        rail === r.id ? "border-th-gold-fill bg-[#F6C453]/10" : "border-th-line hover:border-[#F6C453]/50"
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-[#FAF5EC] flex items-center gap-2">
-                          <Banknote className="h-4 w-4 text-[#F6C453]" aria-hidden /> {r.label}
+                        <span className="text-sm font-medium text-th-ink flex items-center gap-2">
+                          <Banknote className="h-4 w-4 text-th-gold" aria-hidden /> {r.label}
                         </span>
-                        <span className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{r.method}</span>
+                        <span className="text-[10px] uppercase tracking-wider text-th-faint">{r.method}</span>
                       </div>
                     </button>
                   ))}
                 </div>
               </div>
 
-              <Button className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" disabled={busy} onClick={() => void createIntent()}>
+              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy} onClick={() => void createIntent()}>
                 <Wallet className="h-4 w-4 mr-2" aria-hidden /> Pay {quote ? fmtMinor(quote.total, quote.ccy) : ""} via {rail}
               </Button>
             </div>
@@ -891,42 +967,42 @@ export function Checkout({
           {order.state === "PAYMENT_PENDING" && (
             <div>
               <div className="rounded-xl border border-[#F6C453]/40 bg-[#F6C453]/10 p-4 mb-4">
-                <p className="text-sm font-semibold text-[#F6C453] flex items-center gap-2 mb-1">
+                <p className="text-sm font-semibold text-th-gold flex items-center gap-2 mb-1">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Awaiting PSP confirmation via {order.intent?.rail}
                 </p>
-                <p className="text-[11px] text-[#C9A96A]">
+                <p className="text-[11px] text-th-eyebrow">
                   provider txn <span className="font-mono">{order.intent?.provider_txn_id}</span> · admission is valid only after a signed webhook + atomic ledger commit (view 28).
                 </p>
               </div>
-              <p className="text-xs text-[#8A7A5C] mb-2">Sandbox PSP console — simulate provider outcomes:</p>
+              <p className="text-xs text-th-faint mb-2">Sandbox PSP console — simulate provider outcomes:</p>
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] hover:bg-[#2E9C83]/10" disabled={busy} onClick={() => void sandboxPay("approve")}>
+                <Button variant="outline" className="border-[#2E9C83]/60 text-th-ok hover:bg-[#2E9C83]/10" disabled={busy} onClick={() => void sandboxPay("approve")}>
                   <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden /> Approve
                 </Button>
-                <Button variant="outline" className="border-[#E8505A]/60 text-[#E8505A] hover:bg-[#E8505A]/10" disabled={busy} onClick={() => void sandboxPay("decline")}>
+                <Button variant="outline" className="border-[#E8505A]/60 text-th-danger hover:bg-[#E8505A]/10" disabled={busy} onClick={() => void sandboxPay("decline")}>
                   <XCircle className="h-4 w-4 mr-1.5" aria-hidden /> Decline
                 </Button>
-                <Button variant="outline" className="border-[#E8821E]/60 text-[#E8821E] hover:bg-[#E8821E]/10" disabled={busy} onClick={() => void sandboxPay("delayed")}>
+                <Button variant="outline" className="border-[#E8821E]/60 text-th-warn hover:bg-[#E8821E]/10" disabled={busy} onClick={() => void sandboxPay("delayed")}>
                   <Zap className="h-4 w-4 mr-1.5" aria-hidden /> Delayed (EcoCash)
                 </Button>
-                <Button variant="outline" className="border-[#C9A96A]/60 text-[#C9B896] hover:bg-[#C9A96A]/10" disabled={busy} onClick={() => void sandboxPay("duplicate")}>
+                <Button variant="outline" className="border-[#C9A96A]/60 text-th-soft hover:bg-[#C9A96A]/10" disabled={busy} onClick={() => void sandboxPay("duplicate")}>
                   <RefreshCcw className="h-4 w-4 mr-1.5" aria-hidden /> Duplicate replay
                 </Button>
               </div>
-              {sandboxMsg && <p className="mt-3 text-xs text-[#C9A96A] bg-[#221A12] border border-[#3A2E1E] rounded-lg p-3">{sandboxMsg}</p>}
+              {sandboxMsg && <p className="mt-3 text-xs text-th-eyebrow bg-th-bg border border-th-line rounded-lg p-3">{sandboxMsg}</p>}
             </div>
           )}
 
           {order.state === "PAID_ISSUED" && (
             <div>
               <div className="rounded-xl border border-[#2E9C83]/50 bg-[#2E9C83]/10 p-4 mb-4 text-center">
-                <CheckCircle2 className="h-10 w-10 text-[#2E9C83] mx-auto mb-2" aria-hidden />
-                <p className="font-outfit text-lg font-bold text-[#2E9C83]">PAID / ISSUED</p>
-                <p className="text-xs text-[#C9B896] mt-1">
+                <CheckCircle2 className="h-10 w-10 text-th-ok mx-auto mb-2" aria-hidden />
+                <p className="font-outfit text-lg font-bold text-th-ok">PAID / ISSUED</p>
+                <p className="text-xs text-th-soft mt-1">
                   Signed webhook verified → ledger committed atomically → {order.passes.length} pass{order.passes.length > 1 ? "es" : ""} issued.
                 </p>
               </div>
-              <Button className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" onClick={() => onDone(order)}>
+              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={() => onDone(order)}>
                 <QrCode className="h-4 w-4 mr-2" aria-hidden /> View my pass{order.passes.length > 1 ? "es" : ""}
               </Button>
             </div>
@@ -934,26 +1010,26 @@ export function Checkout({
 
           {(order.state === "EXPIRED" || order.state === "REVERSED") && (
             <div className="rounded-xl border border-[#E8505A]/50 bg-[#E8505A]/10 p-4 mb-4 text-center">
-              <XCircle className="h-10 w-10 text-[#E8505A] mx-auto mb-2" aria-hidden />
-              <p className="font-outfit text-lg font-bold text-[#E8505A]">{order.state}</p>
-              <p className="text-xs text-[#C9B896] mt-1">Release policy is explicit — no duplicate consumption. Start a new order if you still want tickets.</p>
-              <Button variant="outline" className="mt-3 border-[#3A2E1E] text-[#C9B896]" onClick={onCancel}>Back to event</Button>
+              <XCircle className="h-10 w-10 text-th-danger mx-auto mb-2" aria-hidden />
+              <p className="font-outfit text-lg font-bold text-th-danger">{order.state}</p>
+              <p className="text-xs text-th-soft mt-1">Release policy is explicit — no duplicate consumption. Start a new order if you still want tickets.</p>
+              <Button variant="outline" className="mt-3 border-th-line text-th-soft" onClick={onCancel}>Back to event</Button>
             </div>
           )}
 
           {quote && order.state !== "NEW" && (
-            <div className="mt-5 rounded-xl bg-[#221A12] border border-[#3A2E1E] p-4 space-y-1.5">
-              <p className="text-[11px] uppercase tracking-wider text-[#8A7A5C] mb-2">Receipt — itemized (view 12)</p>
+            <div className="mt-5 rounded-xl bg-th-bg border border-th-line p-4 space-y-1.5">
+              <p className="text-[11px] uppercase tracking-wider text-th-faint mb-2">Receipt — itemized (view 12)</p>
               {quote.lines.map((l) => (
                 <div key={l.label} className="flex justify-between text-sm">
-                  <span className="text-[#A89878]">{LINE_LABELS[l.label] ?? l.label}</span>
-                  <span className="text-[#FAF5EC] font-mono">{fmtMinor(l.amount, quote.ccy)}</span>
+                  <span className="text-th-muted">{LINE_LABELS[l.label] ?? l.label}</span>
+                  <span className="text-th-ink font-mono">{fmtMinor(l.amount, quote.ccy)}</span>
                 </div>
               ))}
-              <Separator className="bg-[#3A2E1E] my-2" />
+              <Separator className="bg-th-pill my-2" />
               <div className="flex justify-between items-baseline">
-                <span className="text-sm font-semibold text-[#FAF5EC]">Total, all-in</span>
-                <span className="font-outfit text-xl font-bold text-[#F6C453]">{fmtMinor(quote.total, quote.ccy)}</span>
+                <span className="text-sm font-semibold text-th-ink">Total, all-in</span>
+                <span className="font-outfit text-xl font-bold text-th-gold">{fmtMinor(quote.total, quote.ccy)}</span>
               </div>
             </div>
           )}
@@ -968,14 +1044,14 @@ export function Checkout({
 export function Confirmation({ order, onViewPasses }: { order: OrderView; onViewPasses: () => void }) {
   return (
     <div className="max-w-xl mx-auto text-center">
-      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-[#2E9C83]/50 bg-[#2A2117] p-8">
-        <CheckCircle2 className="h-14 w-14 text-[#2E9C83] mx-auto mb-3" aria-hidden />
-        <h2 className="font-outfit text-2xl font-bold text-[#FAF5EC]">You&apos;re going!</h2>
-        <p className="text-sm text-[#A89878] mt-1">{order.event.title} · {order.event.city}</p>
-        <div className="mt-4 inline-block rounded-lg bg-[#221A12] border border-[#3A2E1E] px-4 py-2 text-xs font-mono text-[#C9A96A]">
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-[#2E9C83]/50 bg-th-surface p-8">
+        <CheckCircle2 className="h-14 w-14 text-th-ok mx-auto mb-3" aria-hidden />
+        <h2 className="font-outfit text-2xl font-bold text-th-ink">You&apos;re going!</h2>
+        <p className="text-sm text-th-muted mt-1">{order.event.title} · {order.event.city}</p>
+        <div className="mt-4 inline-block rounded-lg bg-th-bg border border-th-line px-4 py-2 text-xs font-mono text-th-eyebrow">
           order {order.order_id} · corr {order.correlation_id}
         </div>
-        <Button className="w-full mt-6 bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-11" onClick={onViewPasses}>
+        <Button className="w-full mt-6 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={onViewPasses}>
           <QrCode className="h-4 w-4 mr-2" aria-hidden /> Open my passes <ArrowRight className="h-4 w-4 ml-2" aria-hidden />
         </Button>
       </motion.div>

@@ -63,15 +63,16 @@ export function HiveMark({
 
 export function TicketHiveLogo({
   className,
-  variant = "dark",
+  variant = "auto",
   stacked = false,
 }: {
   className?: string
-  /** dark = for dark backgrounds (ivory wordmark) · light = for light backgrounds (Hive Black wordmark) */
-  variant?: "dark" | "light"
+  /** auto = theme-aware wordmark (th-ink) · dark = ivory wordmark · light = Hive Black wordmark */
+  variant?: "auto" | "dark" | "light"
   stacked?: boolean
 }) {
-  const wordColor = variant === "dark" ? "text-[#FAF5EC]" : "text-[#221A12]"
+  const wordColor =
+    variant === "dark" ? "text-[#FAF5EC]" : variant === "light" ? "text-[#221A12]" : "text-th-ink"
   if (stacked) {
     return (
       <span className={cn("inline-flex flex-col items-center gap-2", className)}>

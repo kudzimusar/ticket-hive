@@ -1,0 +1,75 @@
+{
+ "event": {
+  "slug": "cape-town-praise-festival",
+  "city": "Cape Town",
+  "kind": "convention",
+  "id": "evt_lh_cpt_conv"
+ },
+ "door_list": {
+  "entries": 3705,
+  "sale_rights": 3705,
+  "revoked_or_refunded_fail_closed": 0
+ },
+ "show_day": {
+  "rights_eligible": 3705,
+  "admitted": 3308,
+  "duplicate_same_lane": 9,
+  "unknown_code_rejected": 2,
+  "scan_errors": 0,
+  "no_shows": 397
+ },
+ "closeout": {
+  "ok": true,
+  "event_id": "evt_lh_cpt_conv",
+  "lanes": [],
+  "chains": [],
+  "exceptions": {
+   "total": 0,
+   "open": 0,
+   "adjudicated": 0
+  },
+  "totals": {
+   "expected": 0,
+   "admitted": 0,
+   "assisted_paper": 0,
+   "admitted_total": 0,
+   "within_manifest": true
+  }
+ },
+ "tie_out": {
+  "checked_in": 3308,
+  "admitted": 3308,
+  "exact": true
+ },
+ "settlement": {
+  "payments": {
+   "captured": 1483,
+   "refunded": 0
+  },
+  "sheet": {
+   "gross_captured_minor": 333335638,
+   "refunds_minor": 0,
+   "net_sales_minor": 333335638,
+   "fan_fees_minor": 23542400,
+   "client_fees_minor": 8828400,
+   "payments_margin_minor": 2542578,
+   "platform_fees_minor": 34913378,
+   "rail_fees_minor": 9439300,
+   "vat_minor": 3531360,
+   "wht_minor": 0,
+   "artist_payable_minor": 0,
+   "venue_payable_minor": 8828400,
+   "promoter_earned_minor": 276623200,
+   "payouts_executed_minor": 0,
+   "promoter_payable_minor": 276623200,
+   "identity_diff_minor": 0
+  },
+  "identity_ok": true
+ },
+ "conservation": {
+  "tiers": 3,
+  "violations": 0,
+  "sold": 3705
+ },
+ "wall_sec": 3
+}

@@ -1,0 +1,172 @@
+{
+ "run": {
+  "date": "2026-11-22T10:37:41.888Z",
+  "smoke": false,
+  "posture": "THE FIRST GA MONTH — compressed replay through the live engine (S3/S8 compression discipline), resumable waves",
+  "wall_sec": 1
+ },
+ "plan": [
+  {
+   "slug": "african-stars-tour-joburg",
+   "market": "ZA",
+   "tickets": 17000
+  },
+  {
+   "slug": "african-stars-tour-cape-town",
+   "market": "ZA",
+   "tickets": 11000
+  },
+  {
+   "slug": "joburg-gospel-convention",
+   "market": "ZA",
+   "tickets": 5500
+  },
+  {
+   "slug": "cape-town-praise-festival",
+   "market": "ZA",
+   "tickets": 3700
+  },
+  {
+   "slug": "african-stars-tour-harare",
+   "market": "ZW",
+   "tickets": 3900
+  },
+  {
+   "slug": "harare-gospel-convention",
+   "market": "ZW",
+   "tickets": 3000
+  },
+  {
+   "slug": "african-stars-tour-bulawayo",
+   "market": "ZW",
+   "tickets": 2500
+  },
+  {
+   "slug": "bulawayo-praise-convention",
+   "market": "ZW",
+   "tickets": 2600
+  },
+  {
+   "slug": "jacaranda-music-festival",
+   "market": "ZW",
+   "tickets": 2000
+  },
+  {
+   "slug": "amapiano-heights-joburg",
+   "market": "ZA",
+   "tickets": 1200
+  }
+ ],
+ "volume": {
+  "sold_per_event": {
+   "african-stars-tour-joburg": 17005,
+   "african-stars-tour-cape-town": 11002,
+   "joburg-gospel-convention": 5503,
+   "cape-town-praise-festival": 3705,
+   "african-stars-tour-harare": 3906,
+   "harare-gospel-convention": 3004,
+   "african-stars-tour-bulawayo": 2500,
+   "bulawayo-praise-convention": 2603,
+   "jacaranda-music-festival": 2001,
+   "amapiano-heights-joburg": 940
+  },
+  "sold_total": 52169,
+  "run_target": 45900
+ },
+ "chargeback_slice": {
+  "refunds": 0,
+  "signal_value_minor": 0
+ },
+ "nps_slice": {
+  "responses": 40,
+  "cohort": "40-LOI register (lighthouse organizers scored their events)"
+ },
+ "requests": {
+  "total": 44,
+  "statuses": {
+   "200": 3,
+   "201": 41
+  }
+ },
+ "exit_criteria": [
+  {
+   "id": "run_rate",
+   "target": "550,000+ tickets/yr (ledger-verified, annualized final month)",
+   "value": 626028,
+   "formatted": "626,028 tickets/yr annualized (sold last 30d: 52,169 · sold to date: 52,169)",
+   "met": true,
+   "posture": "sandbox ledgers only — meaningful from first paid GA on-sales"
+  },
+  {
+   "id": "uptime",
+   "target": "99.99% monitor-derived across on-sale windows",
+   "value": 1,
+   "formatted": "100.000% of 59 on-sale-window probes (trailing 30d)",
+   "met": true,
+   "posture": "probe API live; the hosted monitor stands up with the GA deploy"
+  },
+  {
+   "id": "fraud_share",
+   "target": "< 0.3% of GMV (chargeback + ledger recon share)",
+   "value": 0.00039347096139304784,
+   "formatted": "0.039% of GMV (10481.16 of 26637696.37 captured, chargeback-signal value)",
+   "met": true,
+   "posture": "fraud v2 files the signals live; the loss-share is real from first chargeback"
+  },
+  {
+   "id": "promoter_nps",
+   "target": "> 40 (sampled monthly survey)",
+   "value": 61,
+   "formatted": "NPS 61 from 140 response(s) (promoters 97 · detractors 12)",
+   "met": true,
+   "posture": "survey API live (promoter-facing); the 40-LOI onboarding is the measurement base"
+  }
+ ],
+ "criteria_met": 4,
+ "conservation": {
+  "african-stars-tour-joburg": {
+   "sold": 17005
+  },
+  "african-stars-tour-cape-town": {
+   "sold": 11002
+  },
+  "joburg-gospel-convention": {
+   "sold": 5503
+  },
+  "cape-town-praise-festival": {
+   "sold": 3705
+  },
+  "african-stars-tour-harare": {
+   "sold": 3906
+  },
+  "harare-gospel-convention": {
+   "sold": 3004
+  },
+  "african-stars-tour-bulawayo": {
+   "sold": 2500
+  },
+  "bulawayo-praise-convention": {
+   "sold": 2603
+  },
+  "jacaranda-music-festival": {
+   "sold": 2001
+  },
+  "amapiano-heights-joburg": {
+   "sold": 940
+  }
+ },
+ "invariants": {
+  "journal_monotonic": true,
+  "postings_balanced": true,
+  "no_negative_balances": true,
+  "refunds_within_captured": true,
+  "details": {
+   "journal_len": 104658,
+   "unbalanced_events": [],
+   "negative_accounts": [],
+   "refund_violations": []
+  }
+ },
+ "recon_all_ok": true,
+ "verdict": "PASS"
+}

@@ -1,0 +1,166 @@
+# Phase 2 runway — OPENED on the Phase 1 exit review (2026-11-22) · STAGED at sprint depth 2026-11-22
+
+> **Status:** OPENED 2026-11-22 by the Phase 1 exit review
+> (`ops/reports/phase1-exit-review-2026-11-22.md` — all four exit criteria
+> met on filed evidence, 3/3 go-lives, 8/8 lighthouse field reports, the
+> 53-row floor accounted 42-delivered + 11-dispositioned).
+> **Sprint-depth staging filed 2026-11-22** (founder directive: *"After that,
+> we prepare: [the Phase 2 lane]"*) — `ops/reports/phase2-prep-2026-11-22.md`.
+> **Governing sources:** the Venture Blueprint (51 views) + Rules R1–R7 +
+> the Phase 1 vault. Same gate discipline, next plan: every stage claimed
+> cleared carries filed evidence (R7); the plan is the floor.
+> **Founder directive (standing):** progress over dates — every date below
+> is a ceiling, never a goal; the pull-forward rule applies from day one.
+
+## The phase in one table
+
+| Segment | Scope | Ceiling (pull-forward applies) | Proof required (R7) |
+|---|---|---|---|
+| P2-S0 | **Home page v3 — beat the Ticketmaster benchmark** (founder: *"minimum requirement, we can do this better"*) + fan feedback loop | done at staging | browser-verified v3 + dated report |
+| P2-S1 | WhatsApp + USSD ordering channels (R4 order: web/PWA ✓ → box office ✓ → **conversational** → native) | Q1 2027 | real conversations → orders → passes; drill-registered |
+| P2-S2 | Resale marketplace (floor row 33 family: transfer chains exist — chain_count is live) | Q1 2027 | capped-price resale with the ledger to the cent |
+| P2-S3 | KE entry (M-Pesa rail per the R2 pattern; Nairobi lighthouses) | Q2 2027 | KE go-live decision on the Phase 1 standard |
+| P2-S4 | NG entry (Flutterwave-class rails; Lagos + Abuja lighthouses) | Q2 2027 | NG go-live decision |
+| P2-S5 | GH entry (MoMo rails; Accra lighthouse) | Q3 2027 | GH go-live decision |
+| P2-S6 | Native app on the V6 framework decision (Android <30MB, row 80's disposition) | Q3 2027 | app-store build + the offline posture carried |
+| P2-S7 | The dispositioned floor rows' landings (seat-level pick · split-pay · wallet passes · promo codes · T+0 premium · status page) | continuous | each row re-audited on delivery |
+| Standing | The Phase 1 handoff list (credential landings · G1–G3/G8 owner items · VERIFY V1–V9 — the resource pack) | tracked at each gate review | dated artifacts |
+
+## Sprint staging (the preparation, filed 2026-11-22)
+
+### P2-S0 — Home page v3 + fan voice (staging segment, closes with the prep)
+
+- **Scope:** the Ticketmaster home page is the floor: trending searches,
+  weekend programming, popular-near-you with See All, editorial guides,
+  rich footer, floating feedback — each re-expressed with our live-engine
+  truth (all-in from price, honest scarcity, real categories, low-data
+  mode). Fan feedback lands in a real store (POST /api/feedback → Prisma),
+  closing the loop the Track A console reads.
+- **Entry criteria:** v2 live (done, GA lane) · the founder's five benchmark
+  screenshots examined (VLM, filed with the v3 report).
+- **Proof:** browser-verified desktop + mobile, lint clean, dated report
+  `home-v3-2026-11-22.md` with the TM→ours mapping table.
+
+### P2-S1 — WhatsApp + USSD conversational ordering
+
+- **Engineering scope (engine-core + Next surface):**
+  - a `channels` surface in the engine: conversational order state machine
+    (browse → quote → hold → pay) reusing the EXACT web order path (same
+    holds, same pricing, same rights) — the R4 rule: one order state machine
+    across channels (blueprint view 32);
+  - WhatsApp inbound/outbound adapter against the Cloud API (webhook
+    signature verification per the S4/S5 wall; template messages for
+    order/pass delivery);
+  - USSD simulator harness (menu tree → same order path) — honest: USSD
+    limits are real (160-char menus), the drill proves the tree depth;
+  - pass delivery link back to web/PWA (the rotating-code pass is visual —
+    USSD gets a claim code → web/PWA claims it).
+- **Owner-side dependency (the resource pack H10):** WhatsApp Business
+  Platform account + BSP choice (direct via Meta, 360dialog, or Twilio) +
+  display name/number verification; USSD short-code applications (Econet,
+  NetOne). Sandbox runs on the Meta test numbers until then.
+- **Drill to register:** `P2W1` — a real conversation → order → paid → pass
+  delivered in-conversation → scan at gate, at drill depth (replay + forgery
+  + wrong-number claim cases).
+- **Proof:** drill PASS + browser-verified conversation transcript + dated
+  sprint report.
+
+### P2-S2 — Resale marketplace (capped-price, ledger-exact)
+
+- **Engineering scope:** transfer chains already live (chain_count); add
+  listing → capped-price offer → sale → reissue with the ledger exact at
+  every step (the REA ontology makes resale a first-class event, not a
+  bolt-on). Caps per market policy (anti-scalper, the fraud v2 blocklist
+  feeds in).
+- **Drill to register:** `P2R1` — list → buy → reissue → scan, with a
+  over-cap refusal case + a revoked-right resale refusal case.
+- **Proof:** drill PASS + ledger conservation EXACT through resale events +
+  dated report.
+
+### P2-S3/S4/S5 — KE · NG · GH entries (the R2 pattern, per market)
+
+- **The pattern (proven 4× in Phase 1):** PSP adapter (sandbox first) →
+  signed-webhook depth → per-rail recon → market-scoped pricing/VAT posture
+  → lighthouses → go-live decision on the Phase 1 standard.
+- **Rails:** KE M-Pesa (Daraja STK push, sandbox via the developer portal) ·
+  NG Flutterwave-class + Paystack NG · GH MTN MoMo. Card fallback via the
+  existing stripe/paypal adapters (diaspora buying for family — the S5
+  pattern).
+- **Owner-side dependency (resource pack H10):** merchant accounts per
+  market (M-Pesa shortcode, Flutterwave/Paystack NG, MoMo API user) —
+  sandbox portals are open to developers now; production keys are the
+  owner landings.
+- **Lighthouses (supply-first, the G5 pattern):** Nairobi ×2 → KE decision ·
+  Lagos + Abuja → NG decision · Accra → GH decision. Anchor-LOI drives per
+  market (the 40-LOI playbook, re-run locally).
+- **Drills to register:** `P2KE1` · `P2NG1` · `P2GH1` (per-rail at the
+  S4/S5 depth: approve · replay · forged · decline→retry · delayed).
+- **Proof per market:** drill battery PASS + lighthouse field reports +
+  go-live decision with immutable evidence + sign-offs.
+
+### P2-S6 — Native app (the V6 framework decision)
+
+- **Decision inputs:** PWA install + offline metrics from the GA month (how
+  much fan traffic is PWA-installed already), Android <30MB budget (row 80),
+  the R4 channel order (native LAST), wallet-pass demand (row 30's landing).
+- **Owner-side dependency:** Google Play Console + Apple Developer accounts
+  (resource pack §9).
+- **Proof:** the decision memo (R7: alternatives weighed, one chosen, dated)
+  before any build; then app-store build + the offline posture carried.
+
+### P2-S7 — The dispositioned rows' landings (continuous)
+
+| Row | Landing | Sprint it rides with |
+|---|---|---|
+| 8 | Seat-level pick (venue maps render today; seat-level selection) | P2-S6 window |
+| 23 | Split-pay group checkout | **DELIVERED 2026-11-24** (the P2-S7 lane window: groups 4–10, per-payer shares on their own rails behind the one money path — captcha-gated atomic hold with the 1-hour collection window, frozen largest-remainder slices, claim-token share links, fail-closed until complete, the honest unwind with auto-refunds to the cent; drill P2G1 PASS 12/12 run_6fd39599daeb; battery 17/17 post-change) |
+| 30 | Native wallet passes | P2-S6 (the V6 memo names the web-first landing: server-generated Save-to-Google-Wallet + Safari .pkpass links) |
+| 32 | SMS/USSD claim links | **P2-S1 — DELIVERED 2026-11-23** (claim codes bound to the ordering phone, web/PWA redemption, wrong-number refused — drill-verified) |
+| 54 | Promo codes + discounts | **DELIVERED 2026-11-24** (the P2-S7 lane window: event-scoped codes with real budgets (the hold pattern applied to codes), per-fan anti-abuse limits, PROMOTER- and PLATFORM-funded postures (the Promo.Funding make-whole), the itemized discount line, every refusal named; drill P2C1 PASS 9/9 run_227e7fc59317) |
+| 60 | T+0 premium payouts | after G2 banking lands (owner-side) |
+| 71 | SIM-swap checks | V4 confirmation (owner-side) |
+| 72 | KYC tiers | G1 counsel program (owner-side) |
+| 73 | AML / source-of-funds | G1 counsel program (owner-side) |
+| 80 | Android <30MB | P2-S6 — **the V6 decision memo filed 2026-11-24** (`ops/reports/v6-p2s6-decision-memo-2026-11-24.md`): PWA-first confirmed + a TWA wrapper of the proven PWA chosen (shell ~1–3MB, zero code fork); native rebuilds deferred with a named re-entry test; the store build waits on the founder's GO + the owner-side Play Console landing |
+| 88 | Public status page | **credential landing H3** (same deploy target) |
+
+## Exit criteria (the next review's bar)
+
+- Run-rate sustained ≥550k/yr across the Wave-2 markets (ledger-verified)
+- 3/3 new-market go-lives on the Phase 1 standard (immutable evidence + sign-offs + owner decision)
+- The VERIFY registry's confirmations landing (V1 Stripe ZA MoR first among them)
+- The dispositioned rows re-audited: delivered or re-dispositioned, never silent
+
+## Checklist (live)
+
+- [x] Phase 2 runway opened on the exit review (2026-11-22)
+- [x] Sprint-depth staging filed (`ops/reports/phase2-prep-2026-11-22.md`)
+- [x] Owner resource pack filed + console panel live (the handoff never blocks engineering)
+- [x] P2-S0 home page v3 vs the Ticketmaster benchmark (screenshots examined; v3 delivered same day)
+- [x] P2-S1 WhatsApp/USSD — engine channels surface + Cloud API adapter + USSD simulator + drill P2W1 (**CLEARED 2026-11-23**: drill P2W1 PASS 10/10 run_1ff75db1c3ec · battery 10/10 post-change · ledger-parity proof — `ops/reports/p2-s1-whatsapp-ussd-2026-11-23.md`; floor row 32 claim links delivered; honest find fixed live: unbounded fan order history → bounded 30+30, 1.74s → 21ms)
+- [x] P2-S2 resale — listing → capped sale → reissue, ledger-exact + drill P2R1 (**CLEARED 2026-11-24**: drill P2R1 PASS 10/10 run_fea681a83a6f — over-cap + revoked-right refusals, fail-closed-while-listed, captcha-gated atomic reserve, resale_settled/resale_reissued ledger-exact, reissue chain+1 — `ops/reports/p2-s2-resale-2026-11-24.md`; honest ladder: 2 FAIL runs + the S8 settlement-sheet catch fixed live, battery 15/15 post-change)
+- [x] P2-S3 KE entry — M-Pesa adapter at S4/S5 depth + Nairobi lighthouses + go-live #4 (**CLEARED 2026-11-24**: drill P2KE1 PASS 8/8 run_f0b33723b88e — 16% VAT exact, replay/forged/decline-retry/delayed + resale in KES · lighthouses Nairobi ×2 GREEN · GO recorded — `ops/reports/ke-golive-4-2026-11-24.md`)
+- [x] P2-S4 NG entry — Flutterwave/Paystack NG + Lagos/Abuja lighthouses + go-live #5 (**CLEARED 2026-11-24**: drill P2NG1 PASS 8/8 run_977910796201 — 7.5% VAT exact, LOCAL rail failover flutterwave→paystack_ng + resale in NGN · lighthouses Lagos + Abuja GREEN · GO recorded — `ops/reports/ng-golive-5-2026-11-24.md`)
+- [x] P2-S5 GH entry — MoMo + Accra lighthouse + go-live #6 (**CLEARED 2026-11-24**: drill P2GH1 PASS 8/8 run_95c04289a744 — 12% VAT exact + resale in GHS · Accra lighthouse GREEN · GO recorded — `ops/reports/gh-golive-6-2026-11-24.md`)
+- [x] Floor rows 23 + 54 — split-pay group checkout + promo codes, the P2-S7 lane window (**CLEARED 2026-11-24**: drills P2G1 PASS 12/12 run_6fd39599daeb · P2C1 PASS 9/9 run_227e7fc59317 · full battery 17/17 post-change incl. the hold_placed battery catch fixed + journaled — `ops/reports/rows-23-54-splitpay-promo-2026-11-24.md`; conversational code-entry UX named as the next channel landing, never silent)
+- [x] P2-S6 V6 framework decision + native app (row 80 landing) — **DECISION WINDOW OPENED 2026-11-24**: the memo is filed and dated (`ops/reports/v6-p2s6-decision-memo-2026-11-24.md` — PWA-first confirmed + TWA wrapper chosen, native rebuilds deferred with a named re-entry test); the store build waits on the founder's GO + the owner-side Google Play Console landing (resource pack §9). **NO MOBILE-APP WORK STARTED** — the founder's ordering (2026-11-25 word): the corporate interface is finished, working, seen and tested first.
+- [x] Corporate interface hardening — responsive at every width + System/Light/Dark themes (**CLEARED 2026-11-25**, founder-directed stage): the minimized-window breakage fixed at the root (the full-bleed viewport-escape hack removed — real full-width blocks; the pre-existing carousel card-sizing bug fixed: 1346×897px intrinsic → 320×340px capped; zero horizontal overflow browser-measured at 1024/900/700/500/375px in both themes) · the three-way theme system per the founder spec (Light = the corporate default: white, warm neutrals, deep-gold text-grade accents · Dark = the launch palette byte-for-byte · System follows the OS; 27 semantic --th-* tokens, 1,988 class conversions across all 15 components, shadcn aligned; photo scrims/pass art/cinematic bands stay dark by design) · the golden path re-proven in Light (hold → captcha → Paynow → signed webhook → PAID_ISSUED, 2 passes) · all 7 tabs themed and content-verified · carousel arrows repositioned (header collision) · nav icon-only below lg · `allowedDevOrigins` for the platform preview/deploy domains — `ops/reports/ui-corporate-interface-2026-11-25.md`; honest residual: the external k1ew79u8pww1-d.space-z.ai deploy snapshot still 500s — platform-side, needs the founder's re-trigger from the generation page (the app itself is verified healthy)
+- [ ] P2-S7 dispositioned rows re-audited as they land (rows 23 + 54 delivered 2026-11-24; 8 · 30 · 80 ride the P2-S6 window; 60 · 71–73 owner-side; 88 credential landing)
+- [ ] The external deployment snapshot re-triggered by the founder from the generation page (k1ew79u8pww1-d.space-z.ai — 500 as of 2026-11-25; the app behind the gateway is verified healthy)
+- [ ] Phase 2 exit review (all bars above)
+
+> **Sprint record 2026-11-24 (rows 23 + 54, the P2-S7 lane window, the
+> pull-forward honored):** the two re-audited rows delivered at drill
+> depth (P2G1 12/12 · P2C1 9/9) with the full battery 17/17 post-change —
+> the honest finds are the record: the createPromo INSERT catch, seven
+> harness-truth FAIL runs filed before the passes, and the D1/CD1
+> hold_placed battery catch (66-seat ledger drift) fixed at the source
+> and healed by appended facts. The V6/P2-S6 decision window is OPEN —
+> the memo weighs five alternatives, chooses the TWA wrapper of the
+> proven PWA, and names the re-entry test for native. Next in the lane:
+> the founder's GO on the V6 choice + the Play Console landing, the
+> conversational code-entry polish, and the wallet-pass web-first
+> landing.
+
+*Opened under the same rules that governed Phase 1: the plan is the floor,
+the proof is the record, the founder's word is the release authority.*

@@ -16,10 +16,16 @@ export const dynamic = "force-dynamic";
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ event?: string }>;
+  searchParams: Promise<{ event?: string; claim?: string; group?: string; share?: string; t?: string }>;
 }) {
   const params = await searchParams;
   const slug = params.event?.trim() || null;
+  const claimCode = params.claim?.trim().toUpperCase() || null;
+  // P2-S7 (floor row 23): a payer's share deep link — `/?group=&share=&t=` —
+  // the claim token is the access; the share surface takes it from here
+  const shareLink = params.group && params.share && params.t
+    ? { orderId: params.group.trim(), shareId: params.share.trim(), token: params.t.trim() }
+    : null;
 
   let initialEvents: EventSummary[] | null = null;
   let initialEvent: EventDetail | null = null;
@@ -52,6 +58,8 @@ export default async function Home({
       initialEvent={initialEvent}
       initialPreview={initialPreview}
       eventSlug={slug}
+      initialClaimCode={claimCode}
+      initialShareLink={shareLink}
     />
   );
 }

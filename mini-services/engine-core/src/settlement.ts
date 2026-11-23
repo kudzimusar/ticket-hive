@@ -73,6 +73,22 @@ interface PayoutRow {
   amount: number;
 }
 
+/** P2-S7 (floor row 54): a PLATFORM-funded code's make-whole — the promo_funded
+ * postings (Dr Promo.Funding / Cr Promoter.Payable) scoped to the event's own
+ * payments. Promoter-funded codes need no line: the promoter nets the
+ * discount in the accrual-derived split by construction. */
+interface PromoFundedRow {
+  seq: number;
+  amount: number;
+  code: string;
+}
+
+interface PromoRedeemedRow {
+  code: string;
+  discount: number;
+  funded_by: string;
+}
+
 export interface SettlementSheet {
   event: {
     id: string;
@@ -98,6 +114,10 @@ export interface SettlementSheet {
     wht_minor: number;
     artist_payable_minor: number;
     venue_payable_minor: number;
+    /** P2-S7: PLATFORM-funded codes' make-whole credited to the promoter
+ * through Promo.Funding (promoter-funded codes net in the accrual-derived
+     * split and carry no separate line). */
+    platform_promo_make_whole_minor: number;
     promoter_earned_minor: number;
     payouts_executed_minor: number;
     promoter_payable_minor: number;
@@ -111,11 +131,20 @@ export interface SettlementSheet {
     equals_ledger_to_cent: boolean;
   };
   comps: { count: number; face_value_minor: number; note: string };
+  resale: { count: number; gross_minor: number; seller_proceeds_minor: number; note: string };
+  /** P2-S7 (floor row 54): the event's promo activity — codes used, discounts
+   * given, and the platform-funded portion (the make-whole leg). */
+  promo: { redemptions: number; discounts_given_minor: number; platform_funded_minor: number; note: string };
   tickets: { sold_qty: number; refunded_qty: number };
   generated_at: string;
 }
 
-/** The event's money facts from the journal (payment → intent → order → event). */
+/** The event's money facts from the journal (payment → intent → order → event).
+ * P2-S2: the promoter sheet covers PRIMARY sales — resale orders (kind
+ * 'RESALE') settle through their own stream (resale_settled → the seller's
+ * payable + platform revenue), never the promoter's; including their
+ * captures here would drift the split identity. The sheet's `resale` block
+ * reports the event's resale activity informationally instead. */
 function eventMoneyFacts(eventId: string) {
   const captures = db
     .query(
@@ -126,7 +155,8 @@ function eventMoneyFacts(eventId: string) {
        FROM ledger_events e
        WHERE e.kind = 'payment_captured'
          AND json_extract(e.payload_json, '$.intent_id') IN
-           (SELECT i.id FROM intents i WHERE i.order_id IN (SELECT id FROM orders WHERE event_id = ?))
+           (SELECT i.id FROM intents i JOIN orders o ON o.id = i.order_id
+            WHERE o.event_id = ? AND (o.kind IS NULL OR o.kind != 'RESALE'))
        ORDER BY e.seq`,
     )
     .all(eventId) as CaptureRow[];
@@ -184,7 +214,28 @@ function eventMoneyFacts(eventId: string) {
     )
     .all(eventId) as PayoutRow[];
 
-  return { captures, accruals, refunds, reversals, payouts };
+  // P2-S7: the platform-funded make-whole + the event's promo activity
+  const promoFunded: PromoFundedRow[] = paymentIds.length
+    ? (db
+        .query(
+          `SELECT seq, json_extract(payload_json, '$.amount') AS amount,
+                  json_extract(payload_json, '$.code') AS code
+           FROM ledger_events WHERE kind = 'promo_funded' AND json_extract(payload_json, '$.payment_id') IN ${inList(paymentIds.length)}`,
+        )
+        .all(...paymentIds) as PromoFundedRow[])
+    : [];
+  const promoRedeemed: PromoRedeemedRow[] = paymentIds.length
+    ? (db
+        .query(
+          `SELECT json_extract(payload_json, '$.code') AS code,
+                  json_extract(payload_json, '$.discount') AS discount,
+                  json_extract(payload_json, '$.funded_by') AS funded_by
+           FROM ledger_events WHERE kind = 'promo_redeemed' AND json_extract(payload_json, '$.payment_id') IN ${inList(paymentIds.length)}`,
+        )
+        .all(...paymentIds) as PromoRedeemedRow[])
+    : [];
+
+  return { captures, accruals, refunds, reversals, payouts, promoFunded, promoRedeemed };
 }
 
 /** Live settlement sheet for one event — every line derived from the journal. */
@@ -192,7 +243,7 @@ export function settlementSheet(eventId: string): SettlementSheet {
   const event = db.query("SELECT * FROM events WHERE id = ?").get(eventId) as any;
   if (!event) throw new SettlementError("NOT_FOUND", "event not found", 404);
 
-  const { captures, accruals, refunds, reversals, payouts } = eventMoneyFacts(eventId);
+  const { captures, accruals, refunds, reversals, payouts, promoFunded, promoRedeemed } = eventMoneyFacts(eventId);
 
   // ---- sheet lines from the posted payload facts ----
   const gross = captures.reduce((a, c) => a + c.amount, 0);
@@ -233,16 +284,22 @@ export function settlementSheet(eventId: string): SettlementSheet {
   // S8: executed payouts reduce the OUTSTANDING promoter payable; earned is
   // the accrual-derived number (what the event generated for the promoter)
   const payoutsExecuted = payouts.reduce((a, p) => a + p.amount, 0);
-  const promoterEarned = promoterNet;
-  const promoterOutstanding = promoterNet - payoutsExecuted;
+  // P2-S7: the platform-funded make-whole ADDS to the promoter's earned +
+  // outstanding (the platform remits the discount difference from its own
+  // pocket — Dr Promo.Funding), and enters the identity as a value leg the
+  // FAN did not pay: net + makeWhole == all allocated value
+  const makeWhole = promoFunded.reduce((a, p) => a + p.amount, 0);
+  const promoterEarned = promoterNet + makeWhole;
+  const promoterOutstanding = promoterNet + makeWhole - payoutsExecuted;
 
-  // identity: net sales − every other net − promoter paid − promoter still
-  // owed == 0, EXACTLY (after a payout, the paid leg carries the term; before
-  // it, the outstanding leg does — the identity holds across the payout)
-  const identityDiff = net - platformNet - railNet - vatNet - whtNet - artistNet - venueNet - promoterOutstanding - payoutsExecuted;
+  // identity: net + platform-contributed make-whole − every other net −
+  // promoter paid − promoter still owed == 0, EXACTLY (after a payout, the
+  // paid leg carries the term; before it, the outstanding leg does — the
+  // identity holds across the payout and the promo make-whole alike)
+  const identityDiff = net + makeWhole - platformNet - railNet - vatNet - whtNet - artistNet - venueNet - promoterOutstanding - payoutsExecuted;
 
   // ---- ledger check: event-scoped posting balances (cr − dr), payouts included ----
-  const seqs = [...captures, ...accruals, ...refunds, ...reversals, ...payouts].map((x) => x.seq);
+  const seqs = [...captures, ...accruals, ...refunds, ...reversals, ...payouts, ...promoFunded].map((x) => x.seq);
   const byAccount = new Map<string, number>();
   if (seqs.length) {
     const rows = db
@@ -261,8 +318,20 @@ export function settlementSheet(eventId: string): SettlementSheet {
     )
     .get(eventId) as { n: number; face: number };
 
-  const ticketsSold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED'").get(eventId) as { c: number }).c;
-  const ticketsRefunded = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'REVERSED'").get(eventId) as { c: number }).c;
+  const ticketsSold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED' AND (kind IS NULL OR kind != 'RESALE')").get(eventId) as { c: number }).c;
+  const ticketsRefunded = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'REVERSED' AND (kind IS NULL OR kind != 'RESALE')").get(eventId) as { c: number }).c;
+
+  // P2-S2: the event's resale activity — informational, never mixed into the
+  // promoter's primary-sale settlement (the seller stream settles on its own)
+  const resale = db
+    .query(
+      `SELECT COUNT(*) AS n,
+              COALESCE(SUM(json_extract(payload_json, '$.gross')),0) AS gross,
+              COALESCE(SUM(json_extract(payload_json, '$.seller_proceeds')),0) AS proceeds
+       FROM ledger_events WHERE kind = 'resale_settled'
+         AND json_extract(payload_json, '$.listing_id') IN (SELECT id FROM resale_listings WHERE event_id = ?)`,
+    )
+    .get(eventId) as { n: number; gross: number; proceeds: number };
 
   return {
     event: {
@@ -283,6 +352,7 @@ export function settlementSheet(eventId: string): SettlementSheet {
       wht_minor: whtNet,
       artist_payable_minor: artistNet,
       venue_payable_minor: venueNet,
+      platform_promo_make_whole_minor: makeWhole,
       promoter_earned_minor: promoterEarned,
       payouts_executed_minor: payoutsExecuted,
       promoter_payable_minor: promoterOutstanding,
@@ -299,6 +369,18 @@ export function settlementSheet(eventId: string): SettlementSheet {
       count: compRows.n,
       face_value_minor: compRows.face,
       note: "comps carry face value as a memo line — no sale, no money rows (R3: the journal stays financial)",
+    },
+    resale: {
+      count: resale.n,
+      gross_minor: resale.gross,
+      seller_proceeds_minor: resale.proceeds,
+      note: "fan-to-fan resale settles on its own stream (seller payable + platform resale fee) — never the promoter's primary settlement; the seat was paid for exactly once",
+    },
+    promo: {
+      redemptions: promoRedeemed.length,
+      discounts_given_minor: promoRedeemed.reduce((a, r) => a + r.discount, 0),
+      platform_funded_minor: makeWhole,
+      note: "PROMOTER-funded codes net in the promoter's split by construction (the discount rides the accrual-derived face); PLATFORM-funded codes credit the promoter's payable with the make-whole through Promo.Funding — the identity carries both legs exactly",
     },
     tickets: { sold_qty: ticketsSold, refunded_qty: ticketsRefunded },
     generated_at: now(),

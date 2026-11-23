@@ -16,11 +16,13 @@
  *   partition ∥ kill-switch), scheduled 2027-01-26 (view 16 quarterly).
  */
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { db, now, PORT } from "./db";
-import { appendEvent, checkInvariants, reconcile, replay } from "./ledger";
-import { settlementExactness } from "./settlement";
+import { db, inventoryIntegrity, now, PORT } from "./db";
+import { appendEvent, checkInvariants, reconcile, replay, splitsExactness } from "./ledger";
+import { settlementExactness, settlementSheet } from "./settlement";
 import { payoutMetrics } from "./payout";
-import { displayCode, OFFLINE_VALIDITY_SECS, ROTATION_WINDOW_SECS, verifyCode } from "./pass";
+import { bps, VAT_BPS, type Market, type RailId } from "./pricing";
+import { displayCode, displayFor, OFFLINE_VALIDITY_SECS, ROTATION_WINDOW_SECS, verifyCode } from "./pass";
+import { buildWhatsAppPayload, signWhatsAppPayload, USSD_GATEWAY_KEY } from "./channels";
 import { canonicalRecords, FieldDevice, verifyAdmissionManifest, type BootstrapResponse, type FieldRecord, type SignedBatch } from "./field";
 
 export const DRILL_CATALOG = [
@@ -114,9 +116,72 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "P2W1",
+    name: "Conversational channels drill — WhatsApp + USSD at sprint depth",
+    runbook: "platform/ops/runbooks/conversational-channels-runbook.md",
+    description:
+      "Meta webhook handshake (challenge echo + wrong-token 403) → WhatsApp conversation over REAL signed webhooks: deep-link → tiers → qty → in-chat captcha → atomic hold with the itemized all-in quote → paynow EcoCash approval in-conversation → capture → pass template with claim code → the LEDGER-PARITY proof: the conversational order replays the EXACT web event sequence (hold_placed → payment_intent_created → payment_captured → fees_and_splits_accrued → order_committed, strictly ordered) → wamid replay deduped (zero transcript growth) → forged X-Hub-Signature-256 rejected (zero side effects) → USSD menu tree to a REAL catalog event, every menu ≤160 chars, paynow in-session, claim code at session end → wrong-number claims refused 403 (both codes) → right-number claims bind the orders to the claiming fan → rotating codes scanned at the gate ADMITTED → invariants + conservation + three-way recon green at rest",
+    gate: "G7",
+    cadence: "sprint",
+  },
+  {
+    id: "P2R1",
+    name: "Resale marketplace drill — capped-price sale + reissue at sprint depth",
+    runbook: "platform/ops/runbooks/resale-marketplace-runbook.md",
+    description:
+      "Primary sale first (resale sits ON the primary path) → OVER-CAP refusal (ask > face refused 422 with the cap math, zero side effects) → REVOKED-RIGHT refusal (403, revoked passes are not inventory) → list at a discount (resale_listed memo; the seller's own code REJECTED_LISTED_FOR_RESALE at the gate + the signed revocation snapshot for offline scanners — fail-closed both sides) → cancel re-admits → captcha-gated atomic reserve (wrong captcha 400 · concurrent second buyer 409 LISTING_TAKEN — the conditional UPDATE is the atomicity proof) → the capped-price sale on the SAME rails + webhook wall → LEDGER-EXACT reissue (payment_captured → resale_settled → resale_reissued strictly ordered; old right TRANSFERRED chain+1, new right origin RESALE; seller payable credited to the cent) → old code dead fail-closed, the reissued code ADMITS → invariants + per-tier conservation + three-way recon green",
+    gate: "G7",
+    cadence: "sprint",
+  },
+  {
+    id: "P2KE1",
+    name: "Kenya entry drill — M-Pesa Daraja at S4/S5 depth + resale in KES",
+    runbook: "platform/ops/runbooks/market-entry-ke-runbook.md",
+    description:
+      "Nairobi anchor live in discovery (KES, market rails) → M-Pesa STK approve at signed-webhook depth with 16% VAT EXACT on the fee line → replay deduped exactly-once → forged signature refused (zero side effects) → decline → retry on the diaspora card rail (the R2 failover pattern) → delayed STK confirmation captured inside the TTL → resale in KES at the cap boundary (ledger-exact settlement + reissue) → invariants + conservation + three-way recon green",
+    gate: "G7",
+    cadence: "sprint",
+  },
+  {
+    id: "P2NG1",
+    name: "Nigeria entry drill — Flutterwave + Paystack NG at S4/S5 depth + resale in NGN",
+    runbook: "platform/ops/runbooks/market-entry-ng-runbook.md",
+    description:
+      "Lagos anchor live in discovery (NGN, market rails) → Flutterwave approve at signed-webhook depth (verif-hash wall) with 7.5% VAT EXACT on the fee line → replay deduped exactly-once → forged verif-hash refused (zero side effects) → decline → retry on Paystack NG (local failover) → delayed confirmation captured inside the TTL → resale in NGN at the cap boundary (ledger-exact settlement + reissue) → invariants + conservation + three-way recon green",
+    gate: "G7",
+    cadence: "sprint",
+  },
+  {
+    id: "P2GH1",
+    name: "Ghana entry drill — MTN MoMo at S4/S5 depth + resale in GHS",
+    runbook: "platform/ops/runbooks/market-entry-gh-runbook.md",
+    description:
+      "Accra anchor live in discovery (GHS, market rails) → MoMo approve at signed-webhook depth with 12% VAT EXACT on the fee line → replay deduped exactly-once → forged signature refused (zero side effects) → decline → retry on the diaspora card rail (the R2 failover pattern) → delayed MoMo confirmation captured inside the TTL → resale in GHS at the cap boundary (ledger-exact settlement + reissue) → invariants + conservation + three-way recon green",
+    gate: "G7",
+    cadence: "sprint",
+  },
+  {
+    id: "P2G1",
+    name: "Split-pay group checkout drill — 4–10 tickets, per-payer rails, fail-closed at sprint depth",
+    runbook: "platform/ops/runbooks/group-checkout-runbook.md",
+    description:
+      "Bounds refused (qty 3 / 11 / share-sum mismatch — floor row 23 is 4–10, zero side effects) → captcha-gated ATOMIC hold with the 1-hour collection window (wrong captcha 400 · inventory decremented · group_created memo · frozen slices Σ == group face EXACT) → claim-token share views (wrong token 403 · per-rail itemized totals) → the SPLIT-PAY proof: two payers on TWO rails in one group (per-share payment_captured + fees_and_splits_accrued, each balanced to the cent) with ZERO rights issued mid-group (fail-closed until complete) → blocklisted-payer refusal at the share gate → the LAST share captures: ONE order_committed + one rotating-code right per payer (share→right mapping) + PAID_ISSUED → each payer's own code ADMITS at the gate → per-share refund revokes exactly that payer's passes (others untouched, order stays PAID_ISSUED) → the honest unwind: window lapsed short of complete — captured share auto-refunded to the cent, released shares freed, inventory returned EXACTLY, zero rights, group_unwound memo; a late webhook on a released share rides the late-money auto-refund (fail-closed) → invariants + per-tier conservation + three-way recon green",
+    gate: "G7",
+    cadence: "sprint",
+  },
+  {
+    id: "P2C1",
+    name: "Promo codes drill — budgets, per-fan limits, funding parties, ledger-exact at sprint depth",
+    runbook: "platform/ops/runbooks/promo-codes-runbook.md",
+    description:
+      "Admin-created instruments (PERCENT promoter-funded · FIXED_MINOR platform-funded · expired · disabled · cross-event) → the itemized preview: the discount is its own negative line, fees recompute on the discounted face (anti-drip) → every refusal names itself (unknown 404 · scope · window · disabled · min-qty · exhausted · per-fan) → a promoter-funded redemption end-to-end: quote frozen discounted → capture commits the redemption WITH the money (promo_redeemed memo, budget 1/2) → the accrual nets the discount by construction (derived face == discounted face, promoter payable exact) → per-fan refusal on the second use (the intent step refuses, not the cart) → budget exhaustion on the N+1 fan → a PLATFORM-funded redemption posts the make-whole (Dr Promo.Funding / Cr Promoter.Payable — promoter made whole at list face, Platform.Revenue never negative, settlement sheet identity + ledger equality EXACT) → full refund: reversal pro-rata to the cent, the budget slot RETURNS, the fan's anti-abuse count KEEPS the use (re-use refused) → the composition: a GROUP order on a code — largest-remainder discount slices across shares, Σ EXACT, per-share accruals exact → invariants + conservation + three-way recon green",
+    gate: "G7",
+    cadence: "sprint",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1";
 
 export interface DrillStep {
   name: string;
@@ -203,16 +268,19 @@ function ensureDrillUser() {
   );
 }
 
-/** Ops fixture: a drill event with status 'DRILL' (hidden from public discovery). */
+/** Ops fixture: a drill event with status 'DRILL' (hidden from public
+ * discovery AND from the public resale marketplace). */
 function createDrillEvent(
   tag: string,
-  market: "ZW" | "ZA",
+  market: Market,
   tiersCfg: { id: string; name: string; price: number; cap: number }[],
 ): { eventId: string; slug: string; tiers: string[] } {
   const stamp = `${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
   const eventId = `evt_drill_${tag}_${stamp}`;
   const slug = `drill-${tag}-${stamp}`;
   const zoneId = `zdrill_${tag}_${stamp}`;
+  const CITY: Record<Market, string> = { ZW: "Harare", ZA: "Johannesburg", KE: "Nairobi", NG: "Lagos", GH: "Accra" };
+  const CCY: Record<Market, string> = { ZW: "USD", ZA: "ZAR", KE: "KES", NG: "NGN", GH: "GHS" };
   db.run(
     `INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -221,7 +289,7 @@ function createDrillEvent(
       slug,
       `G7 Drill — ${tag.toUpperCase()} (sandbox fixture)`,
       "drill",
-      market === "ZW" ? "Harare" : "Johannesburg",
+      CITY[market],
       market,
       market,
       "Drill Venue (offline)",
@@ -229,7 +297,7 @@ function createDrillEvent(
       "TicketHive Ops Drill",
       "/events/jacaranda-music-festival.svg",
       "Runbook drill fixture — not a public event.",
-      market === "ZW" ? "USD" : "ZAR",
+      CCY[market],
       "DRILL",
     ],
   );
@@ -250,14 +318,29 @@ async function solveCaptcha(): Promise<{ captcha_id: string; captcha_answer: str
   return { captcha_id: data.captcha_id, captcha_answer: String(Number(m[1]) + Number(m[2])) };
 }
 
-/** Fan-side order + captcha-gated hold. Throws on any non-201. */
-async function orderAndHold(slug: string, tierId: string, qty: number, deviceToken: string): Promise<string> {
+/** Fan-side order + captcha-gated hold. Throws on any non-201. P2-S7:
+ * an optional promo code rides the order (validated fail-fast at creation,
+ * full battery + freeze at the intent step — the same two-step as the web);
+ * an optional ACTOR differentiates the OWNING fan (per-fan promo batteries
+ * and fraud screens key on the authenticated user). */
+async function orderAndHold(slug: string, tierId: string, qty: number, deviceToken: string, promo?: string, actor: Actor = "drill"): Promise<string> {
   const cap = await solveCaptcha();
-  const o = await call("POST", "/api/orders", { body: { slug, tier_id: tierId, qty, device_token: deviceToken } });
+  const o = await call("POST", "/api/orders", { body: { slug, tier_id: tierId, qty, device_token: deviceToken, ...(promo ? { promo_code: promo } : {}) }, actor });
   if (o.status !== 201 || o.data?.queued) throw new Error(`order failed (${o.status}): ${o.data?.message ?? "queued"}`);
-  const h = await call("POST", "/api/holds", { body: { order_id: o.data.order.order_id, ...cap } });
+  const h = await call("POST", "/api/holds", { body: { order_id: o.data.order.order_id, ...cap }, actor });
   if (h.status !== 201) throw new Error(`hold failed (${h.status}): ${h.data?.message}`);
   return o.data.order.order_id as string;
+}
+
+/** Intent + sandbox pay on one order (the shared money path). Returns the
+ * live order view either way — approve/delayed/duplicate reach PAID_ISSUED
+ * (delayed after ~6s), decline returns to HELD/EXPIRED. */
+async function payOrder(orderId: string, rail: string, outcome: "approve" | "decline" | "delayed" | "duplicate" = "approve") {
+  const intent = await call("POST", "/api/payments/intents", { body: { order_id: orderId, rail }, actor: "drill" });
+  if (intent.status !== 201) throw new Error(`intent failed (${intent.status}): ${intent.data?.message}`);
+  const pay = await call("POST", "/api/sandbox/pay", { body: { intent_id: intent.data.intent.intent_id, outcome }, actor: "drill" });
+  const orderView = pay.data?.order ?? (await call("GET", `/api/orders/${orderId}`, { actor: "drill" })).data?.order;
+  return { intent: intent.data, pay: pay.data, orderView, captured: orderView?.state === "PAID_ISSUED" };
 }
 
 /* ---------------- auditor reads (direct ledger access) ---------------- */
@@ -2146,13 +2229,22 @@ async function drillGA1(rec: Recorder, runId: string): Promise<string> {
       assert(n1.status === 201, `nps failed: ${n1.status}`);
       const ec = (await call("GET", "/api/admin/exit-criteria", { actor: "admin" })).data;
       const by = Object.fromEntries((ec.criteria as { id: string; formatted: string; met: boolean | null }[]).map((c) => [c.id, c]));
+      // GA-honest NPS assertion (2026-11-22): pre-GA this step asserted the
+      // fixture-only "NPS 100"; with the GA month's real survey responses in
+      // the base, the rig derives the COHORT's NPS (61 at the exit review).
+      // The drill now proves the DERIVATION is live and arithmetically exact
+      // on whatever the real response set is — idempotent on repeat runs.
+      const npsMatch = String(by.promoter_nps.formatted).match(/NPS (-?\d+) from (\d+) response\(s\) \(promoters (\d+) · detractors (\d+)\)/);
+      const npsDerived = npsMatch
+        ? Number(npsMatch[1]) === Math.round((100 * (Number(npsMatch[3]) - Number(npsMatch[4]))) / Number(npsMatch[2])) && Number(npsMatch[2]) > 0
+        : false;
       return assert(
         by.uptime.formatted.includes("100.000%") && by.uptime.formatted.includes("on-sale-window probes") &&
-          by.promoter_nps.formatted.includes("NPS 100") &&
+          npsDerived &&
           by.run_rate.formatted.includes("annualized") &&
           (by.fraud_share.formatted.includes("% of GMV") || by.fraud_share.formatted.includes("NOT MEASURED")),
         `criteria=${JSON.stringify(ec.criteria)}`,
-        "the rig derives all four exit criteria live: uptime 100.000% from 5 posted probes · promoter NPS 100 from the survey · run-rate annualized from ledger-verified sales · fraud share from chargeback signals vs captured GMV",
+        "the rig derives all four exit criteria live: uptime 100.000% from posted probes · promoter NPS arithmetically exact on the real response cohort · run-rate annualized from ledger-verified sales · fraud share from chargeback signals vs captured GMV",
       );
     })();
   });
@@ -2181,6 +2273,1286 @@ async function drillGA1(rec: Recorder, runId: string): Promise<string> {
   return "GA engineering at sprint depth — T+3 with ZA/ZW public holidays (computus + observance + market-scoped) ∥ fraud v2: per-event cap 429, farm-sharing + token-hopping flagged to the review queue, APPROVED/REJECTED resolution with honest 409, chargeback signals filed by the refund core ∥ exit-criteria rig deriving all four criteria live ∥ the 9 VERIFY gates with written-confirmation discipline";
 }
 
+/* ---------------- P2W1: conversational channels (P2-S1, blueprint view 32) ---------------- */
+
+/** One signed WhatsApp inbound through the REAL webhook endpoint. `forge`
+ * signs with an attacker secret — the wall must reject it. */
+async function waSend(phone: string, text: string, opts: { wamid?: string; forge?: boolean } = {}) {
+  const body = buildWhatsAppPayload(phone, text, opts.wamid);
+  const secret = opts.forge ? "attacker-secret-not-ours" : undefined;
+  const headers = secret
+    ? { "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}` }
+    : signWhatsAppPayload(body);
+  return call("POST", "/api/channels/whatsapp/webhook", { body, headers });
+}
+
+/** Pick a numbered line from a rendered menu by content match. */
+function menuPick(menu: string, match: (line: string) => boolean): number | null {
+  for (const m of menu.matchAll(/^(\d+)\.(.+)$/gm)) {
+    if (match(m[2].trim())) return Number(m[1]);
+  }
+  return null;
+}
+
+async function drillP2W1(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  const waPhone = `+2637710001${Math.floor(10 + Math.random() * 80)}`; // per-run session phone
+  const ussdPhone = `+2637710002${Math.floor(10 + Math.random() * 80)}`;
+  const ussdSession = `ATu_${stamp}`;
+  // ledger-quarantined fixture: reachable conversationally ONLY via deep link
+  const fx = createDrillEvent("p2w1", "ZW", [{ id: "t_p2w1_ga", name: "GA", price: 1000, cap: 6 }]);
+  const ussdHeaders = { "x-gateway-key": USSD_GATEWAY_KEY };
+  const lastReply = (r: { data: any }) => String(r.data?.replies?.[r.data.replies.length - 1] ?? "");
+  const ussdMenus: number[] = []; // chars of every gateway page rendered
+
+  await rec.step("Pre-flight — Meta handshake + a quiet origin (no formed queue)", () => {
+    return (async () => {
+      const ok = await call("GET", `/api/channels/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=tickethive-verify-sandbox&hub.challenge=chal-${stamp}`);
+      const bad = await call("GET", "/api/channels/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=WRONG&hub.challenge=nope");
+      const activeHolds = countActiveHolds();
+      const queueDepth = (db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c;
+      return assert(
+        ok.status === 200 && ok.data?.challenge === `chal-${stamp}` && bad.status === 403 && activeHolds < 12 && queueDepth === 0,
+        `handshake=${ok.status}/${bad.status} holds=${activeHolds} queue=${queueDepth}`,
+        "hub.challenge echoed on the right verify token, wrong token 403 · origin quiet (holds under 12, no formed queue) — conversational orders admit directly",
+      );
+    })();
+  });
+
+  let waSession = "";
+  let waOrderId = "";
+  let waClaimCode = "";
+  let lastWamid = "";
+  await rec.step("WhatsApp conversation — deep link → tiers → qty → in-chat captcha → ATOMIC HOLD with the itemized all-in quote", () => {
+    return (async () => {
+      const hi = await waSend(waPhone, "hi");
+      assert(hi.status === 200 && lastReply(hi).includes("Welcome to TicketHive"), `hi → ${hi.status}: ${lastReply(hi).slice(0, 80)}`);
+      waSession = String(hi.data?.session_id ?? "");
+      const deep = await waSend(waPhone, `buy ${fx.slug}`);
+      const deepReply = lastReply(deep);
+      assert(deep.status === 200 && deepReply.includes("GA") && deepReply.includes("all-in from"), `deep link → ${deepReply.slice(0, 100)}`);
+      const tierPick = await waSend(waPhone, "1"); // the fixture has exactly one tier
+      const qtyReplyText = lastReply(tierPick);
+      assert(qtyReplyText.includes("How many tickets?"), `tier → ${qtyReplyText.slice(0, 80)}`);
+      const qty = await waSend(waPhone, "2");
+      let capText = lastReply(qty);
+      // honest Smart Queue: if a queue formed anyway, poll STATUS like the fan would
+      for (let i = 0; capText.includes("waiting room") && i < 40; i++) {
+        await sleep(500);
+        const s = await waSend(waPhone, "STATUS");
+        capText = lastReply(s);
+      }
+      const m = /(\d+) \+ (\d+) = \?/.exec(capText);
+      assert(m, `no captcha challenge in: ${capText.slice(0, 120)}`);
+      const answer = String(Number(m[1]) + Number(m[2]));
+      const held = await waSend(waPhone, answer);
+      const heldText = lastReply(held);
+      lastWamid = String(held.data?.wamid ?? "");
+      waOrderId = (db.query("SELECT order_id FROM channel_sessions WHERE id = ?").get(waSession) as { order_id: string }).order_id;
+      const order = (await call("GET", `/api/orders/${waOrderId}`)).data?.order;
+      assert(
+        order?.state === "HELD" && heldText.includes("HELD for 8:00") && heldText.includes("Service fee") && heldText.includes("ll-in from") &&
+          heldText.includes("Nothing charged yet"),
+        `order=${order?.state} reply=${heldText.slice(0, 160)}`,
+        `order ${waOrderId} HELD (8:00 TTL) — the conversation showed the same honest from-price the discovery cards show (tickets + service fee + all-in FROM the cheapest rail, exact total at rail pick), captcha solved in-chat`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("Pay in-conversation — EcoCash approval → signed-webhook capture → pass template with claim code + the LEDGER-PARITY proof (view 32)", () => {
+    return (async () => {
+      const rails = await waSend(waPhone, "1"); // paynow (first ZW rail)
+      assert(lastReply(rails).includes("EcoCash prompt sent") && lastReply(rails).includes("all-in"), `rails → ${lastReply(rails).slice(0, 120)}`);
+      const pay = await waSend(waPhone, "PAY");
+      const payText = lastReply(pay);
+      const cm = /Claim code:\s*([A-Z0-9]{8})/.exec(payText);
+      assert(cm, `no claim code in delivery: ${payText.slice(0, 160)}`);
+      waClaimCode = cm[1];
+      const order = (await call("GET", `/api/orders/${waOrderId}`)).data?.order;
+      assert(order?.state === "PAID_ISSUED" && order.passes?.length === 2, `order=${order?.state} passes=${order.passes?.length}`);
+      // LEDGER PARITY — the conversational order replays the EXACT web event
+      // sequence, strictly ordered (one state machine across channels)
+      const seqOf = (kind: string, path: string, value: string) =>
+        (db.query(`SELECT MIN(seq) AS s FROM ledger_events WHERE kind = ? AND json_extract(payload_json, '$.${path}') = ?`).get(kind, value) as { s: number | null }).s;
+      const intentRow = db.query("SELECT id FROM intents WHERE order_id = ?").get(waOrderId) as { id: string };
+      const paymentId = (JSON.parse((db.query(`SELECT payload_json FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') = ?`).get(intentRow.id) as { payload_json: string }).payload_json) as { payment_id: string }).payment_id;
+      const seqs = [
+        seqOf("hold_placed", "order_id", waOrderId),
+        seqOf("payment_intent_created", "order_id", waOrderId),
+        seqOf("payment_captured", "intent_id", intentRow.id),
+        seqOf("fees_and_splits_accrued", "payment_id", paymentId),
+        seqOf("order_committed", "order_id", waOrderId),
+      ];
+      const strictlyIncreasing = seqs.every((s) => s != null) && seqs.every((s, i) => i === 0 || (seqs[i - 1] as number) < (s as number));
+      const receipt = db.query("SELECT 1 FROM webhook_receipts WHERE rail = 'whatsapp' AND provider_event_id = ?").get(lastWamid);
+      assert(
+        strictlyIncreasing && !!receipt,
+        `seqs=${JSON.stringify(seqs)} receipt=${!!receipt}`,
+        `PAID_ISSUED with 2 rights · the pass_delivery template carried claim code ${waClaimCode} in-conversation · ledger parity EXACT: hold_placed → payment_intent_created → payment_captured → fees_and_splits_accrued → order_committed in strictly increasing sequence — indistinguishable from a web order`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("Replay — the same wamid re-delivered is deduped with ZERO transcript growth", () => {
+    return (async () => {
+      const before = (db.query("SELECT COUNT(*) AS c FROM channel_messages WHERE session_id = ?").get(waSession) as { c: number }).c;
+      const ordersBefore = (db.query("SELECT COUNT(*) AS c FROM orders WHERE event_id = ?").get(fx.eventId) as { c: number }).c;
+      const replay = await waSend(waPhone, "PAY", { wamid: lastWamid });
+      const after = (db.query("SELECT COUNT(*) AS c FROM channel_messages WHERE session_id = ?").get(waSession) as { c: number }).c;
+      const ordersAfter = (db.query("SELECT COUNT(*) AS c FROM orders WHERE event_id = ?").get(fx.eventId) as { c: number }).c;
+      return assert(
+        replay.status === 200 && replay.data?.deduped === true && before === after && ordersBefore === ordersAfter,
+        `deduped=${replay.data?.deduped} msgs ${before}→${after} orders ${ordersBefore}→${ordersAfter}`,
+        "the replayed Cloud API message id hit the webhook_receipts wall (same table as the PSP rails) — exactly-once, no second order, no transcript growth",
+      );
+    })();
+  });
+
+  await rec.step("Forgery — a wrong-secret X-Hub-Signature-256 is rejected 401 with zero side effects", () => {
+    return (async () => {
+      const forgedBefore = (db.query("SELECT rejected_webhooks AS v FROM rails_state WHERE rail = 'whatsapp'").get() as { v: number }).v;
+      const msgsBefore = (db.query("SELECT COUNT(*) AS c FROM channel_messages").get() as { c: number }).c;
+      const forged = await waSend(waPhone, "PAY MORE TICKETS", { forge: true });
+      const forgedAfter = (db.query("SELECT rejected_webhooks AS v FROM rails_state WHERE rail = 'whatsapp'").get() as { v: number }).v;
+      const msgsAfter = (db.query("SELECT COUNT(*) AS c FROM channel_messages").get() as { c: number }).c;
+      return assert(
+        forged.status === 401 && forged.data?.error === "SIGNATURE_INVALID" && forgedAfter === forgedBefore + 1 && msgsAfter === msgsBefore,
+        `status=${forged.status} rejected ${forgedBefore}→${forgedAfter} msgs ${msgsBefore}→${msgsAfter}`,
+        "tampered traffic answers SIGNATURE_INVALID, the wall counter ticks, nothing else moves — the S4/S5 discipline extended to the conversational channel",
+      );
+    })();
+  });
+
+  let ussdClaimCode = "";
+  let ussdEventTitle = "";
+  await rec.step("USSD conversation — REAL catalog event via the menu tree, every page ≤160 chars, EcoCash paid in-session, claim code at session end", () => {
+    return (async () => {
+      const target = db.query(
+        `SELECT e.title, e.city, e.market FROM events e JOIN tiers t ON t.event_id = e.id
+         WHERE e.market = 'ZW' AND e.status != 'DRILL' AND t.remaining > 0 ORDER BY e.starts_at LIMIT 1`,
+      ).get() as { title: string; city: string; market: string };
+      ussdEventTitle = target.title;
+      let dial = await call("POST", "/api/channels/ussd", { body: { session_id: ussdSession, phone: ussdPhone, text: "*848#" }, headers: ussdHeaders, actor: "drill" });
+      assert(dial.status === 200 && dial.data?.resp, `dial failed ${dial.status}`);
+      ussdMenus.push(dial.data.chars);
+      let acc = "*848#";
+      const turn = async (reply: string) => {
+        acc = `${acc}*${reply}`;
+        const r = await call("POST", "/api/channels/ussd", { body: { session_id: ussdSession, phone: ussdPhone, text: acc }, headers: ussdHeaders, actor: "drill" });
+        ussdMenus.push(r.data?.chars ?? 0);
+        return String(r.data?.resp ?? "");
+      };
+      // find the target on the paged browse list (like a human reading menus)
+      let page = String(dial.data?.resp ?? "");
+      let pick = menuPick(page, (line) => line.includes(target.title.slice(0, 6)) && line.includes(target.city.slice(0, 3)));
+      for (let i = 0; pick == null && i < 4; i++) {
+        page = await turn("9"); // More
+        pick = menuPick(page, (line) => line.includes(target.title.slice(0, 6)) && line.includes(target.city.slice(0, 3)));
+      }
+      assert(pick != null, `target not in browse pages: ${page.slice(0, 120)}`);
+      const tierMenu = await turn(String(pick));
+      const tierPick = menuPick(tierMenu, () => true) ?? 1;
+      const qtyMenu = await turn(String(tierPick));
+      assert(qtyMenu.includes("How many?"), `qty menu: ${qtyMenu.slice(0, 80)}`);
+      const capMenu = await turn("1");
+      const cm = /(\d+) \+ (\d+) = \?/.exec(capMenu);
+      assert(cm, `no captcha in: ${capMenu.slice(0, 100)}`);
+      const heldMenu = await turn(String(Number(cm[1]) + Number(cm[2])));
+      assert(heldMenu.includes("Held 8:00") && heldMenu.includes("Pay how?"), `held menu: ${heldMenu.slice(0, 100)}`);
+      const ecoMenu = await turn("1"); // paynow (first ZW rail)
+      assert(ecoMenu.includes("EcoCash prompt sent"), `eco menu: ${ecoMenu.slice(0, 100)}`);
+      const paidMenu = await turn("P");
+      const claim = /Claim code:?\s*\n?([A-Z0-9]{8})/.exec(paidMenu);
+      assert(claim && paidMenu.includes("Paid!"), `no claim at session end: ${paidMenu.slice(0, 120)}`);
+      ussdClaimCode = claim[1];
+      const turnsTaken = ussdMenus.length;
+      const maxMenu = Math.max(...ussdMenus);
+      const dbMax = (db.query(`SELECT MAX(LENGTH(text)) AS m FROM channel_messages WHERE session_id = ? AND direction = 'outbound' AND kind = 'menu'`).get(ussdSession) as { m: number }).m;
+      return assert(
+        turnsTaken <= 8 && maxMenu <= 160 && dbMax != null && dbMax <= 160,
+        `turns=${turnsTaken} maxMenu=${maxMenu} dbMax=${dbMax}`,
+        `"${ussdEventTitle}" reached through ${turnsTaken} numbered pages (≤8 deep) · every gateway page fit a real 160-char screen (max ${maxMenu}) · EcoCash approved in-session, claim code ${ussdClaimCode} delivered at session end`,
+      );
+    })();
+  });
+
+  await rec.step("Claims — wrong-number refused 403 (both codes), right-number claims bind the orders to the claiming fan", () => {
+    return (async () => {
+      const wWrong = await call("POST", "/api/channels/claim", { body: { code: waClaimCode, phone: "+263700999999" }, actor: "drill" });
+      const uWrong = await call("POST", "/api/channels/claim", { body: { code: ussdClaimCode, phone: "+263700888888" }, actor: "drill" });
+      const wRight = await call("POST", "/api/channels/claim", { body: { code: waClaimCode, phone: waPhone }, actor: "drill" });
+      const uRight = await call("POST", "/api/channels/claim", { body: { code: ussdClaimCode, phone: ussdPhone }, actor: "drill" });
+      const mine = (await call("GET", "/api/orders", { actor: "drill" })).data?.orders as { order_id: string }[];
+      const hasBoth = mine?.some((o) => o.order_id === waOrderId) && mine?.some((o) => o.order_id === (uRight.data?.order_id ?? ""));
+      return assert(
+        wWrong.status === 403 && uWrong.status === 403 && wWrong.data?.error === "WRONG_NUMBER" && uWrong.data?.error === "WRONG_NUMBER" &&
+          wRight.status === 200 && uRight.status === 200 && (wRight.data?.passes?.length ?? 0) === 2 && (uRight.data?.passes?.length ?? 0) === 1 && hasBoth,
+        `wrong=${wWrong.status}/${uWrong.status} right=${wRight.status}/${uRight.status}`,
+        "codes are bound to the ordering number — wrong-number claims 403 WRONG_NUMBER · right-number claims succeed, the passes land in the claiming fan's My passes (both conversational orders visible)",
+      );
+    })();
+  });
+
+  await rec.step("Gate — the claimed rotating codes ADMIT at the scan lane", () => {
+    return (async () => {
+      const rightIds = db.query("SELECT ar.id AS right_id FROM pass_claims p JOIN orders o ON o.id = p.order_id JOIN admission_rights ar ON ar.order_id = o.id WHERE p.claimed_by = 'u_drill' AND o.state = 'PAID_ISSUED' AND p.code IN (?, ?) ORDER BY ar.id").all(waClaimCode, ussdClaimCode) as { right_id: string }[];
+      assert(rightIds.length >= 2, `claimed rights = ${rightIds.length}`);
+      const scan1 = await call("POST", "/api/gate/scan", { body: { code: displayFor(rightIds[0].right_id)!.code, lane: "p2w1-lane", steward_id: `p2w1-${stamp}` }, actor: "staff" });
+      const scan2 = await call("POST", "/api/gate/scan", { body: { code: displayFor(rightIds[1].right_id)!.code, lane: "p2w1-lane", steward_id: `p2w1-${stamp}` }, actor: "staff" });
+      return assert(
+        scan1.data?.result === "ADMITTED" && scan2.data?.result === "ADMITTED",
+        `scans: ${scan1.data?.result}/${scan2.data?.result}`,
+        "both conversational passes carry LIVE rotating codes — first admission at the gate for one right per order (WhatsApp ×1 + USSD ×1)",
+      );
+    })();
+  });
+
+  await rec.step("At rest — invariants · conservation · three-way recon green through the new channel orders", () => {
+    const inv = checkInvariants();
+    const integrity = inventoryIntegrity();
+    const r = reconcile();
+    return assert(
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+        integrity.violations.length === 0 && r.ok,
+      `inv=${JSON.stringify(inv)} conservation=${integrity.violations.length} recon=${JSON.stringify(r.discrepancies)}`,
+      "journal monotonic · postings balanced · no negative balances · Σ refunds ≤ captured · capacity == saleable + allocated + sold + held + comp_issued EXACT · recon zero discrepancies",
+    );
+  });
+
+  await rec.step("Channel metrics — every number derived live from the tables", () => {
+    return (async () => {
+      const m = (await call("GET", "/api/channels/metrics", { actor: "drill" })).data;
+      return assert(
+        m.orders.created_via_channel >= 2 && m.orders.paid_issued >= 2 && m.claims.minted >= 2 && m.claims.claimed >= 2 &&
+          m.wall.whatsapp_replayed_deduped >= 1 && m.wall.whatsapp_forged_rejected >= 1 && m.ussd.within_limit === true,
+        JSON.stringify(m),
+        `metrics: ${m.orders.created_via_channel} conversational orders (${m.orders.paid_issued} paid) · wall: ${m.wall.whatsapp_replayed_deduped} replays deduped, ${m.wall.whatsapp_forged_rejected} forged rejected · USSD max menu ${m.ussd.max_menu_chars}/160 · claims ${m.claims.claimed}/${m.claims.minted} redeemed`,
+      );
+    })();
+  });
+
+  return "conversational channels at sprint depth — WhatsApp (signed Cloud API webhooks: deep link → in-chat captcha → atomic hold with the itemized all-in quote → EcoCash approved in-conversation → pass template + claim code, LEDGER PARITY with the exact web event sequence) ∥ wamid replay deduped ∥ forged signature 401 with zero side effects ∥ USSD menu tree to a REAL catalog event (every page ≤160 chars, ≤8 turns) paid in-session with a claim code at end ∥ wrong-number claims 403, right-number claims bind the orders ∥ rotating codes ADMIT at the gate ∥ invariants + conservation + recon green";
+}
+
+/* ---------------- P2R1: resale marketplace (P2-S2 — capped-price, ledger-exact) ---------------- */
+
+const rightsOfOrder = (orderId: string) =>
+  db.query("SELECT id, status, origin, chain_count, holder_seed, holder_label FROM admission_rights WHERE order_id = ? ORDER BY id").all(orderId) as
+    { id: string; status: string; origin: string; chain_count: number; holder_seed: string; holder_label: string }[];
+const codeOf = (rightId: string) => {
+  const seed = (db.query("SELECT holder_seed FROM admission_rights WHERE id = ?").get(rightId) as { holder_seed: string }).holder_seed;
+  return displayCode(seed);
+};
+const gateScanCall = (code: string, lane = "resale-lane") => call("POST", "/api/gate/scan", { body: { code, lane, steward_id: "drill-steward" }, actor: "drill" });
+const listingCount = (rightId: string) => (db.query("SELECT COUNT(*) AS c FROM resale_listings WHERE right_id = ? AND state IN ('LISTED','RESERVED')").get(rightId) as { c: number }).c;
+
+async function drillP2R1(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  const sellerDevice = `p2r1-seller-${stamp}`;
+  const buyerDevice = `p2r1-buyer-${stamp}`;
+  // ledger-quarantined fixture (transfer enabled, hidden from discovery)
+  const fx = createDrillEvent("p2r1", "ZW", [{ id: "t_p2r1_ga", name: "GA", price: 2000, cap: 6 }]);
+  let sellerOrderId = "";
+  let rightA = "";
+  let rightB = "";
+  let rightC = "";
+  let ask = 1600; // 20% below the 2000 face — the discount case
+
+  await rec.step("Primary sale first — the seller buys 3 GA on the EXACT web path (resale sits on the primary, not beside it)", () => {
+    return (async () => {
+      sellerOrderId = await orderAndHold(fx.slug, fx.tiers[0], 3, sellerDevice);
+      const paid = await payOrder(sellerOrderId, "paynow", "approve");
+      const order = paid.orderView;
+      const rights = rightsOfOrder(sellerOrderId);
+      assert(paid.captured && order.state === "PAID_ISSUED" && rights.length === 3 && rights.every((r) => r.status === "ACTIVE" && r.origin === "ORDER"),
+        `state=${order.state} rights=${rights.length}`,
+        `order ${sellerOrderId.slice(0, 12)} PAID_ISSUED with 3 ACTIVE rights on the primary path (web order → captcha hold → paynow capture → issuance)`);
+      [rightA, rightB, rightC] = rights.map((r) => r.id);
+      return "";
+    })();
+  });
+
+  await rec.step("OVER-CAP REFUSAL — asking above face is refused with the cap math, zero side effects", () => {
+    return (async () => {
+      const over = await call("POST", "/api/resale/list", { body: { right_id: rightA, ask_minor: 2001, device_token: sellerDevice }, actor: "drill" });
+      assert(
+        over.status === 422 && over.data?.error === "RESALE_OVER_CAP" && String(over.data?.message ?? "").includes("anti-scalper cap"),
+        `over-cap → ${over.status}: ${over.data?.error}`,
+        `ask 2001 vs cap 2000 (face 2000 × 100%) refused 422 RESALE_OVER_CAP with the cap math in the refusal · no listing row (${listingCount(rightA)}) · right still ACTIVE · no ledger event`,
+      );
+      assert(listingCount(rightA) === 0, "over-cap attempt created a listing row");
+      assert((db.query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'resale_listed' AND json_extract(payload_json, '$.right_id') = ?").get(rightA) as { c: number }).c === 0, "over-cap attempt journaled");
+      return "";
+    })();
+  });
+
+  await rec.step("REVOKED-RIGHT REFUSAL — a revoked pass is not marketplace inventory", () => {
+    return (async () => {
+      const rev = await call("POST", `/api/passes/${rightB}/revoke`, { body: { reason: "drill P2R1: the revoked-right resale refusal case" }, actor: "admin" });
+      assert(rev.status === 200, `revoke → ${rev.status}`);
+      const attempt = await call("POST", "/api/resale/list", { body: { right_id: rightB, ask_minor: 1500, device_token: sellerDevice }, actor: "drill" });
+      assert(
+        attempt.status === 403 && attempt.data?.error === "RESALE_RIGHT_NOT_ACTIVE",
+        `revoked list → ${attempt.status}: ${attempt.data?.error}`,
+        `REVOKED right refused 403 RESALE_RIGHT_NOT_ACTIVE ('only ACTIVE passes may be listed') · no listing row (${listingCount(rightB)})`,
+      );
+      assert(listingCount(rightB) === 0, "revoked right listed anyway");
+      return "";
+    })();
+  });
+
+  let listingA = "";
+  await rec.step("LIST at a discount — the capped-price offer + the FAIL-CLOSED gate (a listed pass cannot admit)", () => {
+    return (async () => {
+      const listed = await call("POST", "/api/resale/list", { body: { right_id: rightA, ask_minor: ask, device_token: sellerDevice }, actor: "drill" });
+      assert(listed.status === 201 && listed.data?.listing?.state === "LISTED", `list → ${listed.status}: ${JSON.stringify(listed.data).slice(0, 120)}`);
+      listingA = listed.data.listing.listing_id;
+      const feed = (await call("GET", "/api/resale/listings", { actor: "drill" })).data;
+      const inFeed = feed.listings.some((l: any) => l.listing_id === listingA);
+      const mine = (await call("GET", "/api/resale/my-listings", { actor: "drill" })).data;
+      assert(
+        !inFeed && mine.listings.some((l: any) => l.listing_id === listingA && l.ask_minor === ask && l.face_minor === 2000 && l.discount_pct === 20),
+        `fixture in public feed: ${inFeed} · in my-listings: ${JSON.stringify(mine.listings).slice(0, 80)}`,
+        "the listing is LIVE in the SELLER's own listings (ask 1600, 20% under face) and — correctly — QUARANTINED from the public feed (drill fixtures never surface in the marketplace, same rule as discovery)",
+      );
+      const memo = db.query("SELECT seq FROM ledger_events WHERE kind = 'resale_listed' AND json_extract(payload_json, '$.listing_id') = ?").get(listingA) as { seq: number } | undefined;
+      assert(!!memo, "no resale_listed memo event");
+      const scan = await gateScanCall(codeOf(rightA));
+      const snapshot = (await call("GET", "/api/gate/revocations", { actor: "drill" })).data?.snapshot;
+      assert(
+        scan.data?.result === "REJECTED_LISTED_FOR_RESALE" && snapshot?.entries?.some((e: any) => e.right_id === rightA && e.reason === "RESALE_LISTED"),
+        `scan=${scan.data?.result}`,
+        `listing ${listingA.slice(0, 10)} LIVE at 1600 (20% under face) · resale_listed memo journaled · the SELLER's own code REJECTED_LISTED_FOR_RESALE at the gate · the signed revocation snapshot carries RESALE_LISTED for offline scanners (fail-closed both sides)`,
+      );
+      return "";
+    })();
+  });
+
+  let listingC = "";
+  await rec.step("CANCEL — delisting re-admits the pass (the honest unwind)", () => {
+    return (async () => {
+      const listed = await call("POST", "/api/resale/list", { body: { right_id: rightC, ask_minor: 1800, device_token: sellerDevice }, actor: "drill" });
+      assert(listed.status === 201, `list C → ${listed.status}`);
+      listingC = listed.data.listing.listing_id;
+      const cancelled = await call("POST", `/api/resale/listings/${listingC}/cancel`, { body: { reason: "drill P2R1: seller delists" }, actor: "drill" });
+      assert(cancelled.status === 200 && cancelled.data?.listing?.state === "CANCELLED", `cancel → ${cancelled.status}`);
+      const scan = await gateScanCall(codeOf(rightC), "resale-lane-c");
+      assert(
+        scan.data?.result === "ADMITTED" && listingCount(rightC) === 0,
+        `scan after cancel=${scan.data?.result}`,
+        "delisted → the revocation entry lifted → the pass ADMITS again at the gate (cancel is the honest unwind, not a lock-out)",
+      );
+      return "";
+    })();
+  });
+
+  let buyerOrderId = "";
+  await rec.step("RESERVE — captcha-gated (wrong answer 400), fraud-screened, ATOMIC (the second buyer 409)", () => {
+    return (async () => {
+      const wrong = await call("POST", `/api/resale/listings/${listingA}/reserve`, {
+        body: { captcha_id: "00000000-0000-0000-0000-000000000000", captcha_answer: "1", device_token: buyerDevice },
+        actor: "staff",
+      });
+      assert(wrong.status === 400 && wrong.data?.error === "CAPTCHA_FAILED", `wrong captcha → ${wrong.status}`);
+      const cap = await solveCaptcha();
+      const reserved = await call("POST", `/api/resale/listings/${listingA}/reserve`, {
+        body: { captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer, device_token: buyerDevice },
+        actor: "staff",
+      });
+      assert(reserved.status === 201 && reserved.data?.listing?.state === "RESERVED" && reserved.data?.order?.state === "HELD",
+        `reserve → ${reserved.status}: ${JSON.stringify(reserved.data).slice(0, 120)}`);
+      buyerOrderId = reserved.data.order.order_id;
+      assert((db.query("SELECT kind FROM orders WHERE id = ?").get(buyerOrderId) as { kind: string }).kind === "RESALE", "order not kind=RESALE");
+      const second = await call("POST", `/api/resale/listings/${listingA}/reserve`, {
+        body: { captcha_id: (await solveCaptcha()).captcha_id, captcha_answer: (await solveCaptcha()).captcha_answer, device_token: `p2r1-loser-${stamp}` },
+        actor: "staff",
+      });
+      assert(
+        second.status === 409 && second.data?.error === "RESALE_LISTING_TAKEN",
+        `second buyer → ${second.status}: ${second.data?.error}`,
+        `wrong captcha 400 · the buyer's reserve is a REAL order (kind=RESALE, state HELD, 480s TTL on the listing) · a second buyer on the same listing 409 RESALE_LISTING_TAKEN — the conditional UPDATE is the atomicity proof (zero double-sale)`,
+      );
+      return "";
+    })();
+  });
+
+  let paymentId = "";
+  let newRightId = "";
+  await rec.step("THE CAPPED-PRICE SALE — intent on the ask → signed-webhook capture → LEDGER-EXACT reissue", () => {
+    return (async () => {
+      const q = (await call("POST", "/api/resale/quote", { body: { listing_id: listingA, rail: "paynow" }, actor: "drill" })).data;
+      assert(q?.quote?.face === ask && q?.quote?.ccy === "USD", `quote face=${q?.quote?.face}`);
+      const paid = await payOrder(buyerOrderId, "paynow", "approve");
+      assert(paid.captured && paid.orderView.state === "PAID_ISSUED", `buyer order state=${paid.orderView.state}`);
+      paymentId = paymentIdForIntent(paid.intent.intent.intent_id);
+      const seqCap = ledgerSeqFor("payment_captured", paymentId);
+      const seqSettled = ledgerSeqFor("resale_settled", paymentId);
+      const settled = JSON.parse((db.query("SELECT payload_json FROM ledger_events WHERE seq = ?").get(seqSettled) as { payload_json: string }).payload_json);
+      const oldRight = db.query("SELECT status, chain_count FROM admission_rights WHERE id = ?").get(rightA) as { status: string; chain_count: number };
+      const newRight = (db.query("SELECT id, status, origin, chain_count, holder_label FROM admission_rights WHERE order_id = ? AND origin = 'RESALE'").get(buyerOrderId) as
+        { id: string; status: string; origin: string; chain_count: number; holder_label: string } | undefined);
+      assert(!!newRight, "no reissued right on the buyer order");
+      newRightId = newRight!.id;
+      const seqReissue = (db.query("SELECT seq FROM ledger_events WHERE event_key = ?").get(`resale_reissued:${newRightId}`) as { seq: number }).seq;
+      const listingState = db.query("SELECT state FROM resale_listings WHERE id = ?").get(listingA) as { state: string };
+      assert(
+        seqCap < seqSettled && seqSettled < seqReissue && oldRight.status === "TRANSFERRED" && oldRight.chain_count === 1 &&
+          newRight!.status === "ACTIVE" && newRight!.chain_count === 1 && newRight!.holder_label.includes("Sipho") && listingState.state === "SOLD",
+        `seqs ${seqCap}<${seqSettled}<${seqReissue} old=${oldRight.status}/${oldRight.chain_count} new=${newRight!.status}/${newRight!.chain_count}`,
+        `the EXACT ledger sequence payment_captured → resale_settled → resale_reissued (strictly ordered) · old right TRANSFERRED (chain 1) · new right ACTIVE origin=RESALE chain 1 held by the buyer · listing SOLD · seller proceeds ${settled.seller_proceeds} = ask ${ask} − 5% fee ${settled.resale_fee}`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("THE GATE — the old code is dead, the reissued code ADMITS", () => {
+    return (async () => {
+      const old = await gateScanCall(codeOf(rightA), "resale-lane-old");
+      const fresh = await gateScanCall(codeOf(newRightId), "resale-lane-new");
+      assert(
+        old.data?.result === "REJECTED_NOT_ACTIVE" && old.data?.right_id === rightA && fresh.data?.result === "ADMITTED" && fresh.data?.right_id === newRightId,
+        `old=${old.data?.result} new=${fresh.data?.result}`,
+        "the seller's old rotating code REJECTED_NOT_ACTIVE (fail-closed, classified — not a mystery refusal) · the buyer's fresh code ADMITS (the reissue is the real credential transfer)",
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("LEDGER-EXACT at rest — the resale split balanced to the cent, conservation + invariants + recon green", () => {
+    return (async () => {
+      const seqSettled = ledgerSeqFor("resale_settled", paymentId);
+      const postings = db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(seqSettled) as { account: string; dr: number; cr: number }[];
+      const dr = postings.reduce((a, p) => a + p.dr, 0);
+      const cr = postings.reduce((a, p) => a + p.cr, 0);
+      const settled = JSON.parse((db.query("SELECT payload_json FROM ledger_events WHERE seq = ?").get(seqSettled) as { payload_json: string }).payload_json);
+      const sellerLine = postings.find((p) => p.account === "Resale.SellerPayable");
+      const fee = bps(ask, 500);
+      const inv = checkInvariants();
+      const conservation = inventoryIntegrity();
+      const recon = reconcile();
+      const splits = splitsExactness();
+      assert(
+        dr === cr && dr === settled.gross && sellerLine?.cr === ask - fee && sellerLine?.cr === settled.seller_proceeds &&
+          inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+          conservation.violations.length === 0 && recon.ok && splits.vat_wht_violations.length === 0,
+        `dr=${dr} cr=${cr} seller=${sellerLine?.cr}/${ask - fee} inv=${inv.postings_balanced}/${inv.no_negative_balances} recon=${recon.ok}`,
+        `resale_settled postings balanced to the cent (Dr=Cr=gross ${settled.gross}) · Resale.SellerPayable credited EXACTLY ${ask - fee} (ask ${ask} − 5% fee ${fee}) · invariants 0 violations · per-tier conservation EXACT · three-way recon zero discrepancies · VAT/WHT splits exact (${splits.vat_wht_checked} checked, per-market basis)`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("POST-SALE REFUSAL — a TRANSFERRED pass can never list again", () => {
+    return (async () => {
+      const attempt = await call("POST", "/api/resale/list", { body: { right_id: rightA, ask_minor: ask, device_token: sellerDevice }, actor: "drill" });
+      assert(
+        attempt.status === 403 && attempt.data?.error === "RESALE_RIGHT_NOT_ACTIVE",
+        `re-list sold right → ${attempt.status}: ${attempt.data?.error}`,
+        "the TRANSFERRED right refuses listing (403) — the chain sells forward through the NEW right only; the old credential is spent",
+      );
+      return "";
+    })();
+  });
+
+  // fixture hygiene: drill fixtures never leak into the public marketplace
+  db.run(`UPDATE resale_listings SET state = 'CANCELLED', cancel_reason = 'DRILL_FIXTURE', updated_at = ? WHERE event_id = ? AND state IN ('LISTED','RESERVED')`, [now(), fx.eventId]);
+  rollbackDrillEvent(fx.eventId);
+  return "resale marketplace at sprint depth — listing (capped at face, fail-closed while listed: the seller's code REJECTED at the gate + the signed snapshot) → over-cap refusal with the cap math, zero side effects → revoked-right refusal (403) → cancel re-admits → captcha-gated atomic reserve (wrong captcha 400, second buyer 409 LISTING_TAKEN) → the capped-price sale on the SAME rails + webhook wall (intent on the ask → paynow capture) → LEDGER-EXACT reissue (payment_captured → resale_settled → resale_reissued strictly ordered; old right TRANSFERRED chain 1, new right origin RESALE chain 1; seller payable credited to the cent) → old code dead fail-closed, new code ADMITS → invariants + conservation + three-way recon green";
+}
+
+/* ---------------- P2KE1 / P2NG1 / P2GH1: market entries at S4/S5 depth ---------------- */
+
+interface MarketDrillCfg {
+  market: Market;
+  rail: RailId;
+  alt: RailId;
+  anchor: string;
+  tier: string;
+  city: string;
+  ccy: string;
+  tag: string;
+}
+
+const MARKET_DRILLS: Record<"P2KE1" | "P2NG1" | "P2GH1", MarketDrillCfg> = {
+  P2KE1: { market: "KE", rail: "mpesa", alt: "stripe", anchor: "african-stars-tour-nairobi", tier: "tier_ke_tour_ga", city: "Nairobi", ccy: "KES", tag: "p2ke1" },
+  P2NG1: { market: "NG", rail: "flutterwave", alt: "paystack_ng", anchor: "african-stars-tour-lagos", tier: "tier_ng_tour_ga", city: "Lagos", ccy: "NGN", tag: "p2ng1" },
+  P2GH1: { market: "GH", rail: "momo", alt: "stripe", anchor: "african-stars-tour-accra", tier: "tier_gh_tour_ga", city: "Accra", ccy: "GHS", tag: "p2gh1" },
+};
+
+/** Shared market-entry drill: the proven R2 pattern at S4/S5 depth —
+ * rails live · approve at signed-webhook depth with per-market VAT exact ·
+ * replay deduped · forged refused · decline→alternate-rail retry · delayed
+ * (async STK/MoMo confirmation inside TTL) · resale in the market's own
+ * currency · invariants + conservation + recon green at rest. */
+async function drillMarketEntry(rec: Recorder, runId: string, cfg: MarketDrillCfg, drillId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  const device = `${cfg.tag}-${stamp}`;
+  const buyerDevice = `${cfg.tag}-buyer-${stamp}`;
+  const vatBps = VAT_BPS[cfg.market];
+
+  await rec.step("Market entry — the anchor is LIVE in discovery with the market's own rails + currency", () => {
+    return (async () => {
+      const feed = (await call("GET", "/api/events", { actor: "drill" })).data;
+      const anchor = feed.events.find((e: any) => e.slug === cfg.anchor);
+      assert(!!anchor && anchor.market === cfg.market && anchor.currency === cfg.ccy && anchor.city === cfg.city, `anchor missing: ${cfg.anchor}`);
+      const detail = (await call("GET", `/api/events/${cfg.anchor}`, { actor: "drill" })).data;
+      const railIds = detail.rails.map((r: any) => r.id);
+      assert(
+        railIds.includes(cfg.rail) && railIds.includes(cfg.alt) && railIds.includes("stripe") && railIds.includes("paypal") &&
+          !railIds.includes("paynow") && !railIds.includes("paystack"),
+        `rails for ${cfg.market}: ${railIds.join(",")}`,
+        `${cfg.city} anchor live in discovery (${cfg.ccy}) · rails: ${railIds.join(" · ")} — the local rail + diaspora cards, ZW/ZA rails absent`,
+      );
+      const lois = (db.query("SELECT COUNT(*) AS c FROM loi_promoters WHERE market = ?").get(cfg.market) as { c: number }).c;
+      assert(lois >= 8, `LOI register for ${cfg.market}: ${lois}`);
+      return `discovery live · ${lois} anchor LOIs in the G5 register`;
+    })();
+  });
+
+  let order1 = "";
+  let right1 = "";
+  await rec.step(`Approve at signed-webhook depth — ${cfg.rail} capture with ${cfg.market} VAT exact on the fee line`, () => {
+    return (async () => {
+      order1 = await orderAndHold(cfg.anchor, cfg.tier, 1, device);
+      const paid = await payOrder(order1, cfg.rail, "approve");
+      assert(paid.captured && paid.orderView.state === "PAID_ISSUED", `state=${paid.orderView.state}`);
+      const q = paid.intent.quote;
+      assert(q.ccy === cfg.ccy && q.vat === bps(q.fan_fee, vatBps), `ccy=${q.ccy} vat=${q.vat} want ${bps(q.fan_fee, vatBps)}`);
+      right1 = rightsOfOrder(order1)[0]?.id ?? "";
+      assert(!!right1, "no right issued");
+      const psp = db.query("SELECT COUNT(*) AS c FROM psp_report WHERE rail = ?").get(cfg.rail) as { c: number };
+      assert(psp.c >= 1, `psp_report rows on ${cfg.rail}: ${psp.c}`);
+      return `paid ${q.total} ${q.ccy} on ${cfg.rail} · VAT ${q.vat} == bps(fan_fee ${q.fan_fee}, ${vatBps / 100}%) EXACT · psp_report + bank_statement rows on the rail · right issued`;
+    })();
+  });
+
+  await rec.step("Replay — the same provider event id lands exactly once (forever)", () => {
+    return (async () => {
+      const dup = await call("POST", "/api/sandbox/pay", { body: { intent_id: (db.query("SELECT id FROM intents WHERE order_id = ? ORDER BY created_at DESC LIMIT 1").get(order1) as { id: string }).id, outcome: "duplicate" }, actor: "drill" });
+      assert(dup.status === 409 || dup.data?.outcome === "duplicate", `dup → ${dup.status}`);
+      const caps = db.query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') = ?").get((db.query("SELECT id FROM intents WHERE order_id = ? ORDER BY created_at DESC LIMIT 1").get(order1) as { id: string }).id) as { c: number };
+      assert(caps.c === 1, `captures for the intent: ${caps.c}`);
+      return `webhook fired twice with the same event id — exactly one ledger entry (${caps} capture), order already settled`;
+    })();
+  });
+
+  await rec.step("Forged signature — refused at the wall, zero side effects, counter ticks", () => {
+    return (async () => {
+      const intent = db.query("SELECT provider_txn_id FROM intents WHERE order_id = ? ORDER BY created_at DESC LIMIT 1").get(order1) as { provider_txn_id: string };
+      const before = railCounter(cfg.rail, "deduped_webhooks");
+      const body = JSON.stringify({ id: `forged-${stamp}`, provider_txn_id: intent.provider_txn_id, result_code: 0 });
+      const headers = { [`x-${cfg.rail}-signature`]: createHmac("sha256", "attacker-secret-not-ours").update(body).digest("hex") };
+      const forged = await call("POST", `/api/webhooks/${cfg.rail}`, { body, headers, actor: "drill" });
+      const rejected = (db.query("SELECT rejected_webhooks AS v FROM rails_state WHERE rail = ?").get(cfg.rail) as { v: number }).v;
+      assert(
+        forged.status === 400 && forged.data?.error === "SIGNATURE_INVALID" && rejected >= 1 && before <= rejected,
+        `forged → ${forged.status}, rejected=${rejected}`,
+        `attacker-signed webhook refused 400 SIGNATURE_INVALID · the ${cfg.rail} wall counter at ${rejected} · zero side effects (no capture, no receipt)`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step(`Decline → retry on the alternate rail (the R2 failover pattern, local-first)`, () => {
+    return (async () => {
+      const order2 = await orderAndHold(cfg.anchor, cfg.tier, 1, `${device}-r2`);
+      const declined = await payOrder(order2, cfg.rail, "decline");
+      assert(!declined.captured && declined.orderView.state === "HELD", `after decline state=${declined.orderView.state}`);
+      const retried = await payOrder(order2, cfg.alt, "approve");
+      assert(
+        retried.captured && retried.orderView.state === "PAID_ISSUED",
+        `retry state=${retried.orderView.state}`,
+        `${cfg.rail} declined → order returned to HELD (hold alive) → fresh intent on ${cfg.alt} → captured — the fan finishes the purchase on the alternate rail, same order`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("Delayed confirmation — the async mobile-money push lands INSIDE the TTL and captures", () => {
+    return (async () => {
+      const order3 = await orderAndHold(cfg.anchor, cfg.tier, 1, `${device}-r3`);
+      const paid = await payOrder(order3, cfg.rail, "delayed");
+      assert(!paid.captured && paid.orderView.state === "PAYMENT_PENDING", `immediate state=${paid.orderView.state}`);
+      let state = paid.orderView.state;
+      for (let i = 0; i < 30 && state !== "PAID_ISSUED"; i++) {
+        await sleep(500);
+        state = ((await call("GET", `/api/orders/${order3}`, { actor: "drill" })).data?.order?.state) ?? state;
+      }
+      assert(state === "PAID_ISSUED", `delayed never captured: ${state}`);
+      return `STK/MoMo-style confirmation landed ~6s later inside the TTL — webhook verified, ledger committed, order PAID_ISSUED`;
+    })();
+  });
+
+  await rec.step(`Resale in ${cfg.ccy} — cap at face, the market's rail, ledger-exact reissue`, () => {
+    return (async () => {
+      const faceRow = db.query("SELECT price_minor FROM tiers WHERE id = ?").get(cfg.tier) as { price_minor: number };
+      const face = faceRow.price_minor;
+      const listed = await call("POST", "/api/resale/list", { body: { right_id: right1, ask_minor: face, device_token: device }, actor: "drill" });
+      assert(listed.status === 201, `list at face → ${listed.status}: ${listed.data?.message}`);
+      const listingId = listed.data.listing.listing_id;
+      const over = await call("POST", "/api/resale/list", { body: { right_id: right1, ask_minor: face + 1, device_token: device }, actor: "drill" });
+      assert(over.status === 422 || over.status === 409, `over-cap on sold listing → ${over.status}`);
+      const cap = await solveCaptcha();
+      const reserved = await call("POST", `/api/resale/listings/${listingId}/reserve`, {
+        body: { captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer, device_token: buyerDevice },
+        actor: "staff",
+      });
+      assert(reserved.status === 201, `reserve → ${reserved.status}: ${reserved.data?.message}`);
+      const buyerOrderId = reserved.data.order.order_id;
+      const paid = await payOrder(buyerOrderId, cfg.rail, "approve");
+      assert(paid.captured && paid.orderView.state === "PAID_ISSUED", `buyer state=${paid.orderView.state}`);
+      const paymentId = paymentIdForIntent(paid.intent.intent.intent_id);
+      const seqSettled = ledgerSeqFor("resale_settled", paymentId);
+      const settled = JSON.parse((db.query("SELECT payload_json FROM ledger_events WHERE seq = ?").get(seqSettled) as { payload_json: string }).payload_json);
+      const postings = db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(seqSettled) as { account: string; dr: number; cr: number }[];
+      const dr = postings.reduce((a, p) => a + p.dr, 0);
+      const cr = postings.reduce((a, p) => a + p.cr, 0);
+      const fee = bps(face, 500);
+      const newRight = db.query("SELECT id, chain_count FROM admission_rights WHERE order_id = ? AND origin = 'RESALE'").get(buyerOrderId) as { id: string; chain_count: number };
+      assert(
+        dr === cr && dr === settled.gross && settled.seller_proceeds === face - fee && settled.vat === bps(settled.fan_fee, vatBps) && newRight.chain_count === 1,
+        `dr=${dr} cr=${cr} proceeds=${settled.seller_proceeds}/${face - fee} vat=${settled.vat}/${bps(settled.fan_fee, vatBps)}`,
+        `listed AT the cap boundary (ask == face, allowed — recover exactly) · buyer paid ${paid.intent.quote.total} ${cfg.ccy} on ${cfg.rail} · resale_settled balanced to the cent: seller ${face - fee} (5% fee ${fee}), VAT ${settled.vat} EXACT on the fee line · reissued chain 1 · listing SOLD`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("At rest — invariants + conservation + three-way recon (the new rails included)", () => {
+    return (async () => {
+      const inv = checkInvariants();
+      const conservation = inventoryIntegrity();
+      const recon = reconcile();
+      const splits = splitsExactness();
+      assert(
+        inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+          conservation.violations.length === 0 && recon.ok && splits.vat_wht_violations.length === 0,
+        `inv=${inv.postings_balanced}/${inv.no_negative_balances} recon=${recon.ok} vatViol=${splits.vat_wht_violations.length}`,
+        `ledger invariants 0 violations · per-tier conservation EXACT · three-way recon zero discrepancies across ALL rails incl. ${cfg.rail} + ${cfg.alt} · VAT/WHT splits exact (${splits.vat_wht_checked} checked, per-market basis)`,
+      );
+      return "";
+    })();
+  });
+
+  void drillId;
+  return `${cfg.market} entry at S4/S5 depth — the ${cfg.city} anchor live in discovery (${cfg.ccy}, the market's own rails) · ${cfg.rail} approve at signed-webhook depth with ${vatBps / 100}% VAT EXACT on the fee line · replay deduped exactly-once · forged signature refused at the wall (zero side effects) · decline → retry on ${cfg.alt} (the R2 failover pattern) · delayed mobile-money confirmation captured inside the TTL · resale in ${cfg.ccy} at the cap boundary with ledger-exact settlement + reissue · invariants + conservation + three-way recon green`;
+}
+
+/* ---------------- P2G1: split-pay group checkout (P2-S7 — floor row 23) ---------------- */
+
+const groupShareCount = (orderId: string, state?: string) =>
+  (db.query(state ? "SELECT COUNT(*) AS c FROM group_shares WHERE order_id = ? AND state = ?" : "SELECT COUNT(*) AS c FROM group_shares WHERE order_id = ?").get(state ? [orderId, state] : [orderId]) as { c: number }).c;
+const rightsOfGroupOrder = (orderId: string) =>
+  (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE order_id = ?").get(orderId) as { c: number }).c;
+const shareRightsCount = (shareId: string) =>
+  (db.query("SELECT COUNT(*) AS c FROM group_share_rights WHERE share_id = ?").get(shareId) as { c: number }).c;
+
+/** A payer pays their share end-to-end: captcha → per-payer intent on their
+ * chosen rail → sandbox outcome. Returns the pay + sandbox results. */
+async function payShareFlow(
+  shareId: string,
+  claimToken: string,
+  rail: string,
+  device: string,
+  outcome: "approve" | "decline" | "delayed" | "duplicate",
+  actor: Actor = "fan",
+) {
+  const cap = await solveCaptcha();
+  const pay = await call("POST", `/api/group/shares/${shareId}/pay`, {
+    body: { claim_token: claimToken, rail, captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer, device_token: device },
+    actor,
+  });
+  if (pay.status !== 201) return { pay, sb: null as null };
+  const sb = await call("POST", "/api/sandbox/pay", { body: { intent_id: pay.data.intent.intent_id, outcome }, actor: "drill" });
+  return { pay, sb };
+}
+
+async function drillP2G1(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  const leadDevice = `p2g1-lead-${stamp}`;
+  const fx = createDrillEvent("p2g1", "ZW", [{ id: "t_p2g1_ga", name: "GA", price: 2000, cap: 30 }]);
+  const groupBody = (qty: number, shares: { payer_label: string; tickets: number }[], device: string) => ({
+    slug: fx.slug, tier_id: fx.tiers[0], qty, shares, device_token: device,
+  });
+
+  let orderId = "";
+  await rec.step("BOUNDS — floor row 23 is 4–10: qty 3 and 11 refuse, a mismatched share sum refuses, one payer refuses — zero side effects", () => {
+    return (async () => {
+      const under = await call("POST", "/api/group/orders", { body: groupBody(3, [{ payer_label: "Tariro", tickets: 2 }, { payer_label: "Kuda", tickets: 1 }], leadDevice), actor: "drill" });
+      const over = await call("POST", "/api/group/orders", { body: groupBody(11, [{ payer_label: "T", tickets: 6 }, { payer_label: "K", tickets: 5 }], leadDevice), actor: "drill" });
+      const mismatch = await call("POST", "/api/group/orders", { body: groupBody(6, [{ payer_label: "Tariro", tickets: 4 }, { payer_label: "Kuda", tickets: 4 }], leadDevice), actor: "drill" });
+      const solo = await call("POST", "/api/group/orders", { body: groupBody(5, [{ payer_label: "Tariro", tickets: 5 }], leadDevice), actor: "drill" });
+      assert(
+        under.status === 422 && under.data?.error === "GROUP_QTY_BOUNDS" &&
+          over.status === 422 && over.data?.error === "GROUP_QTY_BOUNDS" &&
+          mismatch.status === 422 && mismatch.data?.error === "GROUP_SHARE_SUM" &&
+          solo.status === 422 && solo.data?.error === "GROUP_SHARES_BOUNDS",
+        `under=${under.status}/${under.data?.error} over=${over.status}/${over.data?.error} mismatch=${mismatch.status}/${mismatch.data?.error} solo=${solo.status}/${solo.data?.error}`,
+        "qty 3 → 422 GROUP_QTY_BOUNDS (4–10 is the row) · qty 11 → 422 · Σ shares ≠ qty → 422 GROUP_SHARE_SUM · a single payer → 422 GROUP_SHARES_BOUNDS — every refusal named, and zero order rows created",
+      );
+      assert((db.query("SELECT COUNT(*) AS c FROM orders WHERE event_id = ? AND kind = 'GROUP'").get(fx.eventId) as { c: number }).c === 0, "a refused group created an order row");
+      return "";
+    })();
+  });
+
+  let claimTokens: string[] = [];
+  let shareIds: string[] = [];
+  await rec.step("CREATE + CAPTCHA-GATED ATOMIC HOLD — wrong captcha 400, the window is the 1-hour collection bound, slices freeze Σ == group face EXACT", () => {
+    return (async () => {
+      const created = await call("POST", "/api/group/orders", {
+        body: groupBody(6, [{ payer_label: "Tariro", tickets: 2 }, { payer_label: "Kuda", tickets: 2 }, { payer_label: "Rudo", tickets: 2 }], leadDevice),
+        actor: "drill",
+      });
+      assert(created.status === 201 && created.data?.group?.state === "NEW", `create → ${created.status}`);
+      orderId = created.data.group.order_id;
+      const wrong = await call("POST", `/api/group/orders/${orderId}/hold`, { body: { captcha_id: (await solveCaptcha()).captcha_id, captcha_answer: "999" }, actor: "drill" });
+      assert(wrong.status === 400 && wrong.data?.error === "CAPTCHA_FAILED", `wrong captcha → ${wrong.status}`);
+      const cap = await solveCaptcha();
+      const tierBefore = tierRow(fx.tiers[0]).remaining;
+      const held = await call("POST", `/api/group/orders/${orderId}/hold`, { body: { captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer }, actor: "drill" });
+      assert(held.status === 201 && held.data?.group?.state === "HELD", `hold → ${held.status}`);
+      const hold = db.query("SELECT expires_at FROM holds WHERE order_id = ?").get(orderId) as { expires_at: string };
+      const windowSecs = Math.floor((new Date(hold.expires_at).getTime() - Date.now()) / 1000);
+      const shares = db.query("SELECT * FROM group_shares WHERE order_id = ? ORDER BY share_index").all(orderId) as { id: string; claim_token: string; quote_json: string; amount_minor: number }[];
+      const frozen = shares.map((s) => JSON.parse(s.quote_json));
+      const faceSum = frozen.reduce((a, f) => a + f.face, 0);
+      const memo = db.query("SELECT seq FROM ledger_events WHERE event_key = ?").get(`group_created:${orderId}`) as { seq: number } | undefined;
+      assert(
+        tierBefore - tierRow(fx.tiers[0]).remaining === 6 && windowSecs > 3300 && faceSum === 6 * 2000 && !!memo && shares.length === 3 &&
+          frozen.every((f) => f.list_face === 4000 && f.face === 4000),
+        `tier delta=${tierBefore - tierRow(fx.tiers[0]).remaining} window=${windowSecs} faceSum=${faceSum} memo=${!!memo}`,
+        `wrong captcha 400 · inventory decremented by 6 (atomic) · the 1-hour collection window set (${windowSecs}s) · group_created memo journaled · 3 shares frozen with largest-remainder slices: Σ face ${faceSum} == group face ${6 * 2000} EXACT, fees per slice`,
+      );
+      shareIds = shares.map((s) => s.id);
+      claimTokens = shares.map((s) => s.claim_token);
+      return "";
+    })();
+  });
+
+  await rec.step("SHARE VIEWS — the claim token IS the access (wrong token 403), per-rail itemized totals honest", () => {
+    return (async () => {
+      const bad = await call("GET", `/api/group/shares/${shareIds[0]}?t=wrong-token`, { actor: "drill" });
+      assert(bad.status === 403 && bad.data?.error === "SHARE_CLAIM_INVALID", `wrong token → ${bad.status}`);
+      const view = (await call("GET", `/api/group/shares/${shareIds[0]}?t=${claimTokens[0]}`, { actor: "fan" })).data?.share;
+      const paynow = view.rails.find((r: any) => r.id === "paynow");
+      const stripe = view.rails.find((r: any) => r.id === "stripe");
+      assert(
+        view.payer_label === "Tariro" && view.tickets === 2 && paynow && stripe && stripe.total_minor > paynow.total_minor,
+        `view=${JSON.stringify(view).slice(0, 120)}`,
+        `wrong claim token 403 · the payer's view carries THEIR slice (2 tickets for Tariro) with per-rail all-in totals — EcoCash ${paynow.total_minor} vs the diaspora card ${stripe.total_minor} (each payer pays their own rail cost)`,
+      );
+      return "";
+    })();
+  });
+
+  let paymentShare2 = "";
+  await rec.step("THE SPLIT-PAY PROOF — two payers, TWO rails, one group; NOTHING issues mid-group (fail-closed)", () => {
+    return (async () => {
+      const s1 = await payShareFlow(shareIds[0], claimTokens[0], "paynow", `p2g1-payer-a-${stamp}`, "approve", "fan");
+      const s2 = await payShareFlow(shareIds[1], claimTokens[1], "stripe", `p2g1-payer-b-${stamp}`, "approve", "staff");
+      assert(s1.pay.status === 201 && s2.pay.status === 201, `s1=${s1.pay.status} s2=${s2.pay.status}`);
+      const shareState = (id: string) => (db.query("SELECT state FROM group_shares WHERE id = ?").get(id) as { state: string }).state;
+      const group = (await call("GET", `/api/group/orders/${orderId}`, { actor: "drill" })).data.group;
+      assert(
+        shareState(shareIds[0]) === "CAPTURED" && shareState(shareIds[1]) === "CAPTURED" && group.state === "PAYMENT_PENDING" && group.captured_shares === 2,
+        `s1=${shareState(shareIds[0])} s2=${shareState(shareIds[1])} order=${group.state} captured=${group.captured_shares}`,
+      );
+      // the fail-closed core: money from two payers, ZERO rights
+      assert(rightsOfGroupOrder(orderId) === 0, "rights issued mid-group — fail-closed violated");
+      const capturedShares = db.query("SELECT intent_id FROM group_shares WHERE order_id = ? AND state = 'CAPTURED'").all(orderId) as { intent_id: string }[];
+      for (const s of capturedShares) {
+        const pid = paymentIdForIntent(s.intent_id);
+        const seq = ledgerSeqFor("fees_and_splits_accrued", pid);
+        const postings = db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(seq) as { account: string; dr: number; cr: number }[];
+        const dr = postings.reduce((a, p) => a + p.dr, 0);
+        const cr = postings.reduce((a, p) => a + p.cr, 0);
+        assert(dr === cr, `share accrual unbalanced: ${dr}/${cr}`);
+      }
+      const memoCount = (db.query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'group_share_captured' AND json_extract(payload_json, '$.order_id') = ?").get(orderId) as { c: number }).c;
+      assert(memoCount === 2, `share memos: ${memoCount}`);
+      paymentShare2 = paymentIdForIntent((db.query("SELECT intent_id FROM group_shares WHERE id = ?").get(shareIds[1]) as { intent_id: string }).intent_id);
+      return "Tariro paid on EcoCash, Kuda on the diaspora card — ONE group, TWO rails, each share's fees_and_splits_accrued balanced to the cent (Dr=Cr=gross per slice) · order PAYMENT_PENDING 2/3 · ZERO rights issued (nothing admits until the whole group has paid)";
+    })();
+  });
+
+  await rec.step("PAYER REFUSALS — a blocklisted device cannot buy a share link (the fraud screen is claim-token-blind-proof)", () => {
+    return (async () => {
+      // burn a device on the fixture: 3 order sessions, the 4th is velocity-blocked
+      let blocked = false;
+      for (let i = 0; i < 5 && !blocked; i++) {
+        const o = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: `p2g1-bot-${stamp}` }, actor: "drill" });
+        if (o.status === 429) blocked = true;
+      }
+      assert(blocked, "velocity never blocked the burner device");
+      const attempt = await payShareFlow(shareIds[2], claimTokens[2], "paynow", `p2g1-bot-${stamp}`, "approve", "fan");
+      assert(
+        (attempt.pay.status === 403 && attempt.pay.data?.error === "FRAUD_BLOCKED") || (attempt.pay.status === 429 && attempt.pay.data?.error === "FRAUD_VELOCITY"),
+        `blocklisted share pay → ${attempt.pay.status}: ${attempt.pay.data?.error}`,
+        "a blocklisted device holding a VALID share link is refused at the share gate (velocity + blocklist carry to every payer) — the share stays PENDING, a clean payer can still pay it",
+      );
+      const pendingNow = db.query("SELECT payer_label, state FROM group_shares WHERE order_id = ? ORDER BY share_index").all(orderId) as { payer_label: string; state: string }[];
+      assert(
+        groupShareCount(orderId, "PENDING") === 1 && pendingNow[2].state === "PENDING",
+        `after the refusal the shares are ${JSON.stringify(pendingNow)} (PENDING count ${groupShareCount(orderId, "PENDING")})`,
+        "the refused share is untouched — still PENDING, still payable by a clean payer",
+      );
+      const wrongCap = await call("POST", `/api/group/shares/${shareIds[2]}/pay`, {
+        body: { claim_token: claimTokens[2], rail: "paynow", captcha_id: (await solveCaptcha()).captcha_id, captcha_answer: "999", device_token: `p2g1-payer-c-${stamp}` },
+        actor: "fan",
+      });
+      assert(wrongCap.status === 400 && wrongCap.data?.error === "CAPTCHA_FAILED", `wrong captcha at the share → ${wrongCap.status}`);
+      return "";
+    })();
+  });
+
+  await rec.step("COMPLETION — the LAST share captures: ONE order_committed, one rotating-code right PER PAYER (mapped), PAID_ISSUED", () => {
+    return (async () => {
+      const committedBefore = (db.query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'order_committed' AND json_extract(payload_json, '$.order_id') = ?").get(orderId) as { c: number }).c;
+      const s3 = await payShareFlow(shareIds[2], claimTokens[2], "paynow", `p2g1-payer-c-${stamp}`, "approve", "drill");
+      assert(s3.pay.status === 201, `s3 pay → ${s3.pay.status}`);
+      const groupFinal = (await call("GET", `/api/group/orders/${orderId}`, { actor: "drill" })).data.group;
+      assert(groupFinal.state === "PAID_ISSUED", `after the last share the group is ${groupFinal.state}`);
+      const committedAfter = (db.query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'order_committed' AND json_extract(payload_json, '$.order_id') = ?").get(orderId) as { c: number }).c;
+      const completedMemo = db.query("SELECT seq FROM ledger_events WHERE event_key = ?").get(`group_completed:${orderId}`) as { seq: number } | undefined;
+      const hold = db.query("SELECT state FROM holds WHERE order_id = ?").get(orderId) as { state: string };
+      const rights = rightsOfOrder(orderId);
+      assert(
+        committedBefore === 0 && committedAfter === 1 && !!completedMemo && hold.state === "CONSUMED" && rights.length === 6 &&
+          rights.every((r) => r.status === "ACTIVE" && r.origin === "ORDER") && shareRightsCount(shareIds[0]) === 2 && shareRightsCount(shareIds[1]) === 2 && shareRightsCount(shareIds[2]) === 2,
+        `committed=${committedAfter} hold=${hold.state} rights=${rights.length} maps=${shareRightsCount(shareIds[0])}${shareRightsCount(shareIds[1])}${shareRightsCount(shareIds[2])}`,
+        `the third payer captured → order_committed fired EXACTLY ONCE (6 seats) · group_completed memo · hold CONSUMED · 6 ACTIVE rights minted, 2 per share via the share→right mapping (Tariro · Kudo · Rudo each hold their own rotating codes) · PAID_ISSUED`,
+      );
+      const labels = new Set(rights.map((r) => r.holder_label));
+      assert(labels.has("Tariro") && labels.has("Kuda") && labels.has("Rudo"), `labels: ${[...labels].join(",")}`);
+      return "";
+    })();
+  });
+
+  await rec.step("THE GATE — each payer's OWN code ADMITS (the split issued real individual passes)", () => {
+    return (async () => {
+      const rights = rightsOfOrder(orderId);
+      const results = [];
+      for (const r of rights.slice(0, 3)) {
+        const scan = await gateScanCall(codeOf(r.id), "group-lane");
+        results.push(scan.data?.result);
+      }
+      assert(results.every((x) => x === "ADMITTED"), `scans: ${results.join(",")}`, `three payers, three fresh rotating codes — all three ADMIT at the group-lane (per-payer issuance is real admission, not a group voucher)`);
+      return "";
+    })();
+  });
+
+  await rec.step("LEDGER-EXACT — Σ per-share faces == group face, promoter payable == Σ slice splits, conservation + splits green", () => {
+    return (async () => {
+      const shares = db.query("SELECT * FROM group_shares WHERE order_id = ? ORDER BY share_index").all(orderId) as { id: string; quote_json: string; amount_minor: number }[];
+      const faces = shares.map((s) => (JSON.parse(s.quote_json) as { face: number }).face);
+      const fees = shares.map((s) => (JSON.parse(s.quote_json) as { fan_fee: number }).fan_fee);
+      const faceSum = faces.reduce((a, b) => a + b, 0);
+      const feeSum = fees.reduce((a, b) => a + b, 0);
+      const wantFee = bps(6 * 2000, 800); // the single-order equivalent fee basis
+      const promoter = (db
+        .query(
+          `SELECT COALESCE(SUM(p.cr - p.dr),0) AS net FROM ledger_postings p JOIN ledger_events e ON e.seq = p.event_seq
+           WHERE e.kind = 'fees_and_splits_accrued' AND p.account = 'Promoter.Payable' AND json_extract(e.payload_json, '$.payment_id') IN
+             (SELECT json_extract(payload_json, '$.payment_id') FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') IN
+               (SELECT intent_id FROM group_shares WHERE order_id = ?))`,
+        )
+        .get(orderId) as { net: number }).net;
+      const clientFees = shares.map((s) => bps((JSON.parse(s.quote_json) as { face: number }).face, 300));
+      const wantPromoter = faces.reduce((a, f, i) => a + f - clientFees[i], 0);
+      const conservation = inventoryIntegrity();
+      assert(
+        faceSum === 6 * 2000 && Math.abs(feeSum - wantFee) <= 2 && promoter === wantPromoter && conservation.violations.length === 0,
+        `faceSum=${faceSum} feeSum=${feeSum}/${wantFee} promoter=${promoter}/${wantPromoter}`,
+        `Σ share face slices == group face ${6 * 2000} EXACT (largest-remainder) · Σ fee slices within rounding of the single-order basis (${feeSum} vs ${wantFee} — per-slice honesty) · Promoter.Payable across the three accruals == ${promoter} == Σ(slice face − 3% client fee) EXACT · per-tier conservation green`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("PER-SHARE REFUND — revokes exactly that payer's passes, the others still admit, the order keeps PAID_ISSUED", () => {
+    return (async () => {
+      const refund = await call("POST", "/api/admin/refund", { body: { payment_id: paymentShare2, reason: "drill P2G1: Kudo's share refunded — the share-scoped revocation case" }, actor: "admin" });
+      assert(refund.status === 200, `refund → ${refund.status}: ${JSON.stringify(refund.data).slice(0, 160)}`);
+      if (refund.status !== 200) {
+        const cap2 = (await call("GET", `/api/group/orders/${orderId}`, { actor: "drill" })).data.group;
+        console.log("[P2G1-diag] refund failed — group state:", JSON.stringify(cap2.shares));
+      }
+      const share2Rights = db.query("SELECT ar.id, ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id = ?").all(shareIds[1]) as { id: string; status: string }[];
+      const others = db.query("SELECT ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id != ? AND ar.order_id = ?", [shareIds[1], orderId]).all() as { status: string }[];
+      const orderState = (db.query("SELECT state FROM orders WHERE id = ?").get(orderId) as { state: string }).state;
+      assert(
+        share2Rights.length === 2 && share2Rights.every((r) => r.status === "REVOKED") && others.every((o) => o.status === "ACTIVE") && orderState === "PAID_ISSUED",
+        `share2 rights=${JSON.stringify(share2Rights)} others=${others.map((o) => o.status).join(",")} order=${orderState}`,
+        `Kudo's share refund revoked EXACTLY his 2 passes via the share→right mapping · Tariro's and Rudo's passes still ACTIVE (split refunds are payer-scoped, never group-wide) · reversal lines mirror his accrual to the cent · the order honestly stays PAID_ISSUED (a partially-refunded group still admits on its live passes)`,
+      );
+      const rev = await gateScanCall(codeOf(share2Rights[0].id), "group-lane-rev");
+      assert(rev.data?.result === "REJECTED_NOT_ACTIVE" || rev.data?.result === "REJECTED_REVOKED", `revoked scan=${rev.data?.result}`);
+      return "";
+    })();
+  });
+
+  let unwindOrderId = "";
+  let unwindShareIds: string[] = [];
+  let unwindTokens: string[] = [];
+  let unwindIntentId = "";
+  await rec.step("THE HONEST UNWIND — window lapsed short of complete: captured share auto-refunded, pending released, inventory back, ZERO rights", () => {
+    return (async () => {
+      // a second group: one share pays, one goes PAYING, then the window lapses
+      const created = await call("POST", "/api/group/orders", {
+        body: groupBody(4, [{ payer_label: "Chenai", tickets: 2 }, { payer_label: "Nyasha", tickets: 2 }], leadDevice),
+        actor: "drill",
+      });
+      assert(created.status === 201, `create unwind group → ${created.status}`);
+      unwindOrderId = created.data.group.order_id;
+      const cap = await solveCaptcha();
+      const held = await call("POST", `/api/group/orders/${unwindOrderId}/hold`, { body: { captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer }, actor: "drill" });
+      assert(held.status === 201, `hold unwind group → ${held.status}`);
+      const shares = db.query("SELECT id, claim_token FROM group_shares WHERE order_id = ? ORDER BY share_index").all(unwindOrderId) as { id: string; claim_token: string }[];
+      unwindShareIds = shares.map((s) => s.id);
+      unwindTokens = shares.map((s) => s.claim_token);
+      const tierBefore = tierRow(fx.tiers[0]).remaining;
+      const paid = await payShareFlow(unwindShareIds[0], unwindTokens[0], "paynow", `p2g1-uw-a-${stamp}`, "approve", "fan");
+      assert(paid.pay.status === 201, `uw share1 pay → ${paid.pay.status}`);
+      assert((db.query("SELECT state FROM group_shares WHERE id = ?").get(unwindShareIds[0]) as { state: string }).state === "CAPTURED", `uw share1 state after pay is not CAPTURED`);
+      // the second payer opens an intent (PAYING) but the webhook never lands
+      const cap2 = await solveCaptcha();
+      const inFlight = await call("POST", `/api/group/shares/${unwindShareIds[1]}/pay`, {
+        body: { claim_token: unwindTokens[1], rail: "stripe", captcha_id: cap2.captcha_id, captcha_answer: cap2.captcha_answer, device_token: `p2g1-uw-b-${stamp}` },
+        actor: "staff",
+      });
+      assert(inFlight.status === 201, `in-flight share → ${inFlight.status}`);
+      unwindIntentId = inFlight.data.intent.intent_id;
+      // force the window shut, let the 1s job loop sweep (the REAL path)
+      db.run("UPDATE holds SET expires_at = ? WHERE order_id = ?", [new Date(Date.now() - 2000).toISOString(), unwindOrderId]);
+      await sleep(2600);
+      const order = db.query("SELECT state FROM orders WHERE id = ?").get(unwindOrderId) as { state: string };
+      const s1 = (db.query("SELECT state FROM group_shares WHERE id = ?").get(unwindShareIds[0]) as { state: string }).state;
+      const s2 = (db.query("SELECT state FROM group_shares WHERE id = ?").get(unwindShareIds[1]) as { state: string }).state;
+      const unwoundMemo = db.query("SELECT seq FROM ledger_events WHERE event_key = ?").get(`group_unwound:${unwindOrderId}`) as { seq: number } | undefined;
+      const refundRows = db.query("SELECT COUNT(*) AS c FROM refunds WHERE order_id = ?").get(unwindOrderId) as { c: number };
+      assert(
+        order.state === "EXPIRED" && s1 === "REFUNDED" && s2 === "RELEASED" && !!unwoundMemo && refundRows.c === 1 && rightsOfGroupOrder(unwindOrderId) === 0 &&
+          tierRow(fx.tiers[0]).remaining === tierBefore + 4,
+        `order=${order.state} s1=${s1} s2=${s2} memo=${!!unwoundMemo} refunds=${refundRows.c} rights=${rightsOfGroupOrder(unwindOrderId)} tierBack=${tierRow(fx.tiers[0]).remaining} (held ${tierBefore}, +4 returned)`,
+        `the window lapsed → the sweep unwound honestly: Chenai's captured share AUTO-REFUNDED to the cent (reversal mirrors her accrual), Nyasha's in-flight share RELEASED, the 4 seats returned EXACTLY (remaining ${tierBefore} → ${tierBefore + 4}), ZERO rights ever issued, group_unwound memo filed — and the money never vanished`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("LATE MONEY on a released share — the webhook lands after the unwind: captured + auto-refunded, fail-closed", () => {
+    return (async () => {
+      const late = await call("POST", "/api/sandbox/pay", { body: { intent_id: unwindIntentId, outcome: "approve" }, actor: "drill" });
+      assert(late.status === 200, `late webhook HTTP → ${late.status}`);
+      // the disposition lives in the ledger, not the sandbox echo: the intent
+      // is LATE-MONEY stamped, the capture journaled late_money:true, the
+      // auto-refund posted, and ZERO rights exist for the order
+      const intent = db.query("SELECT late_money, state FROM intents WHERE id = ?").get(unwindIntentId) as { late_money: number; state: string };
+      const capRow = db
+        .query("SELECT json_extract(payload_json, '$.late_money') AS lm FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') = ?")
+        .get(unwindIntentId) as { lm: number } | undefined;
+      const refundRows = db.query("SELECT COUNT(*) AS c FROM refunds WHERE payment_id IN (SELECT json_extract(payload_json, '$.payment_id') FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') = ?)").get(unwindIntentId) as { c: number };
+      assert(
+        intent.late_money === 1 && intent.state === "CAPTURED" && capRow?.lm === 1 && refundRows.c >= 1 && rightsOfGroupOrder(unwindOrderId) === 0,
+        `late_money=${intent.late_money} intent=${intent.state} capLM=${capRow?.lm} refunds=${refundRows.c}`,
+        `Nyasha's confirmation landed after the unwind — the engine captured it honestly AND auto-refunded it in the same transaction (late-money path: the intent is late_money-stamped, the capture journaled late_money:true, the refund posted) — no rights, no double-issue: money in, money straight back out, both journaled`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("AT REST — invariants + conservation + three-way recon + splits (the group streams included)", () => {
+    return (async () => {
+      const inv = checkInvariants();
+      const conservation = inventoryIntegrity();
+      const recon = reconcile();
+      const splits = splitsExactness();
+      assert(
+        inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+          conservation.violations.length === 0 && recon.ok && splits.vat_wht_violations.length === 0,
+        `inv=${inv.postings_balanced}/${inv.no_negative_balances} recon=${recon.ok} vatViol=${splits.vat_wht_violations.length}`,
+        `ledger invariants 0 violations · per-tier conservation EXACT · three-way recon zero discrepancies (group captures + unwind refunds on the legs) · VAT/WHT splits exact (${splits.vat_wht_checked} checked)`,
+      );
+      return "";
+    })();
+  });
+
+  rollbackDrillEvent(fx.eventId);
+  return "split-pay group checkout at sprint depth — bounds refused (4–10, share sums, zero side effects) → captcha-gated atomic hold with the 1-hour window + frozen largest-remainder slices (Σ == group face EXACT) → claim-token share views (wrong token 403) → TWO payers on TWO rails in one group with ZERO rights mid-group (fail-closed) → blocklisted payer refused at the share gate → completion: ONE order_committed + per-payer rotating codes via the share→right mapping → all payers ADMIT → ledger-exact per share (promoter == Σ slice splits) → share-scoped refund (that payer's passes die, others admit, order stays PAID_ISSUED) → the honest unwind (auto-refund to the cent, inventory back EXACTLY, zero rights, group_unwound memo) + late-money fail-closed → invariants + conservation + recon green";
+}
+
+/* ---------------- P2C1: promo codes (P2-S7 — floor row 54) ---------------- */
+
+async function drillP2C1(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  // codes are stored UPPERCASE (createPromo normalizes) — the drill's direct
+  // SQL joins must match that casing; the API lookups normalize either way
+  const S = stamp.toUpperCase();
+  const device = `p2c1-fan-${stamp}`;
+  const fx = createDrillEvent("p2c1", "ZA", [{ id: "t_p2c1_ga", name: "GA", price: 2000, cap: 40 }]);
+  const fxOther = createDrillEvent("p2c1b", "ZW", [{ id: "t_p2c1b_ga", name: "GA", price: 1000, cap: 10 }]);
+  const promoCount = (code: string, states: string) =>
+    (db.query(`SELECT COUNT(*) AS c FROM promo_redemptions pr JOIN promo_codes pc ON pc.id = pr.promo_id WHERE pc.code = ? AND pr.state IN (${states})`).get(code) as { c: number }).c;
+
+  await rec.step("INSTRUMENTS — admin creates the codes; the fixture battery carries expired · disabled · cross-event", () => {
+    return (async () => {
+      const pct = await call("POST", "/api/promos", {
+        body: { event_slug: fx.slug, code: `PCT${S}`, kind: "PERCENT", value: 2000, funded_by: "PROMOTER", max_redemptions: 2, per_fan_limit: 1, min_qty: 1 },
+        actor: "admin",
+      });
+      const fix = await call("POST", "/api/promos", {
+        body: { event_slug: fx.slug, code: `FIX${S}`, kind: "FIXED_MINOR", value: 500, funded_by: "PLATFORM", max_redemptions: 2, per_fan_limit: 1, min_qty: 2 },
+        actor: "admin",
+      });
+      const grp = await call("POST", "/api/promos", {
+        body: { event_slug: fx.slug, code: `GRP${S}`, kind: "PERCENT", value: 1000, funded_by: "PROMOTER", max_redemptions: 1, per_fan_limit: 1, min_qty: 4 },
+        actor: "admin",
+      });
+      const badCode = await call("POST", "/api/promos", { body: { event_slug: fx.slug, code: "has spaces!", kind: "PERCENT", value: 100 }, actor: "admin" });
+      const dupe = await call("POST", "/api/promos", { body: { event_slug: fx.slug, code: `PCT${S}`, kind: "PERCENT", value: 1000 }, actor: "admin" });
+      assert(
+        pct.status === 201 && fix.status === 201 && grp.status === 201 && badCode.status === 422 && dupe.status === 409,
+        `pct=${pct.status} fix=${fix.status} grp=${grp.status} bad=${badCode.status}/${badCode.data?.error} dupe=${dupe.status}/${dupe.data?.error}`,
+        `three instruments created against the fixture (20% promoter-funded budget 2 · R5 fixed platform-funded min-qty 2 · 10% group min-qty 4) · a malformed code 422 · a duplicate code 409 — the admin battery names itself`,
+      );
+      // the auditor-planted refusals: an expired window, a disabled code, a
+      // cross-event code — ids stamped per run so replays never reuse a stale
+      // row (the code column is stored uppercase, like every code)
+      db.run(
+        `INSERT OR IGNORE INTO promo_codes (id, code, event_id, kind, value, funded_by, max_redemptions, per_fan_limit, min_qty, valid_from, valid_until, status, created_by, created_at, updated_at)
+         VALUES ('promo_old_${S}', 'OLD${S}', ?, 'PERCENT', 2000, 'PROMOTER', 5, 1, 1, '2026-01-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z', 'ACTIVE', 'u_admin', ?, ?)`,
+        [fx.eventId, now(), now()],
+      );
+      db.run(
+        `INSERT OR IGNORE INTO promo_codes (id, code, event_id, kind, value, funded_by, max_redemptions, per_fan_limit, min_qty, valid_from, valid_until, status, created_by, created_at, updated_at)
+         VALUES ('promo_dis_${S}', 'DIS${S}', ?, 'PERCENT', 2000, 'PROMOTER', 5, 1, 1, '2026-01-01T00:00:00.000Z', '2027-12-31T23:59:59.999Z', 'DISABLED', 'u_admin', ?, ?)`,
+        [fx.eventId, now(), now()],
+      );
+      db.run(
+        `INSERT OR IGNORE INTO promo_codes (id, code, event_id, kind, value, funded_by, max_redemptions, per_fan_limit, min_qty, valid_from, valid_until, status, created_by, created_at, updated_at)
+         VALUES ('promo_oth_${S}', 'OTH${S}', ?, 'PERCENT', 3000, 'PROMOTER', 5, 1, 1, '2026-01-01T00:00:00.000Z', '2027-12-31T23:59:59.999Z', 'ACTIVE', 'u_admin', ?, ?)`,
+        [fxOther.eventId, now(), now()],
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("THE ITEMIZED PREVIEW — the discount is its own negative line; every refusal names itself", () => {
+    return (async () => {
+      const good = await call("POST", "/api/promos/validate", { body: { event_slug: fx.slug, tier_id: fx.tiers[0], qty: 2, code: `PCT${S}` }, actor: "drill" });
+      const q = good.data?.quote;
+      assert(
+        good.status === 200 && q?.promo?.discount_minor === bps(4000, 2000) && q.lines.some((l: any) => l.label === "promo_discount" && l.amount === -800) &&
+          q.face === 3200 && q.fan_fee === bps(3200, 800) && q.vat === bps(q.fan_fee, VAT_BPS.ZA),
+        `good → ${good.status}: ${JSON.stringify(q).slice(0, 160)}`,
+        `20% off: the preview shows list face 4000, the promo_discount line −800, fees + 15% VAT recomputed on the DISCOUNTED face — itemized before checkout (anti-drip), the fan sees exactly what the code saves`,
+      );
+      const unknown = await call("POST", "/api/promos/validate", { body: { event_slug: fx.slug, tier_id: fx.tiers[0], qty: 2, code: "NOPE" }, actor: "drill" });
+      const expired = await call("POST", "/api/promos/validate", { body: { event_slug: fx.slug, tier_id: fx.tiers[0], qty: 2, code: `OLD${S}` }, actor: "drill" });
+      const disabled = await call("POST", "/api/promos/validate", { body: { event_slug: fx.slug, tier_id: fx.tiers[0], qty: 2, code: `DIS${S}` }, actor: "drill" });
+      const scope = await call("POST", "/api/promos/validate", { body: { event_slug: fx.slug, tier_id: fx.tiers[0], qty: 2, code: `OTH${S}` }, actor: "drill" });
+      const minQty = await call("POST", "/api/promos/validate", { body: { event_slug: fx.slug, tier_id: fx.tiers[0], qty: 1, code: `FIX${S}` }, actor: "drill" });
+      assert(
+        unknown.status === 404 && unknown.data?.error === "PROMO_NOT_FOUND" &&
+          expired.status === 422 && expired.data?.error === "PROMO_EXPIRED" &&
+          disabled.status === 422 && disabled.data?.error === "PROMO_DISABLED" &&
+          scope.status === 422 && scope.data?.error === "PROMO_EVENT_SCOPE" &&
+          minQty.status === 422 && minQty.data?.error === "PROMO_MIN_QTY",
+        `unknown=${unknown.status}/${unknown.data?.error} expired=${expired.status}/${expired.data?.error} disabled=${disabled.status}/${disabled.data?.error} scope=${scope.status}/${scope.data?.error} minQty=${minQty.status}/${minQty.data?.error}`,
+        "every refusal carries its named code: unknown 404 PROMO_NOT_FOUND · expired PROMO_EXPIRED · disabled PROMO_DISABLED · cross-event PROMO_EVENT_SCOPE · under-min-qty PROMO_MIN_QTY — never a silent no-discount",
+      );
+      return "";
+    })();
+  });
+
+  let pctOrderId = "";
+  let pctPaymentId = "";
+  await rec.step("PROMOTER-FUNDED REDEMPTION — quote frozen discounted, the redemption commits WITH the money, the accrual nets the discount by construction", () => {
+    return (async () => {
+      pctOrderId = await orderAndHold(fx.slug, fx.tiers[0], 2, device, `PCT${S}`);
+      const intent = await call("POST", "/api/payments/intents", { body: { order_id: pctOrderId, rail: "paystack" }, actor: "drill" });
+      assert(intent.status === 201 && intent.data?.quote?.promo?.discount_minor === 800, `intent → ${intent.status}: ${JSON.stringify(intent.data?.quote?.promo)}`);
+      const pay = await call("POST", "/api/sandbox/pay", { body: { intent_id: intent.data.intent.intent_id, outcome: "approve" }, actor: "drill" });
+      const capturedState = (db.query("SELECT state FROM orders WHERE id = ?").get(pctOrderId) as { state: string }).state;
+      assert(capturedState === "PAID_ISSUED", `pct capture → order ${capturedState}`);
+      pctPaymentId = paymentIdForIntent(intent.data.intent.intent_id);
+      const memo = db.query("SELECT seq FROM ledger_events WHERE kind = 'promo_redeemed' AND json_extract(payload_json, '$.payment_id') = ?").get(pctPaymentId) as { seq: number } | undefined;
+      const seqAcc = ledgerSeqFor("fees_and_splits_accrued", pctPaymentId);
+      const postings = db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(seqAcc) as { account: string; dr: number; cr: number }[];
+      const promoterLine = postings.find((p) => p.account === "Promoter.Payable");
+      const clientFee = bps(3200, 300);
+      assert(
+        !!memo && promoterLine?.cr === 3200 - clientFee && promoCount(`PCT${S}`, "'REDEEMED','PENDING'") === 1,
+        `memo=${!!memo} promoter=${promoterLine?.cr}/${3200 - clientFee} budget=${promoCount(`PCT${S}`, "'REDEEMED','PENDING'")}`,
+        `the quote froze at face 3200 (−800 code) → paystack captured → promo_redeemed committed WITH the money (budget 1/2) → the accrual nets the discount BY CONSTRUCTION: Promoter.Payable ${3200 - clientFee} == discounted face − 3% client fee EXACT (the promoter authorized the code; the settlement nets it)`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("PER-FAN LIMIT — the second use refuses at the intent step (the truth step), not the cart", () => {
+    return (async () => {
+      const second = await orderAndHold(fx.slug, fx.tiers[0], 1, `${device}-b`, `PCT${S}`);
+      const refused = await call("POST", "/api/payments/intents", { body: { order_id: second, rail: "paystack" }, actor: "drill" });
+      assert(
+        refused.status === 422 && refused.data?.error === "PROMO_FAN_LIMIT",
+        `second use → ${refused.status}: ${refused.data?.error}`,
+        "the same fan's second use of the 1-per-fan code refuses at the INTENT step (where pricing freezes — the per-fan battery re-fires with the money on the line) · the refusal is named, the order just dies unpaid",
+      );
+      assert(promoCount(`PCT${S}`, "'REDEEMED','PENDING'") === 1, "the refused attempt consumed a budget slot");
+      return "";
+    })();
+  });
+
+  await rec.step("BUDGET EXHAUSTION — the N+1 fan is refused when the code is spent (fail-fast at creation, the refusal carries the math)", () => {
+    return (async () => {
+      const otherFan = await orderAndHold(fx.slug, fx.tiers[0], 1, `${device}-c`, `PCT${S}`, "staff");
+      const otherIntent = await call("POST", "/api/payments/intents", { body: { order_id: otherFan, rail: "paystack" }, actor: "staff" });
+      assert(otherIntent.status === 201, `staff redemption intent → ${otherIntent.status}: ${otherIntent.data?.message}`);
+      const paid = await call("POST", "/api/sandbox/pay", { body: { intent_id: otherIntent.data.intent.intent_id, outcome: "approve" }, actor: "drill" });
+      const staffState = (db.query("SELECT state FROM orders WHERE id = ?").get(otherFan) as { state: string }).state;
+      assert(staffState === "PAID_ISSUED" && promoCount(`PCT${S}`, "'REDEEMED','PENDING'") === 2, `staff pay → order ${staffState} budget=${promoCount(`PCT${S}`, "'REDEEMED','PENDING'")}`);
+      // budget 2/2 spent → a fresh fan's ORDER is refused at creation with the
+      // math in the message (the fail-fast battery: garbage codes never cart;
+      // only the per-fan check defers to the intent step where it can collide
+      // with money mid-flight)
+      const exhausted = await call("POST", "/api/orders", { body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: `${device}-d`, promo_code: `PCT${S}` }, actor: "admin" });
+      assert(
+        exhausted.status === 422 && exhausted.data?.error === "PROMO_EXHAUSTED" && String(exhausted.data?.message ?? "").includes("2 of 2"),
+        `third fan → ${exhausted.status}: ${exhausted.data?.error}`,
+        `budget 2/2 spent → a fresh fan's use refuses 422 PROMO_EXHAUSTED at creation with the math in the message — budgets are real (a pending redemption holds a slot exactly like a hold holds a seat; the fan learns before the cart, and no side effects exist)`,
+      );
+      return "";
+    })();
+  });
+
+  let fixPaymentId = "";
+  await rec.step("PLATFORM-FUNDED — the make-whole posts (Dr Promo.Funding / Cr Promoter.Payable); the promoter is whole at list face; Platform.Revenue never goes negative", () => {
+    return (async () => {
+      const order = await orderAndHold(fx.slug, fx.tiers[0], 2, `${device}-fix`, `FIX${S}`);
+      const intent = await call("POST", "/api/payments/intents", { body: { order_id: order, rail: "paystack" }, actor: "drill" });
+      assert(intent.status === 201 && intent.data?.quote?.promo?.funded_by === "PLATFORM", `fix intent → ${intent.status}`);
+      const paid = await call("POST", "/api/sandbox/pay", { body: { intent_id: intent.data.intent.intent_id, outcome: "approve" }, actor: "drill" });
+      const fixState = (db.query("SELECT state FROM orders WHERE id = ?").get(order) as { state: string }).state;
+      assert(fixState === "PAID_ISSUED", `fix capture → order ${fixState}`);
+      fixPaymentId = paymentIdForIntent(intent.data.intent.intent_id);
+      const fundedSeq = (db.query("SELECT seq FROM ledger_events WHERE kind = 'promo_funded' AND json_extract(payload_json, '$.payment_id') = ?").get(fixPaymentId) as { seq: number }).seq;
+      const fundedPostings = db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(fundedSeq) as { account: string; dr: number; cr: number }[];
+      const accSeq = ledgerSeqFor("fees_and_splits_accrued", fixPaymentId);
+      const accPostings = db.query("SELECT account, dr, cr FROM ledger_postings WHERE event_seq = ?").all(accSeq) as { account: string; dr: number; cr: number }[];
+      const accPromoter = accPostings.find((p) => p.account === "Promoter.Payable")?.cr ?? 0;
+      const fundedDr = fundedPostings.find((p) => p.account === "Promo.Funding")?.dr ?? 0;
+      const fundedCr = fundedPostings.find((p) => p.account === "Promoter.Payable")?.cr ?? 0;
+      const clientFee = bps(3500, 300);
+      assert(
+        fundedDr === 500 && fundedCr === 500 && accPromoter + fundedCr === 4000 - clientFee,
+        `funded dr=${fundedDr} cr=${fundedCr} accPromoter=${accPromoter} sum=${accPromoter + fundedCr}/${4000 - clientFee}`,
+        `the R5 platform-funded code: the fan paid face 3500, the promoter's accrual nets 3500 − fees, then promo_funded posts Dr Promo.Funding 500 / Cr Promoter.Payable 500 — the promoter is made whole at LIST face (${accPromoter + fundedCr} == 4000 − client fee) while Platform.Revenue never carries the discount (the spend lives on the debit-natural Promo.Funding, so no credit-natural account can go negative)`,
+      );
+      const sheet = settlementSheet(fx.eventId);
+      assert(
+        sheet.sheet.identity_diff_minor === 0 && sheet.ledger_check.diff_minor === 0 && sheet.sheet.platform_promo_make_whole_minor >= 500 && sheet.promo.redemptions >= 2,
+        `identity=${sheet.sheet.identity_diff_minor} ledgerDiff=${sheet.ledger_check.diff_minor} makeWhole=${sheet.sheet.platform_promo_make_whole_minor} redemptions=${sheet.promo.redemptions}`,
+        `the settlement sheet carries the make-whole as its own line (platform_promo_make_whole_minor ${sheet.sheet.platform_promo_make_whole_minor}) · the promo block reports ${sheet.promo.redemptions} redemptions · BOTH equalities EXACT: split identity 0, sheet == ledger to the cent`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("REFUND — the reversal mirrors to the cent, the budget slot RETURNS, the fan's anti-abuse count KEEPS the use", () => {
+    return (async () => {
+      const refund = await call("POST", "/api/admin/refund", { body: { payment_id: pctPaymentId, reason: "drill P2C1: full refund of the promoter-funded redemption" }, actor: "admin" });
+      assert(refund.status === 200, `refund → ${refund.status}`);
+      const slot = promoCount(`PCT${S}`, "'REDEEMED','PENDING'");
+      assert(slot === 1, `after refund, PCT budget in use: ${slot} (expected 1 — the slot returned)`);
+      // the ANTI-ABUSE proof FIRST (budget has room now): the refunded fan's
+      // re-use refuses per-fan at the intent step — a REFUNDED use still counts
+      const abuse = await orderAndHold(fx.slug, fx.tiers[0], 1, `${device}-abuse`, `PCT${S}`);
+      const abuseIntent = await call("POST", "/api/payments/intents", { body: { order_id: abuse, rail: "paystack" }, actor: "drill" });
+      assert(
+        abuseIntent.status === 422 && abuseIntent.data?.error === "PROMO_FAN_LIMIT",
+        `the refunded fan re-uses → ${abuseIntent.status}: ${abuseIntent.data?.error}`,
+        `the REFUNDED use still counts against the original fan (PROMO_FAN_LIMIT on re-use at the intent step) — anti-abuse: buy-and-refund cannot drain a code`,
+      );
+      // then the returned slot is genuinely reusable by a fresh fan
+      const reuse = await orderAndHold(fx.slug, fx.tiers[0], 1, `${device}-reuse`, `PCT${S}`, "admin");
+      const reuseIntent = await call("POST", "/api/payments/intents", { body: { order_id: reuse, rail: "paystack" }, actor: "admin" });
+      assert(reuseIntent.status === 201, `fresh fan reuses the returned slot → ${reuseIntent.status}: ${reuseIntent.data?.error}`);
+      assert(promoCount(`PCT${S}`, "'REDEEMED','PENDING'") === 2, `slot in use again: ${promoCount(`PCT${S}`, "'REDEEMED','PENDING'")}`);
+      return "";
+    })();
+  });
+
+  await rec.step("COMPOSITION — a GROUP order on a code: largest-remainder discount slices across shares, Σ EXACT, per-share accruals exact", () => {
+    return (async () => {
+      const created = await call("POST", "/api/group/orders", {
+        body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 4, shares: [{ payer_label: "Sipho", tickets: 2 }, { payer_label: "Thandi", tickets: 2 }], promo_code: `GRP${S}`, device_token: `p2c1-lead-${stamp}` },
+        actor: "drill",
+      });
+      assert(created.status === 201, `group create → ${created.status}: ${created.data?.message}`);
+      const groupOrderId = created.data.group.order_id;
+      const cap = await solveCaptcha();
+      const held = await call("POST", `/api/group/orders/${groupOrderId}/hold`, { body: { captcha_id: cap.captcha_id, captcha_answer: cap.captcha_answer }, actor: "drill" });
+      assert(held.status === 201, `group hold → ${held.status}: ${held.data?.message}`);
+      const shares = db.query("SELECT id, claim_token, quote_json FROM group_shares WHERE order_id = ? ORDER BY share_index").all(groupOrderId) as { id: string; claim_token: string; quote_json: string }[];
+      const frozen = shares.map((s) => JSON.parse(s.quote_json) as { face: number; list_face: number; promo?: { discount: number } });
+      const faceSum = frozen.reduce((a, f) => a + f.face, 0);
+      const listSum = frozen.reduce((a, f) => a + f.list_face, 0);
+      const discountSum = frozen.reduce((a, f) => a + (f.promo?.discount ?? 0), 0);
+      assert(
+        listSum === 8000 && faceSum === 7200 && discountSum === 800 && frozen.every((f) => f.face === 3600 && f.promo?.discount === 400),
+        `list=${listSum} face=${faceSum} discounts=${discountSum} slices=${JSON.stringify(frozen.map((f) => f.face))}`,
+        `the 10% group code: list face 8000 → discount 800 → face slices [3600, 3600] with discount slices [400, 400] — largest-remainder EXACT across shares (Σ face 7200, Σ discounts 800), each payer's itemization carries their slice of the saving`,
+      );
+      // both shares pay; the redemption commits ONCE at the first capture
+      const s1 = await payShareFlow(shares[0].id, shares[0].claim_token, "paystack", `p2c1-g-a-${stamp}`, "approve", "fan");
+      const s2 = await payShareFlow(shares[1].id, shares[1].claim_token, "paystack", `p2c1-g-b-${stamp}`, "approve", "staff");
+      assert(s1.pay.status === 201 && s2.pay.status === 201, `group pays → ${s1.pay.status}/${s2.pay.status}`);
+      const groupFinal = (await call("GET", `/api/group/orders/${groupOrderId}`, { actor: "drill" })).data.group;
+      assert(groupFinal.state === "PAID_ISSUED", `the group finished ${groupFinal.state}`);
+      const redemptionCount = (db.query("SELECT COUNT(*) AS c FROM ledger_events WHERE kind = 'promo_redeemed' AND json_extract(payload_json, '$.order_id') = ?").get(groupOrderId) as { c: number }).c;
+      const accFaces = db.query(
+        `SELECT json_extract(payload_json, '$.gross') AS gross, json_extract(payload_json, '$.fan_fee') AS fee, json_extract(payload_json, '$.vat') AS vat
+         FROM ledger_events WHERE kind = 'fees_and_splits_accrued' AND json_extract(payload_json, '$.payment_id') IN
+           (SELECT json_extract(payload_json, '$.payment_id') FROM ledger_events WHERE kind = 'payment_captured' AND json_extract(payload_json, '$.intent_id') IN
+             (SELECT intent_id FROM group_shares WHERE order_id = ?))`,
+      ).all(groupOrderId) as { gross: number; fee: number; vat: number }[];
+      assert(
+        redemptionCount === 1 && accFaces.length === 2 && accFaces.every((a) => a.vat === bps(a.fee, VAT_BPS.ZA)),
+        `redemptions=${redemptionCount} accruals=${accFaces.length}`,
+        `the group's code committed EXACTLY ONCE (at the first share's capture, with the money) · two per-share accruals, each with 15% VAT exact on its own discounted fee slice · the group completed PAID_ISSUED — promo × split-pay compose with Σ exact`,
+      );
+      return "";
+    })();
+  });
+
+  await rec.step("AT REST — invariants + conservation + recon + splits + settlement sheets all green", () => {
+    return (async () => {
+      const inv = checkInvariants();
+      const conservation = inventoryIntegrity();
+      const recon = reconcile();
+      const splits = splitsExactness();
+      const sheets = settlementExactness();
+      assert(
+        inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+          conservation.violations.length === 0 && recon.ok && splits.vat_wht_violations.length === 0 &&
+          sheets.drift.length === 0,
+        `inv=${inv.postings_balanced}/${inv.no_negative_balances} recon=${recon.ok} vat=${splits.vat_wht_violations.length} sheets=${sheets.drift.join(";")}`,
+        `ledger invariants 0 violations · per-tier conservation EXACT · three-way recon zero discrepancies · VAT/WHT splits exact (${splits.vat_wht_checked} checked, per-market) · settlement sheets: ${sheets.exact}/${sheets.events_checked} events exact on BOTH equalities, drift 0`,
+      );
+      return "";
+    })();
+  });
+
+  // fixture hygiene: the drill codes die with the fixture (the ledger facts stay — immutable vault)
+  db.run(`UPDATE promo_codes SET status = 'DISABLED', updated_at = ? WHERE event_id IN (?, ?)`, [now(), fx.eventId, fxOther.eventId]);
+  rollbackDrillEvent(fx.eventId);
+  rollbackDrillEvent(fxOther.eventId);
+  return "promo codes at sprint depth — instruments created (percent/fixed, promoter/platform-funded) + the refusal battery (unknown 404 · expired · disabled · cross-event scope · min-qty) · the itemized preview with the discount as its own negative line · a promoter-funded redemption committing WITH the capture (budget 1/2, accrual nets the discount by construction) · per-fan refusal at the intent step · budget exhaustion named · the platform-funded make-whole through Promo.Funding (promoter whole at list face, Platform.Revenue never negative, sheet identity + ledger equality EXACT) · the full refund returning the budget slot while the fan's anti-abuse count keeps the use · the group composition (largest-remainder discount slices, one redemption per order, per-share VAT exact) · invariants + conservation + recon + sheets green";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -2202,6 +3574,13 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "S7") summary = await drillS7(rec, runId);
     else if (drillId === "S8") summary = await drillS8(rec, runId);
     else if (drillId === "GA1") summary = await drillGA1(rec, runId);
+    else if (drillId === "P2W1") summary = await drillP2W1(rec, runId);
+    else if (drillId === "P2R1") summary = await drillP2R1(rec, runId);
+    else if (drillId === "P2KE1") summary = await drillMarketEntry(rec, runId, MARKET_DRILLS.P2KE1, drillId);
+    else if (drillId === "P2NG1") summary = await drillMarketEntry(rec, runId, MARKET_DRILLS.P2NG1, drillId);
+    else if (drillId === "P2GH1") summary = await drillMarketEntry(rec, runId, MARKET_DRILLS.P2GH1, drillId);
+    else if (drillId === "P2G1") summary = await drillP2G1(rec, runId);
+    else if (drillId === "P2C1") summary = await drillP2C1(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

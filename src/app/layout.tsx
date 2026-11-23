@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
+import { ThemeProvider } from "@/components/theme/theme-provider";
 
 export const metadata: Metadata = {
-  title: "TicketHive — Where Africa Gathers | Phase 1 Long Run",
+  title: "TicketHive — Where Africa Gathers | Phase 2 Open · Home v3",
   description:
-    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 long run: sprints S1–S8 cleared, the MVP cut GO recorded — the GA lane is open toward the ZW/ZA lighthouses and the Sep 30 exit review.",
+    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 CLOSED at the exit review (Nov 22, 2026, 311 days early): 4/4 exit criteria, 3/3 go-lives, 8/8 lighthouses GREEN. Phase 2 is open with home page v3 past the Ticketmaster benchmark: Kenya, Nigeria, Ghana + WhatsApp/USSD ordering + resale.",
   keywords: [
     "TicketHive",
     "ticketing",
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "TicketHive — Where Africa Gathers",
-    description: "Africa's live-events operating system — Phase 1 long run, live.",
+    description: "Africa's live-events operating system — Phase 1 closed at the exit review, 311 days early. ZW · ZA live; KE · NG · GH next.",
   },
 };
 
@@ -41,10 +42,20 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className="dark">
-      <body className="antialiased bg-[#221A12] text-[#FAF5EC]">
-        {children}
-        <Toaster />
+    <html lang="en" suppressHydrationWarning>
+      <body className="antialiased">
+        {/* three-way theme (founder directive, 2026-11-25): Light is the
+            corporate default; Dark keeps the original palette; System
+            follows the OS. class strategy — see globals.css tokens. */}
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          enableSystem
+          disableTransitionOnChange
+        >
+          {children}
+          <Toaster />
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -1,0 +1,75 @@
+{
+ "event": {
+  "slug": "african-stars-tour-joburg",
+  "city": "Johannesburg",
+  "kind": "tour",
+  "id": "evt_lh_jhb_tour"
+ },
+ "door_list": {
+  "entries": 17005,
+  "sale_rights": 17005,
+  "revoked_or_refunded_fail_closed": 0
+ },
+ "show_day": {
+  "rights_eligible": 17005,
+  "admitted": 15280,
+  "duplicate_same_lane": 12,
+  "unknown_code_rejected": 2,
+  "scan_errors": 0,
+  "no_shows": 1725
+ },
+ "closeout": {
+  "ok": true,
+  "event_id": "evt_lh_jhb_tour",
+  "lanes": [],
+  "chains": [],
+  "exceptions": {
+   "total": 0,
+   "open": 0,
+   "adjudicated": 0
+  },
+  "totals": {
+   "expected": 0,
+   "admitted": 0,
+   "assisted_paper": 0,
+   "admitted_total": 0,
+   "within_manifest": true
+  }
+ },
+ "tie_out": {
+  "checked_in": 15280,
+  "admitted": 15280,
+  "exact": true
+ },
+ "settlement": {
+  "payments": {
+   "captured": 6809,
+   "refunded": 0
+  },
+  "sheet": {
+   "gross_captured_minor": 988316863,
+   "refunds_minor": 0,
+   "net_sales_minor": 988316863,
+   "fan_fees_minor": 69776000,
+   "client_fees_minor": 26166000,
+   "payments_margin_minor": 7535812,
+   "platform_fees_minor": 103477812,
+   "rail_fees_minor": 28338651,
+   "vat_minor": 10466400,
+   "wht_minor": 15699600,
+   "artist_payable_minor": 141296400,
+   "venue_payable_minor": 52332000,
+   "promoter_earned_minor": 636706000,
+   "payouts_executed_minor": 0,
+   "promoter_payable_minor": 636706000,
+   "identity_diff_minor": 0
+  },
+  "identity_ok": true
+ },
+ "conservation": {
+  "tiers": 3,
+  "violations": 0,
+  "sold": 17005
+ },
+ "wall_sec": 9
+}

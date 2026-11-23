@@ -30,3 +30,13 @@ model Post {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+/// Fan voice (home page v3, 2026-11-22) — the floating feedback button's
+/// real store. First-party, low-data: topic + message + optional contact.
+model FanFeedback {
+  id        String   @id @default(cuid())
+  topic     String // discovery | checkout | passes | gate | other
+  message   String
+  contact   String?
+  createdAt DateTime @default(now())
+}

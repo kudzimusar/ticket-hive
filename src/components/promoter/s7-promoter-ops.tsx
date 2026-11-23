@@ -37,23 +37,23 @@ export interface S7Event {
 }
 
 const KIND_BADGE: Record<AllocationKind, string> = {
-  COMP: "border-[#F6C453]/40 text-[#F6C453]",
-  ARTIST: "border-[#2E9C83]/40 text-[#2E9C83]",
-  PROMO: "border-[#3A2E1E] text-[#C9B896]",
-  HOLDBACK: "border-[#E8821E]/40 text-[#E8821E]",
+  COMP: "border-[#F6C453]/40 text-th-gold",
+  ARTIST: "border-[#2E9C83]/40 text-th-ok",
+  PROMO: "border-th-line text-th-soft",
+  HOLDBACK: "border-[#E8821E]/40 text-th-warn",
 };
 
 const STATUS_BADGE: Record<string, string> = {
-  PENDING: "border-[#F6C453]/50 text-[#F6C453]",
-  ISSUED: "border-[#2E9C83]/50 text-[#2E9C83]",
-  DENIED: "border-[#E8505A]/50 text-[#F0A8AC]",
-  CANCELLED: "border-[#6E6148]/60 text-[#8A7A5C]",
+  PENDING: "border-[#F6C453]/50 text-th-gold",
+  ISSUED: "border-[#2E9C83]/50 text-th-ok",
+  DENIED: "border-[#E8505A]/50 text-th-danger-soft",
+  CANCELLED: "border-[#6E6148]/60 text-th-faint",
 };
 
 const DOOR_STATUS_BADGE: Record<string, string> = {
-  EXPECTED: "border-[#6E6148]/60 text-[#C9B896]",
-  CHECKED_IN: "border-[#2E9C83]/50 text-[#2E9C83]",
-  REVOKED: "border-[#E8505A]/50 text-[#F0A8AC]",
+  EXPECTED: "border-[#6E6148]/60 text-th-soft",
+  CHECKED_IN: "border-[#2E9C83]/50 text-th-ok",
+  REVOKED: "border-[#E8505A]/50 text-th-danger-soft",
 };
 
 const FEED_ICON: Record<PromoterPulse["recent"][number]["kind"], typeof Zap> = {
@@ -65,10 +65,10 @@ const FEED_ICON: Record<PromoterPulse["recent"][number]["kind"], typeof Zap> = {
 
 function Tile({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
   return (
-    <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/60 px-3.5 py-3">
-      <p className="text-[10px] uppercase tracking-[0.14em] text-[#8A7A5C]">{label}</p>
-      <p className={`font-outfit text-xl font-bold mt-1 ${accent ? "text-[#F6C453]" : "text-[#FAF5EC]"}`}>{value}</p>
-      {sub ? <p className="text-[10px] text-[#6E6148] mt-0.5">{sub}</p> : null}
+    <div className="rounded-xl border border-th-line bg-th-tile px-3.5 py-3">
+      <p className="text-[10px] uppercase tracking-[0.14em] text-th-faint">{label}</p>
+      <p className={`font-outfit text-xl font-bold mt-1 ${accent ? "text-th-gold" : "text-th-ink"}`}>{value}</p>
+      {sub ? <p className="text-[10px] text-th-ghost mt-0.5">{sub}</p> : null}
     </div>
   );
 }
@@ -210,17 +210,17 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
   return (
     <section aria-labelledby="s7-ops-title" className="space-y-5">
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardContent className="p-5 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">
+              <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">
                 Sprint S7 — promoter dashboard · door lists + comps · settlement sheets
               </p>
-              <h2 id="s7-ops-title" className="font-outfit text-base font-semibold text-[#FAF5EC] mt-1">
+              <h2 id="s7-ops-title" className="font-outfit text-base font-semibold text-th-ink mt-1">
                 Live event operations
               </h2>
-              <p className="text-xs text-[#8A7A5C] mt-1 max-w-xl">
+              <p className="text-xs text-th-faint mt-1 max-w-xl">
                 Live sales tick &lt; 5s · comp issue requires two distinct authorizers · door-list QR check-in
                 reconciles against scans · settlement sheet equals the ledger to the cent.
               </p>
@@ -228,19 +228,19 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
             <div className="flex items-center gap-2">
               <div
                 className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-mono ${
-                  live && eventId ? "border-[#2E9C83]/50 text-[#2E9C83]" : "border-[#6E6148]/60 text-[#8A7A5C]"
+                  live && eventId ? "border-[#2E9C83]/50 text-th-ok" : "border-[#6E6148]/60 text-th-faint"
                 }`}
                 role="status"
                 aria-label="Live tick status"
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${live && eventId ? "bg-[#2E9C83] animate-pulse" : "bg-[#6E6148]"}`} aria-hidden />
+                <span className={`h-1.5 w-1.5 rounded-full ${live && eventId ? "bg-th-ok-fill animate-pulse" : "bg-[#6E6148]"}`} aria-hidden />
                 {live && eventId
                   ? `LIVE · tick ${tickAge !== null ? (tickAge / 1000).toFixed(1) : "—"}s ago · poll 3s · budget ${TICK_BUDGET_MS / 1000}s`
                   : eventId ? "PAUSED" : "SELECT EVENT"}
               </div>
               <Button
                 variant="ghost" size="sm"
-                className="text-[#C9B896] hover:text-[#F6C453]"
+                className="text-th-soft hover:text-th-gold"
                 disabled={!eventId}
                 onClick={() => setLive((v) => !v)}
                 aria-label={live ? "Pause live tick" : "Resume live tick"}
@@ -252,7 +252,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
             <div>
-              <label htmlFor="s7-event" className="text-xs text-[#C9B896] mb-1 block">Event</label>
+              <label htmlFor="s7-event" className="text-xs text-th-soft mb-1 block">Event</label>
               <select
                 id="s7-event"
                 value={eventId}
@@ -262,7 +262,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                   setNotice(null);
                   setError(null);
                 }}
-                className="w-full sm:max-w-md h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm"
+                className="w-full sm:max-w-md h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
               >
                 <option value="">{events === null ? "Loading events…" : "Select an event…"}</option>
                 {(events ?? []).map((e) => (
@@ -272,7 +272,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
             </div>
             <Button
               variant="ghost" size="sm"
-              className="text-[#C9B896] hover:text-[#F6C453]"
+              className="text-th-soft hover:text-th-gold"
               disabled={!eventId}
               onClick={() => eventId && void refresh(eventId)}
               aria-label="Refresh now"
@@ -282,22 +282,22 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
           </div>
 
           {error && (
-            <div role="alert" className="rounded-xl border border-[#E8505A]/40 bg-[#2A2117] px-3.5 py-2.5 text-sm text-[#F0A8AC]">
+            <div role="alert" className="rounded-xl border border-[#E8505A]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
               {error}
             </div>
           )}
           {notice && (
-            <div role="status" className="rounded-xl border border-[#2E9C83]/40 bg-[#2A2117] px-3.5 py-2.5 text-sm text-[#8FBFAC]">
+            <div role="status" className="rounded-xl border border-[#2E9C83]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-ok-soft">
               {notice}
             </div>
           )}
 
           {!eventId ? (
-            <p className="text-sm text-[#A89878]">
+            <p className="text-sm text-th-muted">
               Select an event to open the live dashboard, its door list and comps console, and the settlement sheet.
             </p>
           ) : pulse === null ? (
-            <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/40 p-8 flex items-center justify-center text-[#8A7A5C]">
+            <div className="rounded-xl border border-th-line bg-th-tile-soft p-8 flex items-center justify-center text-th-faint">
               <Loader2 className="h-5 w-5 animate-spin mr-2" aria-hidden /> Loading live ops…
             </div>
           ) : (
@@ -319,23 +319,23 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
               {/* live feed */}
               <div>
-                <p className="text-xs text-[#C9B896] mb-2">Live feed</p>
-                <div className="max-h-56 overflow-y-auto thin-scrollbar rounded-xl border border-[#3A2E1E] bg-[#221A12]/60 divide-y divide-[#3A2E1E]/60">
+                <p className="text-xs text-th-soft mb-2">Live feed</p>
+                <div className="max-h-56 overflow-y-auto thin-scrollbar rounded-xl border border-th-line bg-th-tile divide-y divide-th-line/60">
                   {pulse.recent.length === 0 ? (
-                    <p className="px-3.5 py-4 text-xs text-[#8A7A5C]">No activity yet — sales, comps, scans and refunds land here within the tick.</p>
+                    <p className="px-3.5 py-4 text-xs text-th-faint">No activity yet — sales, comps, scans and refunds land here within the tick.</p>
                   ) : (
                     pulse.recent.map((r, i) => {
                       const Icon = FEED_ICON[r.kind];
                       return (
                         <div key={`${r.at}-${i}`} className="flex items-center gap-2.5 px-3.5 py-2 text-xs">
-                          <Icon className="h-3.5 w-3.5 text-[#C9A96A] shrink-0" aria-hidden />
-                          <span className="text-[#FAF5EC]">{r.label}</span>
+                          <Icon className="h-3.5 w-3.5 text-th-eyebrow shrink-0" aria-hidden />
+                          <span className="text-th-ink">{r.label}</span>
                           {r.amount_minor !== undefined ? (
-                            <span className={`font-mono ${r.kind === "REFUND" ? "text-[#F0A8AC]" : "text-[#8FBFAC]"}`}>
+                            <span className={`font-mono ${r.kind === "REFUND" ? "text-th-danger-soft" : "text-th-ok-soft"}`}>
                               {r.kind === "REFUND" ? "−" : "+"}{fmtMinor(r.amount_minor, ccy)}
                             </span>
                           ) : null}
-                          <span className="ml-auto text-[#6E6148] font-mono shrink-0">{fmtTime(r.at)}</span>
+                          <span className="ml-auto text-th-ghost font-mono shrink-0">{fmtTime(r.at)}</span>
                         </div>
                       );
                     })
@@ -350,27 +350,27 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
       {eventId && (
         <div className="grid gap-5 lg:grid-cols-2">
           {/* dual-control comps console */}
-          <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <Card className="border-th-line bg-th-surface">
             <CardContent className="p-5 space-y-4">
               <div>
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">Dual-control comps</p>
-                <h3 className="font-outfit text-base font-semibold text-[#FAF5EC] mt-1">Comps console</h3>
-                <p className="text-xs text-[#8A7A5C] mt-1">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">Dual-control comps</p>
+                <h3 className="font-outfit text-base font-semibold text-th-ink mt-1">Comps console</h3>
+                <p className="text-xs text-th-faint mt-1">
                   Kudzai (promoter) requests — authorizer A. Thandi (admin) decides — authorizer B. The engine
                   rejects same-user authorization; nothing is issued at request time.
                 </p>
               </div>
 
               {/* authorizer A: request form */}
-              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/40 p-4 space-y-3">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-[#F6C453] font-mono">Authorizer A — request (Kudzai)</p>
+              <div className="rounded-xl border border-th-line bg-th-tile-soft p-4 space-y-3">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-th-gold font-mono">Authorizer A — request (Kudzai)</p>
                 <div>
-                  <label htmlFor="s7-pool" className="text-xs text-[#C9B896] mb-1 block">Pool (allocation)</label>
+                  <label htmlFor="s7-pool" className="text-xs text-th-soft mb-1 block">Pool (allocation)</label>
                   <select
                     id="s7-pool"
                     value={poolId}
                     onChange={(e) => setPoolId(e.target.value)}
-                    className="w-full h-9 rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 text-sm"
+                    className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
                   >
                     <option value="">
                       {livePools.length === 0 ? "No live pools — block seats in S3 first" : "Select a pool…"}
@@ -384,33 +384,33 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="s7-guests" className="text-xs text-[#C9B896] mb-1 block">Guests (one per line, max 20)</label>
+                    <label htmlFor="s7-guests" className="text-xs text-th-soft mb-1 block">Guests (one per line, max 20)</label>
                     <textarea
                       id="s7-guests"
                       value={guestsText}
                       onChange={(e) => setGuestsText(e.target.value)}
                       rows={4}
                       placeholder={"Mai Chipo\nBaba Temba"}
-                      className="w-full rounded-md bg-[#221A12] border border-[#3A2E1E] text-[#FAF5EC] px-2 py-1.5 text-sm font-mono"
+                      className="w-full rounded-md bg-th-bg border border-th-line text-th-ink px-2 py-1.5 text-sm font-mono"
                     />
                   </div>
                   <div>
-                    <label htmlFor="s7-reason" className="text-xs text-[#C9B896] mb-1 block">Written reason (required)</label>
+                    <label htmlFor="s7-reason" className="text-xs text-th-soft mb-1 block">Written reason (required)</label>
                     <Input
                       id="s7-reason"
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       maxLength={300}
                       placeholder="e.g. Artist guest list — family + choir guests"
-                      className="bg-[#221A12] border-[#3A2E1E] text-[#FAF5EC]"
+                      className="bg-th-bg border-th-line text-th-ink"
                     />
-                    <p className="text-[10px] text-[#6E6148] mt-1.5">
+                    <p className="text-[10px] text-th-ghost mt-1.5">
                       {guests.length} guest{guests.length === 1 ? "" : "s"} parsed · {reason.trim().length}/8 chars minimum
                     </p>
                   </div>
                 </div>
                 <Button
-                  className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold h-10"
+                  className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-10"
                   disabled={requestBusy || poolId === "" || guests.length === 0 || reason.trim().length < 8}
                   onClick={() => void submitRequest()}
                 >
@@ -420,21 +420,21 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
               </div>
 
               {/* authorizer B: pending decisions */}
-              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/40 p-4 space-y-3">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-[#2E9C83] font-mono">Authorizer B — decide (Thandi)</p>
+              <div className="rounded-xl border border-th-line bg-th-tile-soft p-4 space-y-3">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-th-ok font-mono">Authorizer B — decide (Thandi)</p>
                 {pending.length === 0 ? (
-                  <p className="text-xs text-[#8A7A5C]">No pending requests for this event.</p>
+                  <p className="text-xs text-th-faint">No pending requests for this event.</p>
                 ) : (
                   <div className="space-y-2">
                     {pending.map((r) => (
-                      <div key={r.id} className="rounded-lg border border-[#F6C453]/30 bg-[#2A2117] p-3">
+                      <div key={r.id} className="rounded-lg border border-[#F6C453]/30 bg-th-surface p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="text-sm text-[#FAF5EC]">
-                              <Badge className={`bg-[#2A2117] border text-[10px] mr-1.5 ${KIND_BADGE[r.kind]}`}>{r.kind}</Badge>
+                            <p className="text-sm text-th-ink">
+                              <Badge className={`bg-th-surface border text-[10px] mr-1.5 ${KIND_BADGE[r.kind]}`}>{r.kind}</Badge>
                               {r.qty} guest{r.qty > 1 ? "s" : ""} — {r.guests.map((g) => g.name).join(", ")}
                             </p>
-                            <p className="text-[11px] text-[#8A7A5C] mt-1">
+                            <p className="text-[11px] text-th-faint mt-1">
                               requested by {r.requested_by_name} · “{r.reason}”
                             </p>
                           </div>
@@ -442,7 +442,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                         <div className="flex flex-wrap items-center gap-2 mt-2.5">
                           <Button
                             size="sm"
-                            className="h-8 bg-[#2E9C83] text-[#0F1A14] hover:bg-[#3DBA9C] font-semibold"
+                            className="h-8 bg-th-ok-fill text-[#0F1A14] hover:bg-[#3DBA9C] font-semibold"
                             disabled={decideBusyId !== null}
                             onClick={() => void decide(r, "authorize")}
                           >
@@ -451,14 +451,14 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                           </Button>
                           <Button
                             size="sm" variant="outline"
-                            className="h-8 border-[#E8505A]/40 text-[#F0A8AC] hover:bg-[#E8505A]/10"
+                            className="h-8 border-[#E8505A]/40 text-th-danger-soft hover:bg-[#E8505A]/10"
                             disabled={decideBusyId !== null}
                             onClick={() => void decide(r, "deny")}
                           >
                             <XCircle className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Deny
                           </Button>
                           <button
-                            className="text-[10px] text-[#6E6148] underline underline-offset-2 hover:text-[#8A7A5C] ml-auto"
+                            className="text-[10px] text-th-ghost underline underline-offset-2 hover:text-th-faint ml-auto"
                             disabled={decideBusyId !== null}
                             onClick={() => void decide(r, "self-authorize")}
                           >
@@ -474,15 +474,15 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
               {/* request history */}
               {requests !== null && requests.length > 0 && (
                 <div>
-                  <p className="text-xs text-[#C9B896] mb-2">Request history</p>
+                  <p className="text-xs text-th-soft mb-2">Request history</p>
                   <div className="max-h-64 overflow-y-auto thin-scrollbar space-y-1.5 pr-1">
                     {requests.map((r) => (
-                      <div key={r.id} className="flex items-center gap-2 rounded-lg border border-[#3A2E1E] bg-[#221A12]/60 px-3 py-2 text-xs">
-                        <Badge className={`bg-[#2A2117] border text-[10px] ${STATUS_BADGE[r.status] ?? "border-[#3A2E1E] text-[#C9B896]"}`}>{r.status}</Badge>
-                        <span className="text-[#FAF5EC] truncate">
+                      <div key={r.id} className="flex items-center gap-2 rounded-lg border border-th-line bg-th-tile px-3 py-2 text-xs">
+                        <Badge className={`bg-th-surface border text-[10px] ${STATUS_BADGE[r.status] ?? "border-th-line text-th-soft"}`}>{r.status}</Badge>
+                        <span className="text-th-ink truncate">
                           {r.kind} × {r.qty} — {r.guests.map((g) => g.name).join(", ")}
                         </span>
-                        <span className="ml-auto text-[#6E6148] font-mono shrink-0">
+                        <span className="ml-auto text-th-ghost font-mono shrink-0">
                           {r.status === "PENDING" ? `awaiting 2nd · ${r.requested_by_name}` : `${r.decided_by_name ?? ""} · ${fmtTime(r.decided_at ?? r.created_at)}`}
                         </span>
                       </div>
@@ -494,19 +494,19 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
           </Card>
 
           {/* door list */}
-          <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <Card className="border-th-line bg-th-surface">
             <CardContent className="p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">Door list</p>
-                  <h3 className="font-outfit text-base font-semibold text-[#FAF5EC] mt-1">Guest check-in</h3>
-                  <p className="text-xs text-[#8A7A5C] mt-1">
+                  <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">Door list</p>
+                  <h3 className="font-outfit text-base font-semibold text-th-ink mt-1">Guest check-in</h3>
+                  <p className="text-xs text-th-faint mt-1">
                     Paid holders + comp guests on one list. Check-in state is derived from gate scans — the list
                     reconciles against them, never the other way around.
                   </p>
                 </div>
                 {door && (
-                  <Badge className={`bg-[#2A2117] border shrink-0 text-[10px] ${door.reconciliation.tie_out ? "border-[#2E9C83]/50 text-[#2E9C83]" : "border-[#E8505A]/50 text-[#F0A8AC]"}`}>
+                  <Badge className={`bg-th-surface border shrink-0 text-[10px] ${door.reconciliation.tie_out ? "border-[#2E9C83]/50 text-th-ok" : "border-[#E8505A]/50 text-th-danger-soft"}`}>
                     {door.reconciliation.tie_out ? <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden /> : <XCircle className="h-3 w-3 mr-1" aria-hidden />}
                     {door.reconciliation.tie_out ? "TIE-OUT" : "DRIFT"}
                   </Badge>
@@ -523,52 +523,52 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
               )}
 
               {door && (
-                <p className="text-[11px] text-[#8A7A5C] font-mono">
+                <p className="text-[11px] text-th-faint font-mono">
                   reconciliation — rights consumed {door.reconciliation.rights_consumed} · admitted scans {door.reconciliation.admitted_scans} ·
                   checked-in entries {door.reconciliation.checked_in_entries} · unmatched {door.reconciliation.unmatched_scan_rights.length}
                 </p>
               )}
 
-              <div className="max-h-96 overflow-y-auto thin-scrollbar rounded-xl border border-[#3A2E1E]">
+              <div className="max-h-96 overflow-y-auto thin-scrollbar rounded-xl border border-th-line">
                 {door === null ? (
-                  <p className="p-4 text-xs text-[#8A7A5C]">Loading door list…</p>
+                  <p className="p-4 text-xs text-th-faint">Loading door list…</p>
                 ) : door.entries.length === 0 ? (
-                  <p className="p-4 text-xs text-[#8A7A5C]">
+                  <p className="p-4 text-xs text-th-faint">
                     No entries yet — paid ticket holders appear as sales complete; comps appear when the second
                     authorizer issues them.
                   </p>
                 ) : (
                   <table className="w-full text-xs">
                     <caption className="sr-only">Door list for {door.event.title}</caption>
-                    <thead className="sticky top-0 bg-[#221A12]">
-                      <tr className="text-left text-[#8A7A5C] border-b border-[#3A2E1E]">
+                    <thead className="sticky top-0 bg-th-bg">
+                      <tr className="text-left text-th-faint border-b border-th-line">
                         <th scope="col" className="py-2 px-3 font-medium">Guest</th>
                         <th scope="col" className="py-2 px-2 font-medium">Source</th>
                         <th scope="col" className="py-2 px-2 font-medium">Tier</th>
                         <th scope="col" className="py-2 px-3 font-medium text-right">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#3A2E1E]/50">
+                    <tbody className="divide-y divide-th-line/50">
                       {door.entries.map((e) => (
                         <tr key={e.entry_id}>
-                          <td className="py-2 px-3 text-[#FAF5EC]">
+                          <td className="py-2 px-3 text-th-ink">
                             {e.guest_name}
                             {e.scan ? (
-                              <span className="block text-[10px] text-[#6E6148] font-mono">
+                              <span className="block text-[10px] text-th-ghost font-mono">
                                 {e.scan.result === "ADMITTED" ? "admitted" : e.scan.result.toLowerCase().replace(/_/g, " ")} at {e.scan.lane} · {fmtTime(e.scan.scanned_at)}
                               </span>
                             ) : null}
                           </td>
                           <td className="py-2 px-2">
                             {e.source === "SALE" ? (
-                              <Badge className="bg-[#2A2117] border border-[#3A2E1E] text-[#C9B896] text-[10px]">SALE</Badge>
+                              <Badge className="bg-th-surface border border-th-line text-th-soft text-[10px]">SALE</Badge>
                             ) : (
-                              <Badge className={`bg-[#2A2117] border text-[10px] ${KIND_BADGE[e.source as AllocationKind]}`}>{e.source}</Badge>
+                              <Badge className={`bg-th-surface border text-[10px] ${KIND_BADGE[e.source as AllocationKind]}`}>{e.source}</Badge>
                             )}
                           </td>
-                          <td className="py-2 px-2 text-[#C9B896]">{e.tier_name || "—"}</td>
+                          <td className="py-2 px-2 text-th-soft">{e.tier_name || "—"}</td>
                           <td className="py-2 px-3 text-right">
-                            <Badge className={`bg-[#2A2117] border text-[10px] ${DOOR_STATUS_BADGE[e.status]}`}>{e.status.replace("_", " ")}</Badge>
+                            <Badge className={`bg-th-surface border text-[10px] ${DOOR_STATUS_BADGE[e.status]}`}>{e.status.replace("_", " ")}</Badge>
                           </td>
                         </tr>
                       ))}
@@ -583,22 +583,22 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
       {/* settlement sheet */}
       {eventId && (
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardContent className="p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#C9A96A] font-mono">Settlement sheet — live</p>
-                <h3 className="font-outfit text-base font-semibold text-[#FAF5EC] mt-1 flex items-center gap-2">
-                  <Landmark className="h-4 w-4 text-[#C9A96A]" aria-hidden />
+                <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">Settlement sheet — live</p>
+                <h3 className="font-outfit text-base font-semibold text-th-ink mt-1 flex items-center gap-2">
+                  <Landmark className="h-4 w-4 text-th-eyebrow" aria-hidden />
                   {settlement ? settlement.event.title : "Loading…"}
                 </h3>
-                <p className="text-xs text-[#8A7A5C] mt-1">
+                <p className="text-xs text-th-faint mt-1">
                   Derived from posted journal facts on every tick — gross − fees − WHT − VAT must equal the ledger
                   to the cent. Comps ride as a face-value memo, never as money rows.
                 </p>
               </div>
               {check && (
-                <Badge className={`bg-[#2A2117] border text-[10px] ${check.equals_ledger_to_cent ? "border-[#2E9C83]/50 text-[#2E9C83]" : "border-[#E8505A]/50 text-[#F0A8AC]"}`}>
+                <Badge className={`bg-th-surface border text-[10px] ${check.equals_ledger_to_cent ? "border-[#2E9C83]/50 text-th-ok" : "border-[#E8505A]/50 text-th-danger-soft"}`}>
                   {check.equals_ledger_to_cent ? <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden /> : <XCircle className="h-3 w-3 mr-1" aria-hidden />}
                   {check.equals_ledger_to_cent ? "SHEET = LEDGER · TO THE CENT" : `DRIFT ${check.diff_minor}`}
                 </Badge>
@@ -607,16 +607,16 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
             {sheet && check && settlement ? (
               <div className="grid gap-5 lg:grid-cols-2">
-                <div className="overflow-x-auto rounded-xl border border-[#3A2E1E]">
+                <div className="overflow-x-auto rounded-xl border border-th-line">
                   <table className="w-full text-xs">
                     <caption className="sr-only">Live settlement sheet</caption>
                     <thead>
-                      <tr className="text-left text-[#8A7A5C] border-b border-[#3A2E1E]">
+                      <tr className="text-left text-th-faint border-b border-th-line">
                         <th scope="col" className="py-2 px-3 font-medium">Line</th>
                         <th scope="col" className="py-2 px-3 font-medium text-right">Amount</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#3A2E1E]/50">
+                    <tbody className="divide-y divide-th-line/50">
                       {[
                         ["Gross captured", sheet.gross_captured_minor, false],
                         ["Refunds", -sheet.refunds_minor, false],
@@ -628,16 +628,16 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                         ["Artist payable", -sheet.artist_payable_minor, false],
                         ["Venue payable", -sheet.venue_payable_minor, false],
                       ].map(([label, amount, strong]) => (
-                        <tr key={label as string} className={strong ? "bg-[#221A12]/60" : undefined}>
-                          <td className={`py-2 px-3 ${strong ? "text-[#FAF5EC] font-semibold" : "text-[#C9B896]"}`}>{label as string}</td>
-                          <td className={`py-2 px-3 text-right font-mono ${strong ? "text-[#FAF5EC] font-semibold" : "text-[#C9B896]"}`}>
+                        <tr key={label as string} className={strong ? "bg-th-tile" : undefined}>
+                          <td className={`py-2 px-3 ${strong ? "text-th-ink font-semibold" : "text-th-soft"}`}>{label as string}</td>
+                          <td className={`py-2 px-3 text-right font-mono ${strong ? "text-th-ink font-semibold" : "text-th-soft"}`}>
                             {(amount as number) < 0 ? "−" : ""}{fmtMinor(Math.abs(amount as number), ccy)}
                           </td>
                         </tr>
                       ))}
                       <tr className="bg-[#F6C453]/10">
-                        <td className="py-2.5 px-3 text-[#F6C453] font-semibold">Promoter payable (net)</td>
-                        <td className="py-2.5 px-3 text-right font-mono text-[#F6C453] font-semibold">
+                        <td className="py-2.5 px-3 text-th-gold font-semibold">Promoter payable (net)</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-th-gold font-semibold">
                           {fmtMinor(sheet.promoter_payable_minor, ccy)}
                         </td>
                       </tr>
@@ -646,48 +646,48 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                 </div>
 
                 <div className="space-y-3">
-                  <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/60 p-4">
-                    <p className="text-xs text-[#C9B896] mb-2 flex items-center gap-1.5">
+                  <div className="rounded-xl border border-th-line bg-th-tile p-4">
+                    <p className="text-xs text-th-soft mb-2 flex items-center gap-1.5">
                       <ClipboardList className="h-3.5 w-3.5" aria-hidden /> Ledger check (event-scoped postings)
                     </p>
                     <div className="space-y-1 font-mono text-[11px]">
                       {check.by_account.filter((a) => a.account !== "Escrow.ClientMoney" && a.account !== "RailClearing.Psp.Fee" && !a.account.startsWith("RailClearing.")).map((a) => (
                         <div key={a.account} className="flex justify-between gap-2">
-                          <span className="text-[#8A7A5C] truncate">{a.account}</span>
-                          <span className="text-[#C9B896]">{fmtMinor(a.net_minor, ccy)}</span>
+                          <span className="text-th-faint truncate">{a.account}</span>
+                          <span className="text-th-soft">{fmtMinor(a.net_minor, ccy)}</span>
                         </div>
                       ))}
-                      <div className="flex justify-between gap-2 pt-1.5 border-t border-[#3A2E1E]">
-                        <span className="text-[#C9B896]">ledger Promoter.Payable</span>
-                        <span className="text-[#2E9C83]">{fmtMinor(check.ledger_promoter_payable_minor, ccy)}</span>
+                      <div className="flex justify-between gap-2 pt-1.5 border-t border-th-line">
+                        <span className="text-th-soft">ledger Promoter.Payable</span>
+                        <span className="text-th-ok">{fmtMinor(check.ledger_promoter_payable_minor, ccy)}</span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-[#C9B896]">diff (sheet − ledger)</span>
-                        <span className={check.diff_minor === 0 ? "text-[#2E9C83]" : "text-[#F0A8AC]"}>{fmtMinor(check.diff_minor, ccy)}</span>
+                        <span className="text-th-soft">diff (sheet − ledger)</span>
+                        <span className={check.diff_minor === 0 ? "text-th-ok" : "text-th-danger-soft"}>{fmtMinor(check.diff_minor, ccy)}</span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-[#C9B896]">split identity diff</span>
-                        <span className={sheet.identity_diff_minor === 0 ? "text-[#2E9C83]" : "text-[#F0A8AC]"}>{fmtMinor(sheet.identity_diff_minor, ccy)}</span>
+                        <span className="text-th-soft">split identity diff</span>
+                        <span className={sheet.identity_diff_minor === 0 ? "text-th-ok" : "text-th-danger-soft"}>{fmtMinor(sheet.identity_diff_minor, ccy)}</span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/60 p-4 text-[11px] space-y-1.5">
-                    <p className="text-xs text-[#C9B896] mb-1 flex items-center gap-1.5">
+                  <div className="rounded-xl border border-th-line bg-th-tile p-4 text-[11px] space-y-1.5">
+                    <p className="text-xs text-th-soft mb-1 flex items-center gap-1.5">
                       <Users className="h-3.5 w-3.5" aria-hidden /> Comps memo (face value, non-money)
                     </p>
-                    <p className="text-[#C9B896] font-mono">
+                    <p className="text-th-soft font-mono">
                       {settlement.comps.count} comp{settlement.comps.count === 1 ? "" : "s"} · face {fmtMinor(settlement.comps.face_value_minor, ccy)}
                     </p>
-                    <p className="text-[#C9B896] font-mono">
+                    <p className="text-th-soft font-mono">
                       tickets sold {settlement.tickets.sold_qty} · refunded {settlement.tickets.refunded_qty} · payments {settlement.payments.captured} captured / {settlement.payments.refunded} refunded
                     </p>
-                    <p className="text-[#6E6148]">computed {fmtTime(settlement.generated_at)} · refreshes on every tick</p>
+                    <p className="text-th-ghost">computed {fmtTime(settlement.generated_at)} · refreshes on every tick</p>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12]/40 p-8 flex items-center justify-center text-[#8A7A5C]">
+              <div className="rounded-xl border border-th-line bg-th-tile-soft p-8 flex items-center justify-center text-th-faint">
                 <Loader2 className="h-5 w-5 animate-spin mr-2" aria-hidden /> Computing sheet from the journal…
               </div>
             )}

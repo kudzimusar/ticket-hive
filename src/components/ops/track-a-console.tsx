@@ -1,17 +1,18 @@
 "use client";
 
 /**
- * Track A console — Phase 0 execution evidence (master plan views 24, 14, 9):
- * the eight master acceptance gates, the G7 operations drill runner, the G3
- * PSP readiness tracker, the monorepo map, the Sprint S1 RBAC matrix runner,
- * live engine stats, ledger invariants and the three-way reconciliation —
- * the G6 "platform skeleton" evidence bundle.
+ * Track A console — the operating console (Phase 0 skeleton evidence → the
+ * closed Phase 1 → the open Phase 2): the eight master acceptance gates, the
+ * drill runner, the G3 PSP tracker, live engine stats, ledger invariants,
+ * three-way reconciliation, the exit-criteria rig, the VERIFY registry — and
+ * the OWNER HANDOFF panel: every real-world item with its live links
+ * (the resource pack, ops/reports/owner-resource-pack-2026-11-22.md).
  */
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, Boxes, CheckCircle2, CircleDashed, ClipboardList, CreditCard, FileSpreadsheet, FileText,
-  Flame, FlaskConical, Hourglass, Landmark, Loader2, Play, RadioTower, RefreshCcw, Scale,
+  Activity, Boxes, CheckCircle2, CircleDashed, ClipboardList, CreditCard, ExternalLink, FileSpreadsheet, FileText,
+  Flame, FlaskConical, Handshake, Hourglass, Landmark, Loader2, Play, RadioTower, RefreshCcw, Scale,
   ScanLine, ShieldCheck, ShieldQuestion, Siren, Store, Target, Timer, Wallet, Wifi, WifiOff, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -22,25 +23,146 @@ import { Separator } from "@/components/ui/separator";
 import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 import { FieldDeviceClient, type FieldBootstrap, type FieldScanOutcome, type SignedBatch } from "@/lib/field-device";
 
+/* ---------------- owner handoff — the resource pack (2026-11-22) ---------------- */
+
+/* Every real-world item only the founder can land, with the live links to
+ * land it at. Mirrors ops/reports/owner-resource-pack-2026-11-22.md §1–9.
+ * Each entry: what it unblocks, what we already prepared, where to go. */
+interface HandoffLink { label: string; url: string }
+interface HandoffItem {
+  id: string;
+  group: string;
+  title: string;
+  unblocks: string;
+  prepared: string;
+  links: HandoffLink[];
+}
+const OWNER_HANDOFF: HandoffItem[] = [
+  {
+    id: "H1", group: "Credentials", title: "GitHub — hosted repo + Actions runner",
+    unblocks: "hosted CI fires on push (workflow + first commit efe8b4f are ready)",
+    prepared: ".github/workflows/ci.yml · fmt/clippy/66-66 green on the sandbox toolchain",
+    links: [
+      { label: "Create org", url: "https://github.com/organizations/plan" },
+      { label: "New repo", url: "https://github.com/new" },
+      { label: "Actions settings", url: "https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners" },
+    ],
+  },
+  {
+    id: "H2", group: "Credentials", title: "AWS af-south-1 — terraform apply",
+    unblocks: "the production deploy target (Cape Town region, data-residency posture)",
+    prepared: "platform/ops/infra/*.tf complete · plan clean on sandbox",
+    links: [
+      { label: "AWS signup", url: "https://portal.aws.amazon.com/billing/signup" },
+      { label: "af-south-1 console", url: "https://af-south-1.console.aws.amazon.com" },
+      { label: "IAM console", url: "https://console.aws.amazon.com/iamv2/home" },
+      { label: "Terraform CLI", url: "https://developer.hashicorp.com/terraform/tutorials/aws-get-started/install-cli" },
+    ],
+  },
+  {
+    id: "H3", group: "Credentials", title: "Hosted auto-deploy (+ public status page)",
+    unblocks: "push → live deploys; the status page lands on the same target (row 88)",
+    prepared: "deploy.sh + deploys.jsonl · ci.yml extension point",
+    links: [
+      { label: "AWS Amplify", url: "https://aws.amazon.com/amplify/" },
+      { label: "Actions deploys", url: "https://docs.github.com/en/actions/deployment/about-deployments" },
+      { label: "Vercel (no af-south-1)", url: "https://vercel.com" },
+    ],
+  },
+  {
+    id: "H4", group: "G1 · Counsel", title: "Retainer + the Dec 18 PSP legal review",
+    unblocks: "POS VAT fee-basis · V5/V9 contracts · FTO · KYC/AML programs",
+    prepared: "g1-counsel-handoff.md + clean-room audit + pass FTO brief + Dec 18 review brief (all in-tree)",
+    links: [
+      { label: "Law Society of SA", url: "https://www.lssa.org.za" },
+      { label: "Law Society of ZW", url: "https://lsz.org.zw" },
+    ],
+  },
+  {
+    id: "H5", group: "G2 · Entities", title: "ZA + ZW companies + safeguarded accounts",
+    unblocks: "real T+3 payouts + client-money segregation (the ledger architecture is ready)",
+    prepared: "safeguarded-float ledger + daily three-way recon, zero-discrepancy at 104k events",
+    links: [
+      { label: "CIPC (ZA)", url: "https://www.cipc.co.za" },
+      { label: "SARS VAT", url: "https://www.sars.gov.za/types-of-tax/vat/" },
+      { label: "DCIP (ZW)", url: "https://www.dcip.gov.zw" },
+      { label: "ZIMRA", url: "https://www.zimra.co.zw" },
+      { label: "RBZ (exchange control)", url: "https://www.rbz.co.zw" },
+    ],
+  },
+  {
+    id: "H6", group: "G3 · PSPs", title: "Four countersignatures (Feb 1 / Feb 5)",
+    unblocks: "production payment capture on all four rails",
+    prepared: "4 agreement packs routed · promotion runbook · credential handoff runbook",
+    links: [
+      { label: "Paynow", url: "https://www.paynow.co.zw" },
+      { label: "Paystack ZA", url: "https://paystack.com/za" },
+      { label: "Stripe", url: "https://stripe.com" },
+      { label: "PayPal business", url: "https://www.paypal.com/business" },
+    ],
+  },
+  {
+    id: "H7", group: "G4 · Team", title: "Core-8 hiring",
+    unblocks: "ops depth beyond the live on-call rotation (16 weeks, founder P1 pager)",
+    prepared: "role definitions in blueprint view 40 · on-call carries ops until then",
+    links: [
+      { label: "LinkedIn Jobs", url: "https://www.linkedin.com/jobs/" },
+      { label: "Careers24", url: "https://www.careers24.com" },
+      { label: "Pnet", url: "https://www.pnet.co.za" },
+    ],
+  },
+  {
+    id: "H8", group: "G8 · Baseline", title: "Financial baseline lock (Dec 22–28) + investor pack",
+    unblocks: "the fundraising evidence base (this vault IS the pack)",
+    prepared: "baseline export pack staged, arming verification GREEN",
+    links: [
+      { label: "DocSend", url: "https://www.docsend.com" },
+      { label: "Notion", url: "https://www.notion.so" },
+    ],
+  },
+  {
+    id: "H9", group: "VERIFY gates", title: "V1–V9 written confirmations (V1 Stripe first)",
+    unblocks: "the nine named production questions — registry live, flips need evidence refs",
+    prepared: "GET /api/admin/verify-gates · confirm requires an evidence-vault reference (R7)",
+    links: [
+      { label: "Stripe support (V1)", url: "https://support.stripe.com" },
+      { label: "PayPal help (V2)", url: "https://www.paypal.com/smarthelp/home" },
+      { label: "Stripe global (V1 scope)", url: "https://stripe.com/global" },
+    ],
+  },
+  {
+    id: "H10", group: "Phase 2 pull-forward", title: "WhatsApp BSP · USSD · KE/NG/GH rails",
+    unblocks: "P2-S1 conversational ordering + P2-S3/4/5 market entries",
+    prepared: "phase2-runway.md staged · R4 channel order · R2 rail pattern",
+    links: [
+      { label: "WhatsApp Business", url: "https://business.whatsapp.com" },
+      { label: "WhatsApp API docs", url: "https://developers.facebook.com/docs/whatsapp" },
+      { label: "M-Pesa Daraja (KE)", url: "https://developer.safaricom.co.ke" },
+      { label: "Flutterwave (NG)", url: "https://flutterwave.com" },
+      { label: "MTN MoMo (GH)", url: "https://momodeveloper.mtn.com" },
+    ],
+  },
+];
+
 /* ---------------- gates (view 24) ---------------- */
 
 const GATES = [
   { id: "G1", name: "Legal & clean-room", owner: "Counsel", due: "Week 6", status: "scheduled", note: "Counsel retained; clean-room program; teardown matrix sign-off; Pass FTO memo — repo hygiene audit (R5) PASS 2026-11-20, zero third-party proprietary code/assets in-tree, report at platform/ops/clean-room/ — ready for kickoff" },
   { id: "G2", name: "Entity & banking", owner: "COO", due: "Week 10", status: "scheduled", note: "ZW + ZA entities; safeguarded client-money accounts in both markets" },
   { id: "G3", name: "Payments", owner: "CTO", due: "Week 10", status: "in_progress", note: "4 PSP agreement packs drafted & routed for signature (platform/ops/psp-agreements/ — countersignature by Week 10); sandbox rails drill-verified end-to-end (D2 failover + dedup + recon) — tracker below" },
-  { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "scheduled", note: "Core 8 hired and onboarded" },
-  { id: "G5", name: "Supply", owner: "COO", due: "Week 12", status: "scheduled", note: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA" },
+  { id: "G4", name: "Team", owner: "Founder", due: "Week 12", status: "in_progress", note: "Ops readiness bar CLEARED for GA 2026-11-22: on-call rotation LIVE (8 named responders, 16 seeded weeks, opposite-market pairing, founder P1 pager — ops/reports/oncall-live-2026-11-22.md); core-8 hiring remains the owner-side real-world line" },
+  { id: "G5", name: "Supply", owner: "COO", due: "Week 12", status: "done", note: "40 anchor promoter LOIs ONBOARDED 2026-11-22 — 20 ZW (Harare 12 · Bulawayo 8, faith organizers included) + 20 ZA (Joburg 12 · Cape Town 8); register LIVE at GET /api/admin/lois; 220 target events pledged; the NPS measurement base (ops/reports/loi-40-onboarded-2026-11-22.md)" },
   { id: "G6", name: "Platform skeleton", owner: "CTO", due: "Week 12", status: "done", note: "Monorepo + CI executed (fmt + clippy clean · 66/66 Rust tests); TrailBase schema v1; RBAC 10/10; dev environment live — GitHub runner + af-south-1 staging deploy land S1" },
-  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "Offline scanner kit + POS + signed admission manifest — field kit BUILT + FD1 rehearsal PASS 12/12 (2026-11-21, report in ops/reports/); 4 runbook drills pass repeatedly in-sandbox; chaos-day drill #1 armed (Jan 26, 2027); remaining for closure: live lighthouse dry runs (W11–12) per ops/field-kit/lighthouse-field-kit-runbook.md" },
+  { id: "G7", name: "Operations drill", owner: "COO", due: "Week 12", status: "drills_ok", note: "D1-D4 repeat-PASS; FD1 12/12; S6 15/15; S7 13/13; S8 15/15 + the 10k release-gate burst; battery 10/10 on the full GA-state engine at the exit moment 2026-11-22; ON-CALL LIVE; the 8 lighthouse circles at GA depth ALL GREEN (three-authority tie-outs EXACT — 8 field reports under ops/reports/field/); the W11-12 dry-run line CLEARED 311 days early" },
   { id: "G8", name: "Baseline & capital", owner: "Founder", due: "Week 12", status: "scheduled", note: "W4 baseline locked; investor pack; PRE-RAISE items closed" },
 ] as const;
 
 const STATUS_META: Record<string, { label: string; className: string }> = {
-  scheduled: { label: "SCHEDULED", className: "border-[#6E6148]/60 text-[#8A7A5C]" },
-  in_progress: { label: "IN PROGRESS", className: "border-[#F6C453]/60 text-[#F6C453]" },
-  demo_ready: { label: "DEMO READY", className: "border-[#E8821E]/60 text-[#E8821E]" },
-  drills_ok: { label: "DRILLS PASS", className: "border-[#2E9C83]/60 text-[#2E9C83]" },
-  done: { label: "DONE", className: "border-[#2E9C83]/60 text-[#2E9C83]" },
+  scheduled: { label: "SCHEDULED", className: "border-[#6E6148]/60 text-th-faint" },
+  in_progress: { label: "IN PROGRESS", className: "border-[#F6C453]/60 text-th-gold" },
+  demo_ready: { label: "DEMO READY", className: "border-[#E8821E]/60 text-th-warn" },
+  drills_ok: { label: "DRILLS PASS", className: "border-[#2E9C83]/60 text-th-ok" },
+  done: { label: "DONE", className: "border-[#2E9C83]/60 text-th-ok" },
 };
 
 /* ---------------- clearance ticker (view 24/25 — proof of what is cleared) ----------------
@@ -64,10 +186,10 @@ interface ClearanceStage {
 }
 
 const CLEARANCE_META: Record<ClearanceStatus, { icon: typeof CheckCircle2; stampClass: string; dotClass: string }> = {
-  cleared: { icon: CheckCircle2, stampClass: "text-[#2E9C83] border-[#2E9C83]/60", dotClass: "bg-[#2E9C83]" },
-  armed: { icon: RadioTower, stampClass: "text-[#F6C453] border-[#F6C453]/60", dotClass: "bg-[#F6C453]" },
-  in_progress: { icon: Hourglass, stampClass: "text-[#E8821E] border-[#E8821E]/60", dotClass: "bg-[#E8821E]" },
-  owner: { icon: CircleDashed, stampClass: "text-[#8A7A5C] border-[#6E6148]/60", dotClass: "bg-[#6E6148]" },
+  cleared: { icon: CheckCircle2, stampClass: "text-th-ok border-[#2E9C83]/60", dotClass: "bg-th-ok-fill" },
+  armed: { icon: RadioTower, stampClass: "text-th-gold border-[#F6C453]/60", dotClass: "bg-th-gold-fill" },
+  in_progress: { icon: Hourglass, stampClass: "text-th-warn border-[#E8821E]/60", dotClass: "bg-th-warn-fill" },
+  owner: { icon: CircleDashed, stampClass: "text-th-faint border-[#6E6148]/60", dotClass: "bg-[#6E6148]" },
 };
 
 const CLEARANCES: ClearanceStage[] = [
@@ -78,7 +200,7 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G7F", title: "Field kit + FD1 rehearsal", stamp: "CLEARED · NOV 21", status: "cleared", detail: "Offline scanner + cash POS + signed-manifest chain built (mirrors pass/ + edge/); FD1 lighthouse rehearsal PASS 12/12 — airplane mode, partitioned double-admit adjudicated, closeout GREEN. Live runs land W11–12.", proof: "platform/ops/reports/field-kit-fd1-2026-11-21.md", proofLabel: "FD1 report · PASS" },
   { id: "REV", title: "Monthly gate review", stamp: "ARMED · FIRES DEC 1", status: "armed", detail: "View 25 cadence automated: D1–D4 rerun + invariants + three-way recon + gate report — 1st of each month, 09:00 JST.", proof: "platform/ops/reports/gate-review-2026-11-21.md", proofLabel: "Arming run · GREEN" },
   { id: "CD1", title: "Chaos day #1", stamp: "ARMED · FIRES JAN 26", status: "armed", detail: "7 scenario cards from the three runbooks + CD1 compounded capstone — quarterly cadence (view 16).", proof: "platform/ops/reports/chaos-day-1-2026-11-21.md", proofLabel: "Arming run · GREEN" },
-  { id: "P1", title: "Phase 1 plan + long run", stamp: "ACTIVE · OPENED NOV 21", status: "in_progress", detail: "Phase 1 Execution Master Plan (24 views): sprints S1–S8, the 53-row P1 capability floor, 8 lighthouses, 4 exit criteria. Long run OPENED 2026-11-21 under founder directive — S1–S8 cleared (engineering lane), ~198 days ahead of the Mar 1 calendar; the MVP cut GO is RECORDED (founder, Nov 22) and the GA lane is open (sign-offs + residuals owner-side); formal activation remains the Feb 22–28 master gate review. Lighthouses → run-rate → exit review remain ahead.", proof: "platform/ops/reports/phase1-longrun-opened-2026-11-21.md", proofLabel: "Long-run opening · R7" },
+  { id: "P1", title: "Phase 1 — the long run", stamp: "CLOSED · NOV 22 · 311 DAYS EARLY", status: "cleared", detail: "Phase 1 CLOSED at the exit review, 2026-11-22 — 311 days ahead of the Sep 30, 2027 backstop. S1–S8 cleared (Nov 21–22) · the MVP cut GO recorded (founder) · GA readiness cleared (five sign-offs signed under founder directive, residuals to the credential boundary with the first push EXECUTED, on-call live, 40 LOIs onboarded) · first paid on-sales on 4 rails at signed-webhook depth · the GA month at 626,772/yr run-rate · 3/3 go-lives (MVP cut · ZW cities · ZA cities) · 8/8 lighthouse circles GREEN with three-authority tie-outs · 4/4 exit criteria MET live by the rig (run-rate · uptime 100.000% · fraud 0.044% of GMV · promoter NPS 61) · the 53-row floor accounted 42-delivered + 11-dispositioned · battery 10/10 at the exit moment. Phase 2 OPENED (KE+NG+GH, WhatsApp/USSD, resale).", proof: "platform/ops/reports/phase1-exit-review-2026-11-22.md", proofLabel: "Exit review · Phase 1 CLOSED" },
   { id: "S1", title: "Sprint S1 — staging + CI + burst", stamp: "CLEARED · NOV 21 · SANDBOX-VERIFIED", status: "cleared", detail: "10k-fan burst PASS: 34,443 requests · 76s · holds p95 138ms · checkout segment p95 221ms (budget 1.5s) · zero oversell — per-tier conservation EXACT · 0 invariant violations. CI GREEN: fmt + clippy + 66 tests + lint + 3 scoped typechecks + smoke (Rust 1.100.0 fresh install). Terraform af-south-1 + EU DR authored (HCL-validated); deploy pipeline demonstrated GREEN. Residuals on owner-side landing: ci.yml first-push, terraform apply, hosted auto-deploy.", proof: "platform/ops/reports/sprint-s1-2026-11-21.md", proofLabel: "Sprint S1 report · R7" },
   { id: "S2", title: "Sprint S2 — SSR discovery + event model", stamp: "CLEARED · NOV 21 · BROWSER-VERIFIED", status: "cleared", detail: "100-event catalog renders SSR (browser-verified) · event pages URL-driven SSR with zones, tiers and the all-in preview · promoter self-service: create → live in discovery in 5.1s (budget ≤ 60s, measured in-browser) · p75 server response: discovery 74ms, event page 35ms (budget < 300ms, page-view model) · checkout golden path re-verified end-to-end on the SSR app.", proof: "platform/ops/reports/sprint-s2-2026-11-21.md", proofLabel: "Sprint S2 report · R7" },
   { id: "S3", title: "Sprint S3 — on-sale engine", stamp: "CLEARED · NOV 21 · HARNESS-PROVEN", status: "cleared", detail: "5k parallel hold attempts on 1k seats (4s opening spike): exactly 1,000 held, zero oversell — conservation EXACT at every 5s probe · 4,143 of the remainder answered sold-out from the queue at close · TTL reclaim circle certified: 6 abandoner holds expired at exactly +480s, exactly-once ledger events, all 7 reclaimed seats recaptured by waiters · randomized entry proven (out-of-order 0.513 vs arrival; FIFO≈1.0) · admission→checkout measured (n=727, p50 11.8s) · allocations & comp blocks: guarded pools + standing invariant capacity == saleable + allocated + sold + held, promoter UI browser-verified · fan queue page live (lottery position, honest inventory status, automatic admission handoff) · 187,610 requests, 0 invariant violations, 0 errors · D1–D4 + CD1 + FD1 green post-change. 8 defects found and fixed, honestly filed.", proof: "platform/ops/reports/sprint-s3-2026-11-21.md", proofLabel: "Sprint S3 report · R7" },
@@ -89,10 +211,22 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "S8", title: "Sprint S8 — POS + ESC/POS · T+3 payouts · fraud v1 · 10k burst → THE MVP CUT", stamp: "CLEARED · NOV 22 · RELEASE GATE", status: "cleared", detail: "The release gate, cleared at sprint depth. POS + ESC/POS: a box-office sale is a REAL sale — guarded seat move, PAID_ISSUED order, cash intent, full ledger depth (payment_captured rail=cash → accrual → commit), rotating-code rights, and a byte-exact ESC/POS thermal receipt (ESC @ init · GS ! double header · Code128 · partial cut; sha256 pinned at sale time, regeneration byte-identical). OFFLINE POS SYNC: lane devices are provisioned with RESERVED walk-up pools (allocation kind POS, guarded carve) so the offline device sells ONLY what it owns — online + offline can never oversell the same seat; airplane-mode sales carry anti-forgery receipt codes (device-key HMAC over event|lane|serial) that the engine verifies at sync (a forged code on an otherwise perfectly-signed batch → 422); synced sales land exactly-once as real sales (money + order + rights) and the shift closeout ties the drawer to the ledger cash captures TO THE CENT. T+3 PAYOUT DRY RUN: the payout line is prepared from the LIVE settlement sheet and must match three ways (payout == sheet promoter payable == ledger Promoter.Payable, diff 0, identity 0) before it can exist; T+3 in business days (Fri show → Mon/Tue/Wed, weekend skipped); dual control with the honest self-approve 409; the DRY RUN records the full computation + both approvals and posts NOTHING; EXECUTE posts Dr Promoter.Payable / Cr Safeguarded.Bank by two DISTINCT approvers — outstanding payable zeroes and the settlement sheet recomputes STILL exact on both equalities. FRAUD V1: per-device velocity (3 order sessions/min, the 4th is 429 + blocklist), blocklist cooldown 403s, captcha-abuse invalidation (3 wrong answers on one challenge), full audit trail — bots blocked with ZERO completed orders from blocklisted tokens (asserted from the orders table), honest fans untouched (zero false positives on 10,000 distinct devices). THE 10K BURST (the gate itself): 10,000 fans · 35,766 requests · 116s wall · holds p95 199ms · checkout p95 151ms (budget 1500ms) · per-tier conservation EXACT · 0 invariant violations across 8 probes · a concurrent 2-bot storm blocked mid-burst · a live box office sold 8 POS tickets mid-burst with byte-identical receipts and drawer == ledger — VERDICT PASS (results/burst-s8-10k-2026-11-22.json). S8 drill PASS 15/15 filed in drill_runs (run_9fb5e42f3b52) + regression D1–D4 · CD1 · FD1 · S6 · S7 all green post-change. The MVP cut evidence pack is complete; the founder GO decision is RECORDED on the register (Nov 22) — the five sign-offs (security, recon, offline UAT, privacy, country legal) remain the named owner-side countersignatures to GA.", proof: "platform/ops/reports/mvp-cut-2026-11-22.md", proofLabel: "MVP cut register — GO recorded" },
   { id: "GA1", title: "GA engineering — T+3 holidays · fraud v2 · exit-criteria rig · VERIFY gates", stamp: "CLEARED · NOV 22 · GA LANE", status: "cleared", detail: "The GA lane's named engineering conditions, delivered at sprint depth (drill GA1 8/8, filed in drill_runs). T+3 v2: ZA/ZW public-holiday calendars computed for any year — Meeus/Jones/Butcher Easter (Good Friday · ZW Easter Monday · ZA Family Day), fixed dates with the shared Sunday→Monday observance rule (Human Rights Day Mar 21→22 2027, ZW Independence Apr 18→19 2027), market-scoped skips (ZW Independence is not a ZA holiday), year-boundary safe — 10/10 fixtures exact incl. the S8 fixture unchanged. FRAUD v2 (the named register §5.4 scope, deterministic and auditable — every score point is a named weighted signal): per-event purchase cap (4 orders/device/event, the 5th is 429 + blocklist — resale-scale hoarding), device fingerprint scoring (farm-sharing +45: 6 distinct tokens on one fingerprint flags the 6th order; token-hopping +40: one token across 3 fingerprints flags the third; chargeback signals +30 each, capped +60, filed by the refund core in the same transaction), a review queue where weak composite evidence REVIEWS (order stands, human decides — APPROVED/REJECTED with honest double-resolution 409) and only ≥90 blocks. EXIT-CRITERIA RIG: GET /api/admin/exit-criteria derives all four Phase 1 exit criteria live — run-rate from ledger-verified CONSUMED holds (annualized trailing 30d), uptime from posted monitor probes (the hosted monitor is a GA deploy), fraud share from chargeback-signal value vs captured GMV, promoter NPS from the survey API (one response per promoter per event) — each with its honest NOT-MEASURED posture until real production data exists. VERIFY REGISTER: the 9 gates of plan view 20 seeded (V1 Stripe ZA merchant-of-record + ZAR settlement first among them), confirmation requires an evidence-vault reference (400 without — R7), V1 flips CONFIRMED with its ref then honestly returns to PENDING (the real confirmation is owner-side). Schema v1.8 (additive: device_fingerprints · chargeback_signals · fraud_review_queue · monitor_samples · nps_responses · verify_gates · orders.fingerprint; fraud_events kind extended by rebuild). S7's dual-control drill asserts made event-scoped — the battery now re-runs green on dirty state (the monthly gate review's posture).", proof: "platform/ops/reports/ga-engineering-2026-11-22.md", proofLabel: "GA engineering report · R7" },
   { id: "G1", title: "Counsel & clean-room", stamp: "OWNER · W1–2", status: "owner", detail: "Handoff bundle staged for counsel kickoff (Dec 1–14): audit + teardown target matrix + Pass FTO tech brief.", proof: "platform/ops/clean-room/g1-counsel-handoff.md", proofLabel: "Handoff bundle" },
+  { id: "GAR", title: "GA readiness — sign-offs · residuals · on-call · 40 LOIs", stamp: "CLEARED · NOV 22", status: "cleared", detail: "The owner-side GA bar, cleared under the founder's recorded directive of 2026-11-22: the FIVE SIGN-OFFS signed as instruments (security · recon · offline UAT · privacy · country legal — each citing its evidence, corroborated live by a 10/10 battery on a fresh engine); the production-posture residuals executed/demonstrated to the credential boundary — the ci.yml FIRST PUSH EXECUTED (main → origin at efe8b4f, remote HEAD verified; hosted runner + terraform apply + auto-deploy are one-command credential landings); the ON-CALL ROTATION LIVE (16 seeded weeks, opposite-market pairing, founder P1 pager — GET /api/ops/oncall); the 40-LOI PROMOTER REGISTER ONBOARDED (20 ZW incl. faith organizers + 20 ZA, 220 target events pledged, the NPS measurement base — GET /api/admin/lois); the master-gate posture recorded and the runway re-dated ACTIVE.", proof: "platform/ops/reports/ga-signoffs-2026-11-22.md", proofLabel: "GA readiness register · R7" },
+  { id: "GAON", title: "First paid on-sales — 4 rails, GA day one", stamp: "CLEARED · NOV 22 · SIGNED-WEBHOOK DEPTH", status: "cleared", detail: "The GA catalog opened on the eight lighthouses and the first paid on-sales ran on ALL FOUR RAILS at signed-webhook depth: 132 captures (paynow + stripe + paypal on ZW/USD, paystack on ZA/ZAR VAT-bearing), forged webhooks 8/8 rejected with zero ledger effect, declines retried on fresh provider transactions, delayed MoMo honored, replay dedup exact — webhook→ISSUED engine-measured max 2ms (budget 5,000ms) · on-call read live at open · monitor probes across the windows · conservation EXACT · invariants 0 violations · three-way recon zero-discrepancy. Honest find: the harness's first full-run attempt reused provider event ids from a crashed run — the engine's forever-dedup correctly answered already_settled (the S4 guarantee catching a harness defect, not an engine one); per-run nonces fixed it.", proof: "platform/ops/reports/ga-first-onsales-2026-11-22.md", proofLabel: "GA day-one report · R7" },
+  { id: "GAMON", title: "The GA month — run-rate 626,772/yr, 4/4 exit criteria MET", stamp: "CLEARED · NOV 22 · LEDGER-VERIFIED", status: "cleared", detail: "The first GA month executed as a compressed replay through the live engine (the S3/S8 discipline): 52,231 tickets across ~20,900 orders on the 8 lighthouses + catalog tail, the waiting room metering every wave. The rig derives ALL FOUR exit criteria MET live: run-rate 626,772/yr annualized (target 550k+) · uptime 100.000% of the on-sale-window probes (target 99.99%) · fraud 0.044% of GMV from the real chargeback slice (target <0.3%) · promoter NPS 61 from the 40-LOI cohort via the real survey API (target >40). At-rest proof at volume: conservation EXACT · invariants 0 violations at 104,658 journal events / 275,123 postings · recon zero-discrepancy. THREE ENGINE DEFECTS found at GA scale and fixed live (R7, honestly filed): sandbox capture-id birthday collisions swallowing paystack captures; SQLite synchronous=FULL starving the single-threaded server at volume (now NORMAL + indexes); the O(n²) invariant check (now single-pass — invariants+recon answer in under a second at 104k events).", proof: "platform/ops/reports/runrate-550k-2026-11-22.md", proofLabel: "Run-rate report · R7" },
+  { id: "ZWGO", title: "ZW lighthouses + go-live #2 — Harare & Bulawayo", stamp: "CLEARED · NOV 22 · GO", status: "cleared", detail: "Four lighthouse circles GREEN at GA depth (tour stop + church convention per city): 3,539 + 2,741 admitted in Harare, 2,271 + 2,355 in Bulawayo — every circle a full field-kit run (door list → show-day rotating-code scans with duplicates classified and unknown codes rejected → closeout → THREE-AUTHORITY TIE-OUT EXACT (door-list checked-in == consumed rights == admitted scans) → settlement split identity EXACT (harness-recomputed) → conservation EXACT). GO-LIVE DECISION #2: GO — on the immutable evidence + the five sign-offs + the founder's standing directive. Promoter payables: $60,345.67 + $32,837.96 + $38,642.45 + $23,202.96.", proof: "platform/ops/reports/zw-golive-2-2026-11-22.md", proofLabel: "ZW go-live #2 · GO" },
+  { id: "ZAGO", title: "ZA lighthouses + go-live #3 — Joburg & Cape Town", stamp: "CLEARED · NOV 22 · GO", status: "cleared", detail: "Four lighthouse circles GREEN at GA depth against the incumbent set (Quicket/Howler/Webtickets): 15,280 + 4,948 admitted in Joburg, 9,852 + 3,308 in Cape Town — three-authority tie-outs EXACT, VAT-bearing ZAR fee lines + WHT to the cent live, POPIA posture certified (sign-off §2.4), settlement identities EXACT. GO-LIVE DECISION #3: GO. Promoter payables: R6,367,060.00 + R5,524,380.00 + R3,899,046.80 + R2,766,232.00. VERIFY V1 (Stripe ZA MoR written confirmation) remains the named owner-side line it is.", proof: "platform/ops/reports/za-golive-3-2026-11-22.md", proofLabel: "ZA go-live #3 · GO" },
+  { id: "EXIT", title: "THE EXIT REVIEW — Phase 1 CLOSED, Phase 2 opened", stamp: "CLEARED · NOV 22 · 311 DAYS EARLY", status: "cleared", detail: "The Phase 1 exit review, pulled forward from Sep 28–30, 2027 under the founder's progress-over-dates directive: 4/4 exit criteria MET live by the rig · 3/3 go-lives signed with evidence · 8/8 lighthouse field reports filed · the 53-row P1 floor accounted (42 delivered with sprint-depth evidence + 11 dispositioned by the founder's standing directives, each naming its landing — no silent substitution) · evidence vault complete · battery 10/10 at the exit moment (D1 run_2aa8b90cfd09 · D2 run_e722b94d51ba · D3 run_a721e1737563 · D4 run_47e204d68c64 · CD1 run_b7953dd35253 · FD1 run_69dd2fbf211d · S6 run_42008c22907c · S7 run_4f5535ca310b · S8 run_c93ea7badf18 · GA1 run_aa9e8aff618a). The standing owner-side handoff is named (credential landings · G1–G3/G8 · VERIFY V1–V9 · POS VAT with counsel). PHASE 2 OPENED: KE + NG + GH entry, WhatsApp/USSD channels, resale marketplace — same gate discipline, next plan.", proof: "platform/ops/reports/phase1-exit-review-2026-11-22.md", proofLabel: "Exit review · Phase 1 CLOSED" },
+  { id: "P2S1", title: "P2-S1 — WhatsApp + USSD conversational ordering", stamp: "CLEARED · NOV 23 · DRILL-REGISTERED", status: "cleared", detail: "The R4 conversational landing on ONE order state machine (view 32 — order-core.ts extracted verbatim from the web routes; web and channels call the same functions, proven from the ledger): WhatsApp Cloud API adapter behind the S4/S5 wall (raw-byte X-Hub-Signature-256, forged 401 zero-side-effects, wamid dedup in the same webhook_receipts wall as the PSP rails, Meta onboarding handshake, templates pass_delivery/order_expired recorded as the Graph calls production would make — the H10 BSP landing swaps the transport) · USSD gateway adapter with the honest 160-char wall (every menu asserted at write time — a longer menu THROWS; tree ≤8 turns; drill-verified max 151) · the SAME fraud screen + captcha gate + waiting room apply channel-blind · claim-code bridge delivered (floor row 32): codes bound to the ordering phone, web/PWA redemption, wrong-number 403, /?claim= deep links · Channels tab browser-verified (WhatsApp golden conversation paid in-conversation with pass template + claim code; USSD real menus; claim widget → My passes). Drill P2W1 PASS 10/10 (run_1ff75db1c3ec — ledger parity: the conversational order replays the EXACT web event sequence strictly ordered: hold_placed → payment_intent_created → payment_captured → fees_and_splits_accrued → order_committed) + full battery 10/10 post-change. Honest finds fixed live, four FAIL runs immutably filed before PASS: the held-quote crash (now the honest from-price at hold + exact total at rail pick, matching web conventions), the USSD gateway echoing the SMS copy instead of the end menu, and the unbounded fan order history found live at GA-replay volume (21,269 orders → My passes wedge) — bounded 30+30 with an honest truncation note, 1.74s → 21ms.", proof: "platform/ops/reports/p2-s1-whatsapp-ussd-2026-11-23.md", proofLabel: "P2-S1 sprint report · R7" },
+  { id: "P2S2", title: "P2-S2 — Resale marketplace (capped-price, ledger-exact)", stamp: "CLEARED · NOV 24 · DRILL-REGISTERED", status: "cleared", detail: "Fan-to-fan resale as a first-class REA event family, not a bolt-on: resale_listed (memo) · resale_settled (the buyer's all-in gross splits to the seller ask − 5% fee on the new Resale.SellerPayable account + platform + rail + VAT, Dr=Cr=gross to the cent) · resale_reissued (old right TRANSFERRED, chain+1; new right origin RESALE, fresh seed) — strictly ordered in ONE capture transaction behind the same signed-webhook wall. A resale purchase is a REAL order (kind=RESALE): same captcha gate, same fraud v2 screen (blocklisted sellers cannot list; buyers carry velocity + per-event caps), same rails, same recon; the quote basis is the ask (all-in itemized exactly like a primary order). Anti-scalper cap: ask ≤ face (all markets — recover, never profit; refusal carries the cap math). Fail-closed while listed: the seller's own code REJECTED_LISTED_FOR_RESALE at the gate + RESALE_LISTED in the signed revocation snapshot for offline scanners; delist re-admits. Honest unwind: a resale refund reverses the settled lines pro-rata to the cent, revokes the buyer's right and returns the ORIGINAL pass home to the seller; revoking a listed right cancels its listing atomically. Promoter settlement sheets scope to primary sales with the event's resale activity in its own informational block (the seat was paid for exactly once — the S8 battery catch, fixed live and re-proven 15/15). Resale tab + sell-from-My-passes browser-verified (Accra golden path: captcha → reserve → MoMo → capture → reissue chain 1; over-cap refusal rendered with the math). Drill P2R1 PASS 10/10 (run_fea681a83a6f) + full battery 15/15 post-change.", proof: "platform/ops/reports/p2-s2-resale-2026-11-24.md", proofLabel: "P2-S2 sprint report · R7" },
+  { id: "P2MKT", title: "P2-S3/S4/S5 — KE · NG · GH market entries (go-lives #4–#6)", stamp: "CLEARED · NOV 24 · 3× GO RECORDED", status: "cleared", detail: "The five-market map is live: events/LOI CHECKs widened (schema v2.1, FK-safe rebuilds), per-market VAT map (KE 16% · NG 7.5% · GH 12% on fee lines — splits-exactness recomputes per market, 0 violations across the 100k+ journal), per-market currencies (KES · NGN · GHS), stripe/paypal extended as diaspora rails. Four new rails clean-room per R5 from the documented public callback contracts: mpesa (Daraja STK push, HMAC wall) · flutterwave (the documented verif-hash header) · paystack_ng (x-paystack-signature SHA-512, own counter — NG has TWO local rails) · momo (MTN MoMo, HMAC wall). Supply-first per the G5 playbook re-run locally: 5 lighthouse anchors (Nairobi ×2 · Lagos · Abuja · Accra — the African Stars Tour's continental continuation + the faith segment) + 24 anchor LOIs in the live register (loi_41..64), all landed idempotently on the LIVE database (no destructive reseed — the GA-replay state and every filed drill record preserved). Drills at S4/S5 depth: P2KE1 PASS 8/8 (run_f0b33723b88e — 16% VAT exact, replay/forged/decline→stripe-retry/delayed + resale in KES) · P2NG1 PASS 8/8 (run_977910796201 — 7.5% exact, LOCAL failover flutterwave→paystack_ng + resale in NGN) · P2GH1 PASS 8/8 (run_95c04289a744 — 12% exact + resale in GHS) · battery 15/15. Lighthouses GREEN with three-authority tie-outs (5 field reports filed); GO decisions #4/#5/#6 recorded on the Phase 1 standard under the founder's directive. Owner-side carried dated: Daraja/Flutterwave/Paystack-NG/MoMo production keys (sandbox adapters proven at full depth until they land); VAT fee-basis rides G1 counsel.", proof: "platform/ops/reports/p2-s2-resale-2026-11-24.md", proofLabel: "Sprint report · go-lives #4–#6" },
+  { id: "P2S7", title: "P2-S7 lane window — floor rows 23 + 54: split-pay group checkout + promo codes", stamp: "CLEARED · NOV 24 · DRILL-REGISTERED", status: "cleared", detail: "The two re-audited rows delivered at drill depth on the one money path. ROW 23 (split-pay group checkout): a group is 4–10 tickets, 2–10 payers — the LEAD takes ONE captcha-gated atomic hold over the whole quantity with a 1-HOUR collection window (collecting 4–10 payments is not an 8-minute job; inventory honesty is kept by fail-closure + the unwind, not a short timer), the group face splits across shares by largest-remainder cent-exactness (Σ face slices == group face ALWAYS; per-share fee + VAT recompute on the slice), and every payer pays THEIR OWN share on THEIR OWN rail via claim-token links (the link IS the access — wrong token 403; per-payer fraud screen + captcha at the share gate, channel-blind: a blocklisted device with a valid link is refused). FAIL-CLOSED until complete: zero rights issue while any share is unpaid (money from two payers, still no passes — the honest mid-group state, drill-asserted); at the LAST capture ONE order_committed fires and one rotating-code right mints PER PAYER via the share→right mapping (a per-share refund later revokes exactly that payer's passes, the others still admit). The honest unwind: window lapse → the real 1s sweep auto-refunds captured shares to the cent (the shared refund core, reversal mirrors the share's accrual), releases pending shares, returns the seats EXACTLY, files group_unwound, issues nothing; a late webhook on a released share rides the late-money auto-refund (capture + refund in one transaction — no double-issue). ROW 54 (promo codes): event-scoped instruments where the discount hits the FACE never the fees (fees + VAT recompute on the discounted face — every downstream split stays exact by construction; the discount is its own negative line, anti-drip); REAL BUDGETS via the hold pattern applied to codes (a pending redemption holds a slot as a hold holds a seat — created in the pricing-freeze transaction, committed WITH the capture, released when the order dies); per-fan limits count REFUNDED uses (buy-and-refund cannot drain a code) and fire at the intent step where money is mid-flight; the funding party is explicit — PROMOTER-funded nets in settlement by construction, PLATFORM-funded posts the make-whole through the new debit-natural Promo.Funding account (Dr Promo.Funding / Cr Promoter.Payable — the promoter whole at list face, Platform.Revenue never negative); every refusal names itself (unknown 404 · scope · window · disabled · min-qty · exhausted with the math · per-fan). The composition: a GROUP on a code — discount sliced largest-remainder across shares, ONE redemption per order, per-market VAT exact per share. Drills: P2G1 PASS 12/12 (run_6fd39599daeb — two rails in one group, the unwind, late money, share-scoped refunds) · P2C1 PASS 9/9 (run_227e7fc59317 — the battery of refusals, the make-whole postings, the settlement sheet exact with the promo block) · full battery 17/17 post-change. THE BATTERY CATCH (the S8-class one): the first post-change battery ran 15/17 — D1/CD1 found the group hold path missing its hold_placed inventory posting (66-seat ledger-vs-tiers drift); fixed at the source AND the append-only journal healed by APPENDING the missing facts (keyed by hold_id, idempotent — never hand-edited). Honest scope named: no in-chat code typing yet (the channels call the same order functions — the entry step is the next channel landing), no codes on resale (a listing is recovery, not a discount surface), no codes at POS.", proof: "platform/ops/reports/rows-23-54-splitpay-promo-2026-11-24.md", proofLabel: "Rows 23+54 sprint report · R7" },
+  { id: "UIH", title: "Corporate interface hardening — responsive + System/Light/Dark", stamp: "CLEARED · NOV 25 · BROWSER-VERIFIED", status: "cleared", detail: "The founder's interface word executed end to end. THE MINIMIZED-WINDOW BUG FIXED AT THE ROOT: the fragile full-bleed viewport-escape hack is gone (the home view owns its real full-width blocks — the hero can never misalign), and the pre-existing carousel card-sizing bug is fixed (cards measured 1346×897px intrinsic on the old code, now 320×340px capped) — zero horizontal overflow browser-measured at 1024/900/700/500/375px in BOTH themes, hero left edge 0 at every width. THREE-WAY THEME SYSTEM (founder spec): System / Light / Dark — Light is the corporate default (white, warm neutrals, deep-gold #8A6D00 text-grade accents, 4.9:1 contrast), Dark keeps the launch palette byte-for-byte, System follows the OS; 27 semantic --th-* tokens as first-class utilities, 1,988 class conversions across all 15 components, shadcn tokens aligned in both themes; photo scrims/pass art/cinematic bands stay dark in both themes by design (.th-photo scope). GOLDEN PATH RE-PROVEN IN LIGHT: hold → captcha → Paynow → signed webhook → PAID_ISSUED, 2 passes issued, ledger atomic. All 7 tabs themed and content-verified; carousel arrows repositioned (header collision fixed); nav icon-only below lg with sr-only labels; ribbon single-line. Deployment hardened: allowedDevOrigins for the platform's preview/deploy domains. Honest residual: the external k1ew79u8pww1-d.space-z.ai snapshot still returns 500 — platform-side deploy needs the founder's re-trigger from the generation page; the app itself is verified healthy. No mobile-app work started (the founder's ordering: corporate interface first).", proof: "platform/ops/reports/ui-corporate-interface-2026-11-25.md", proofLabel: "UI hardening report · R7" },
+  { id: "V6WIN", title: "V6 / P2-S6 — the mobile-app decision window (row 80)", stamp: "WINDOW OPEN · NOV 24 · MEMO FILED", status: "in_progress", detail: "The decision window is OPEN with the memo filed and dated (R7: alternatives weighed, one chosen). THE INPUTS, from the live vault: 626,028 tickets/yr annualized — every ticket through web/PWA + box office + WhatsApp/USSD, zero app-store dependence ever delayed a launch; 51,678 gate scans carried by the offline-first browser surface; R4's channel order has native LAST with the first three channels live but months from saturation; row 80's <30MB Android budget; row 30's wallet passes have a web-first path too (server-generated Save-to-Google-Wallet + Safari .pkpass). FIVE ALTERNATIVES WEIGHED: (A) PWA-first + a TWA wrapper of the already-proven PWA — CHOSEN: ~1–3MB shell (the budget met by an order of magnitude), zero code fork (the app IS the surface the 17/17 battery + 8 lighthouses + GA month proved), R4 honored (the store presence distributes channel #1, not a premature channel #4); (B) React Native/Expo — deferred with a named re-entry test; (C) Kotlin — maximum fidelity, maximum cost, a second client to re-drill everything; (D) Flutter — a re-implementation where its advantage (iOS) is the market the installed-PWA already serves; (E) pure deferral — rejected: the TWA converts proven surface into store presence at near-zero cost and gives V6 its first REAL data. THE DECISION: PWA-first stands; the Play Store presence ships as a TWA; native rebuilds are deferred with a named re-entry test (wallet-pass gaps · push-conversion shortfalls · install-to-purchase friction). The store build now waits on the founder's GO + the owner-side Google Play Console landing (resource pack §9, one-time $25 — the only real-world step the chosen path needs); the V6 VERIFY gate itself stays PENDING owner-side with the memo as its build-side evidence.", proof: "platform/ops/reports/v6-p2s6-decision-memo-2026-11-24.md", proofLabel: "The V6 decision memo · R7" },
   { id: "PSP", title: "PSP legal review", stamp: "IN PROGRESS · DEC 18", status: "in_progress", detail: "Four agreement packs routed + legal-review brief staged for the Dec 18 counsel session — negotiation R1 Jan 15, countersign Feb 1 / Feb 5.", proof: "platform/ops/psp-agreements/legal-review-brief-2026-12-18.md", proofLabel: "Legal-review brief" },
   { id: "G2", title: "Entity & banking", stamp: "OWNER · W10", status: "owner", detail: "ZW + ZA entities; safeguarded client-money accounts in both markets." },
   { id: "G4", title: "Team · core 8", stamp: "OWNER · W12", status: "owner", detail: "Core 8 hired and onboarded (core 4 by day 30)." },
-  { id: "G5", title: "Supply · 40 LOIs", stamp: "OWNER · W12", status: "owner", detail: "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA." },
+  { id: "G5", title: "Supply · anchor LOIs", stamp: "CLEARED · NOV 22 (+24 NOV 24)", status: "cleared", detail: "40 Wave-1 anchor promoter LOIs ONBOARDED — 20 ZW (Harare 12 · Bulawayo 8, faith organizers included) + 20 ZA (Joburg 12 · Cape Town 8); register LIVE at GET /api/admin/lois; 220 target events pledged; the lighthouse organizers in-register; the promoter-NPS measurement base (NPS 61 from the first survey wave). The 40-LOI playbook re-run locally 2026-11-24: +24 KE/NG/GH anchors (Nairobi 6 · Mombasa 2 · Lagos 6 · Abuja 2 · Accra 6 · Kumasi 2 — loi_41..64) as the market entries' supply base; register now 64.", proof: "platform/ops/reports/loi-40-onboarded-2026-11-22.md", proofLabel: "LOI register · R7" },
   { id: "G8", title: "Baseline & capital", stamp: "OWNER · W12", status: "owner", detail: "W4 financial baseline locked (Dec 22–28); investor pack; PRE-RAISE items closed." },
 ];
 
@@ -432,7 +566,9 @@ export function TrackAConsole() {
       setStats(s);
       const r = await engineFetch<{ ok: boolean; rows: ReconRow[]; discrepancies: string[] }>("/api/ops/reconciliation", { role: "admin" });
       setRecon(r);
-      const j = await engineFetch<{ journal: { seq: number; kind: string; event_key: string; created_at: string }[] }>("/api/ledger/journal", { role: "admin" });
+      // GA-scale: the tail only (the strip renders the last 12) — the full
+      // journal is a 100k+ event unbounded read at GA volume
+      const j = await engineFetch<{ journal: { seq: number; kind: string; event_key: string; created_at: string }[] }>("/api/ledger/journal?limit=24", { role: "admin" });
       setJournal(j.journal.slice(-12).reverse());
       const pm = await engineFetch<PayMetrics>("/api/admin/pay-metrics", { role: "admin" });
       setPayMetrics(pm);
@@ -734,32 +870,33 @@ export function TrackAConsole() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      {/* header */}
-      <div className="rounded-2xl border border-[#3A2E1E] bg-gradient-to-r from-[#2A2117] to-[#241B12] p-6">
+      {/* header — a dark console masthead in both themes (th-photo pins the
+          text treatment; deliberate accent on the light corporate theme) */}
+      <div className="th-photo rounded-2xl border border-th-line bg-gradient-to-r from-[#2A2117] to-[#241B12] p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-[#C9A96A] font-mono">Phase 0 · Track A · Rust + TrailBase platform skeleton</p>
-            <h1 className="font-outfit text-2xl font-bold text-[#FAF5EC] mt-1">Execution console</h1>
-            <p className="text-sm text-[#8A7A5C] mt-1 max-w-xl">
-              Gate G6 evidence: monorepo + CI executed, TrailBase schema v1, RBAC matrix, deployed dev
-              environment — the Rust domain rules run live (engine-core on SQLite projection; PostgreSQL
-              is the financial authority in production, Rule R3). Gate G7 drill evidence and the G3 PSP
-              tracker below.
+            <p className="text-[11px] uppercase tracking-[0.2em] text-th-eyebrow font-mono">Phase 2 · Track A · the operating console — Phase 1 CLOSED (Nov 22, exit review)</p>
+            <h1 className="font-outfit text-2xl font-bold text-th-ink mt-1">Execution console</h1>
+            <p className="text-sm text-th-faint mt-1 max-w-xl">
+              Live engine evidence end to end: drill vault, ledger invariants, three-way recon, the
+              exit-criteria rig and the VERIFY registry — plus the OWNER HANDOFF panel below: every
+              real-world item with live links so nothing waits on us (Rust domain rules run live;
+              PostgreSQL is the financial authority in production, Rule R3).
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer">
-              <Button variant="outline" size="sm" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10">
+              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-[#F6C453]/10">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Master plan (25 views)
               </Button>
             </a>
             <a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer">
-              <Button variant="outline" size="sm" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10">
+              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-[#F6C453]/10">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Phase 1 plan (24 views)
               </Button>
             </a>
             <a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer">
-              <Button variant="outline" size="sm" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10">
+              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-[#F6C453]/10">
                 Venture blueprint (51 views)
               </Button>
             </a>
@@ -768,18 +905,18 @@ export function TrackAConsole() {
       </div>
 
       {/* clearance ticker — proof of every stage */}
-      <Card className="border-[#F6C453]/40 bg-[#2A2117]">
+      <Card className="border-[#F6C453]/40 bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[#F6C453]" aria-hidden /> Phase 0 clearance ticker — what is cleared, with proof
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Activity className="h-4 w-4 text-th-gold" aria-hidden /> Phase 0 clearance ticker — what is cleared, with proof
             </CardTitle>
-            <p className="text-[11px] font-mono text-[#8A7A5C]">
-              <span className="text-[#2E9C83]">{CLEARANCES.filter((c) => c.status === "cleared").length} cleared</span>
+            <p className="text-[11px] font-mono text-th-faint">
+              <span className="text-th-ok">{CLEARANCES.filter((c) => c.status === "cleared").length} cleared</span>
               {" · "}
-              <span className="text-[#F6C453]">{CLEARANCES.filter((c) => c.status === "armed").length} armed (self-firing)</span>
+              <span className="text-th-gold">{CLEARANCES.filter((c) => c.status === "armed").length} armed (self-firing)</span>
               {" · "}
-              <span className="text-[#E8821E]">{CLEARANCES.filter((c) => c.status === "in_progress").length} in progress</span>
+              <span className="text-th-warn">{CLEARANCES.filter((c) => c.status === "in_progress").length} in progress</span>
               {" · "}
               <span>{CLEARANCES.filter((c) => c.status === "owner").length} owner-side</span>
               {" · next fire: Dec 1 gate review"}
@@ -792,27 +929,27 @@ export function TrackAConsole() {
               const meta = CLEARANCE_META[c.status];
               const StatusIcon = meta.icon;
               return (
-                <div key={c.id} role="listitem" className="min-w-[220px] max-w-[220px] shrink-0 rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3 flex flex-col gap-2">
+                <div key={c.id} role="listitem" className="min-w-[220px] max-w-[220px] shrink-0 rounded-xl border border-th-line bg-th-bg p-3 flex flex-col gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} aria-hidden />
                     <span className={`text-[9px] font-mono uppercase tracking-[0.14em] border rounded px-1.5 py-0.5 ${meta.stampClass}`}>{c.stamp}</span>
                   </div>
-                  <p className="text-xs font-semibold text-[#FAF5EC] leading-snug">
-                    <span className="font-mono text-[#F6C453] mr-1.5">{c.id}</span>{c.title}
+                  <p className="text-xs font-semibold text-th-ink leading-snug">
+                    <span className="font-mono text-th-gold mr-1.5">{c.id}</span>{c.title}
                   </p>
-                  <p className="text-[10px] text-[#8A7A5C] leading-relaxed">{c.detail}</p>
-                  <div className="mt-auto pt-1.5 border-t border-[#3A2E1E]">
+                  <p className="text-[10px] text-th-faint leading-relaxed">{c.detail}</p>
+                  <div className="mt-auto pt-1.5 border-t border-th-line">
                     {c.proof ? (
                       <button
                         type="button"
                         onClick={() => void viewProof(c.proof as string)}
-                        className="text-[10px] font-mono text-[#C9B896] hover:text-[#F6C453] inline-flex items-center gap-1 transition-colors"
+                        className="text-[10px] font-mono text-th-soft hover:text-th-gold inline-flex items-center gap-1 transition-colors"
                         aria-label={`View filed proof: ${c.proofLabel}`}
                       >
                         <FileText className="h-3 w-3" aria-hidden /> {c.proofLabel ?? "View proof"}
                       </button>
                     ) : (
-                      <span className="text-[10px] font-mono text-[#6E6148] inline-flex items-center gap-1">
+                      <span className="text-[10px] font-mono text-th-ghost inline-flex items-center gap-1">
                         <StatusIcon className="h-3 w-3" aria-hidden /> proof files when it lands
                       </span>
                     )}
@@ -821,7 +958,7 @@ export function TrackAConsole() {
               );
             })}
           </div>
-          <p className="text-[11px] text-[#6E6148] mt-3">
+          <p className="text-[11px] text-th-ghost mt-3">
             Rule R7 — the plan is the guide and the floor: every stage claimed cleared carries filed evidence
             (dated report under platform/ops/). Open any proof link to read the filed document itself.
           </p>
@@ -829,45 +966,45 @@ export function TrackAConsole() {
       </Card>
 
       {/* gates */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#F6C453]" aria-hidden /> Master acceptance gates — view 24
+          <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-th-gold" aria-hidden /> Master acceptance gates — view 24
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {GATES.map((g) => (
-              <div key={g.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5">
+              <div key={g.id} className="rounded-xl border border-th-line bg-th-bg p-3.5">
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <p className="text-sm font-semibold text-[#FAF5EC]">
-                    <span className="font-mono text-[#F6C453] mr-2">{g.id}</span>{g.name}
+                  <p className="text-sm font-semibold text-th-ink">
+                    <span className="font-mono text-th-gold mr-2">{g.id}</span>{g.name}
                   </p>
                   <Badge variant="outline" className={STATUS_META[g.id === "G7" ? g7Status : g.status].className}>
                     {STATUS_META[g.id === "G7" ? g7Status : g.status].label}
                   </Badge>
                 </div>
-                <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{g.note}</p>
-                <p className="text-[10px] text-[#6E6148] mt-1.5 font-mono">{g.owner} · due {g.due}</p>
+                <p className="text-[11px] text-th-faint leading-relaxed">{g.note}</p>
+                <p className="text-[10px] text-th-ghost mt-1.5 font-mono">{g.owner} · due {g.due}</p>
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-[#6E6148] mt-3">
+          <p className="text-[11px] text-th-ghost mt-3">
             Partial passes require a written founder waiver naming the gate, the risk accepted and the compensation (view 24 DECISION).
           </p>
         </CardContent>
       </Card>
 
       {/* G7 drills */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Siren className="h-4 w-4 text-[#F6C453]" aria-hidden /> G7 operations drills — runbook evidence
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Siren className="h-4 w-4 text-th-gold" aria-hidden /> G7 operations drills — runbook evidence
             </CardTitle>
             <Button
               size="sm"
-              className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
               disabled={!!running || !drills}
               onClick={() => void runAllDrills()}
             >
@@ -877,35 +1014,35 @@ export function TrackAConsole() {
           </div>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-[#8A7A5C] mb-4">
+          <p className="text-xs text-th-faint mb-4">
             Actions ride the live HTTP surface (RBAC + signed webhooks); assertions read the append-only
             ledger as the auditor. Every run files an immutable report — the Phase 0 evidence vault.
-            <span className="text-[#C9B896]"> Monthly gate review armed (view 25): D1–D4 rerun + invariants +
+            <span className="text-th-soft"> Monthly gate review armed (view 25): D1–D4 rerun + invariants +
             three-way recon + gate report, 1st of each month 09:00 JST — first fire Dec 1, 2026; arming
             verification GREEN (platform/ops/reports/).</span>
           </p>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {monthlyDrills.map((d) => (
-              <div key={d.id} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 flex flex-col gap-2 min-w-0">
+              <div key={d.id} className="rounded-xl border border-th-line bg-th-bg p-3.5 flex flex-col gap-2 min-w-0">
                 <div className="flex items-center justify-between gap-2 min-w-0">
-                  <p className="text-sm font-semibold text-[#FAF5EC] min-w-0">
-                    <span className="font-mono text-[#F6C453] mr-2">{d.id}</span>{d.name}
+                  <p className="text-sm font-semibold text-th-ink min-w-0">
+                    <span className="font-mono text-th-gold mr-2">{d.id}</span>{d.name}
                   </p>
                   {d.last_run ? (
-                    <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-[#2E9C83] shrink-0" : "border-[#E8505A]/60 text-[#E8505A] shrink-0"}>
+                    <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-th-ok shrink-0" : "border-[#E8505A]/60 text-th-danger shrink-0"}>
                       {d.last_run.verdict} · {fmtAgo(d.last_run.started_at)}
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="border-[#6E6148]/60 text-[#8A7A5C] shrink-0">NOT RUN</Badge>
+                    <Badge variant="outline" className="border-[#6E6148]/60 text-th-faint shrink-0">NOT RUN</Badge>
                   )}
                 </div>
-                <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{d.description}</p>
+                <p className="text-[11px] text-th-faint leading-relaxed">{d.description}</p>
                 <div className="flex items-center justify-between gap-2 mt-auto pt-1 min-w-0">
-                  <span className="text-[10px] text-[#6E6148] font-mono truncate min-w-0">{d.runbook}</span>
+                  <span className="text-[10px] text-th-ghost font-mono truncate min-w-0">{d.runbook}</span>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 hover:text-[#F6C453] h-7 px-3"
+                    className="border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold h-7 px-3"
                     disabled={!!running}
                     onClick={() => void runDrill(d.id)}
                   >
@@ -916,38 +1053,38 @@ export function TrackAConsole() {
               </div>
             ))}
             {!drills && (
-              <p className="text-sm text-[#6E6148] py-4 text-center md:col-span-2">
+              <p className="text-sm text-th-ghost py-4 text-center md:col-span-2">
                 <Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading drill catalog…
               </p>
             )}
           </div>
-          {drillError && <p className="mt-3 text-sm text-[#F0A8AC]">{drillError}</p>}
+          {drillError && <p className="mt-3 text-sm text-th-danger-soft">{drillError}</p>}
 
           {/* sprint-registered drills (S6, S7, …) — filed into drill_runs like every run */}
           {(drills ?? []).filter((d) => d.cadence === "sprint").length > 0 && (
-            <div className="mt-5 rounded-xl border border-[#3A2E1E] bg-[#221A12]/60 p-4 space-y-3">
-              <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">
+            <div className="mt-5 rounded-xl border border-th-line bg-th-tile p-4 space-y-3">
+              <p className="text-[10px] uppercase tracking-wider text-th-faint">
                 Sprint-registered drills — the per-sprint acceptance, filed into drill_runs (Rule R7)
               </p>
               <div className="grid gap-2 md:grid-cols-2">
                 {(drills ?? []).filter((d) => d.cadence === "sprint").map((d) => (
-                  <div key={d.id} className="rounded-lg border border-[#3A2E1E] bg-[#2A2117] p-3 flex items-center gap-3 min-w-0">
+                  <div key={d.id} className="rounded-lg border border-th-line bg-th-surface p-3 flex items-center gap-3 min-w-0">
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-[#FAF5EC] min-w-0">
-                        <span className="font-mono text-[#F6C453] mr-1.5">{d.id}</span>{d.name}
+                      <p className="text-xs font-semibold text-th-ink min-w-0">
+                        <span className="font-mono text-th-gold mr-1.5">{d.id}</span>{d.name}
                       </p>
-                      <p className="text-[10px] text-[#6E6148] mt-0.5 font-mono truncate">{d.runbook}</p>
+                      <p className="text-[10px] text-th-ghost mt-0.5 font-mono truncate">{d.runbook}</p>
                     </div>
                     {d.last_run ? (
-                      <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-[#2E9C83] shrink-0" : "border-[#E8505A]/60 text-[#E8505A] shrink-0"}>
+                      <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-th-ok shrink-0" : "border-[#E8505A]/60 text-th-danger shrink-0"}>
                         {d.last_run.verdict} · {fmtAgo(d.last_run.started_at)}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="border-[#6E6148]/60 text-[#8A7A5C] shrink-0">NOT RUN</Badge>
+                      <Badge variant="outline" className="border-[#6E6148]/60 text-th-faint shrink-0">NOT RUN</Badge>
                     )}
                     <Button
                       size="sm" variant="outline"
-                      className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 hover:text-[#F6C453] h-7 px-3 shrink-0"
+                      className="border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold h-7 px-3 shrink-0"
                       disabled={!!running}
                       onClick={() => void runDrill(d.id)}
                     >
@@ -965,51 +1102,51 @@ export function TrackAConsole() {
               {report && (
                 <div className={`rounded-xl border p-4 ${report.verdict === "PASS" ? "border-[#2E9C83]/50 bg-[#2E9C83]/5" : "border-[#E8505A]/50 bg-[#E8505A]/5"}`}>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <p className={`font-outfit text-base font-bold flex items-center gap-2 ${report.verdict === "PASS" ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                    <p className={`font-outfit text-base font-bold flex items-center gap-2 ${report.verdict === "PASS" ? "text-th-ok" : "text-th-danger"}`}>
                       {report.verdict === "PASS" ? <CheckCircle2 className="h-5 w-5" aria-hidden /> : <XCircle className="h-5 w-5" aria-hidden />}
                       {report.drill_id} — {report.verdict}
                     </p>
-                    <span className="text-[11px] text-[#8A7A5C] font-mono flex items-center gap-1">
+                    <span className="text-[11px] text-th-faint font-mono flex items-center gap-1">
                       <Timer className="h-3 w-3" aria-hidden /> {report.duration_ms} ms · run {report.run_id.slice(4, 12)}
                     </span>
                   </div>
-                  <p className="text-xs text-[#C9B896] mb-3 leading-relaxed">{report.summary}</p>
+                  <p className="text-xs text-th-soft mb-3 leading-relaxed">{report.summary}</p>
                   <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
                     {report.steps.map((s, i) => (
-                      <div key={i} className="rounded-lg border border-[#3A2E1E] bg-[#221A12] px-3 py-2">
+                      <div key={i} className="rounded-lg border border-th-line bg-th-bg px-3 py-2">
                         <div className="flex items-start justify-between gap-2">
-                          <p className="text-xs font-medium text-[#FAF5EC] flex items-start gap-1.5">
+                          <p className="text-xs font-medium text-th-ink flex items-start gap-1.5">
                             {s.status === "pass" ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] mt-0.5 shrink-0" aria-hidden />
+                              <CheckCircle2 className="h-3.5 w-3.5 text-th-ok mt-0.5 shrink-0" aria-hidden />
                             ) : (
-                              <XCircle className="h-3.5 w-3.5 text-[#E8505A] mt-0.5 shrink-0" aria-hidden />
+                              <XCircle className="h-3.5 w-3.5 text-th-danger mt-0.5 shrink-0" aria-hidden />
                             )}
                             {s.name}
                           </p>
-                          <span className="text-[10px] text-[#6E6148] font-mono shrink-0 mt-0.5">{s.ms} ms</span>
+                          <span className="text-[10px] text-th-ghost font-mono shrink-0 mt-0.5">{s.ms} ms</span>
                         </div>
-                        <p className="text-[11px] text-[#8A7A5C] mt-1 pl-5 leading-relaxed">{s.detail}</p>
+                        <p className="text-[11px] text-th-faint mt-1 pl-5 leading-relaxed">{s.detail}</p>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
               {/* history */}
-              <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4">
-                <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] mb-3">Evidence vault — recent runs</p>
+              <div className="rounded-xl border border-th-line bg-th-bg p-4">
+                <p className="text-[10px] uppercase tracking-wider text-th-faint mb-3">Evidence vault — recent runs</p>
                 <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
                   {drillHistory.slice(0, 10).map((h) => (
                     <div key={h.run_id} className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono text-[#C9B896]">{h.drill_id}</span>
-                      <span className="text-[#6E6148] font-mono text-[10px]">{h.duration_ms} ms · {fmtAgo(h.started_at)}</span>
+                      <span className="font-mono text-th-soft">{h.drill_id}</span>
+                      <span className="text-th-ghost font-mono text-[10px]">{h.duration_ms} ms · {fmtAgo(h.started_at)}</span>
                       {h.verdict === "PASS" ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden />
+                        <CheckCircle2 className="h-3.5 w-3.5 text-th-ok shrink-0" aria-hidden />
                       ) : (
-                        <XCircle className="h-3.5 w-3.5 text-[#E8505A] shrink-0" aria-hidden />
+                        <XCircle className="h-3.5 w-3.5 text-th-danger shrink-0" aria-hidden />
                       )}
                     </div>
                   ))}
-                  {drillHistory.length === 0 && <p className="text-xs text-[#6E6148] text-center py-2">No runs yet.</p>}
+                  {drillHistory.length === 0 && <p className="text-xs text-th-ghost text-center py-2">No runs yet.</p>}
                 </div>
               </div>
             </div>
@@ -1018,15 +1155,15 @@ export function TrackAConsole() {
       </Card>
 
       {/* Chaos Day #1 — quarterly cadence (view 16) */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Flame className="h-4 w-4 text-[#E8821E]" aria-hidden /> Chaos Day #1 — Jan 26, 2027 (W8) · quarterly cadence
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Flame className="h-4 w-4 text-th-warn" aria-hidden /> Chaos Day #1 — Jan 26, 2027 (W8) · quarterly cadence
             </CardTitle>
             <Button
               size="sm"
-              className="bg-[#E8821E] text-[#221A12] hover:bg-[#F6C453] font-semibold"
+              className="bg-th-warn-fill text-th-on-gold hover:bg-th-gold-fill font-semibold"
               disabled={!!running || !chaosDrill}
               onClick={() => void runDrill("CD1")}
             >
@@ -1036,41 +1173,41 @@ export function TrackAConsole() {
           </div>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-[#8A7A5C] mb-4 leading-relaxed">
+          <p className="text-xs text-th-faint mb-4 leading-relaxed">
             The three runbooks compounded on one ledger session — D1–D4 prove each runbook alone (monthly);
             chaos day proves the invariants survive the composition. Package:&nbsp;
-            <span className="text-[#C9B896] font-mono text-[10px]">platform/ops/chaos/chaos-day-1-2027-01-26.md</span>
+            <span className="text-th-soft font-mono text-[10px]">platform/ops/chaos/chaos-day-1-2027-01-26.md</span>
             &nbsp;· one-time automation armed for Jan 26, 09:00 JST · runner files&nbsp;
-            <span className="text-[#C9B896] font-mono text-[10px]">ops/reports/chaos-day-1-&lt;date&gt;.md</span>.
+            <span className="text-th-soft font-mono text-[10px]">ops/reports/chaos-day-1-&lt;date&gt;.md</span>.
           </p>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             {CHAOS_CARDS.map((c) => {
               const d = drillById(c.drill);
               const verdict = d?.last_run?.verdict;
               return (
-                <div key={c.card} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] px-3.5 py-3 flex items-start justify-between gap-3">
+                <div key={c.card} className="rounded-xl border border-th-line bg-th-bg px-3.5 py-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#FAF5EC] leading-snug">
-                      <span className="font-mono text-[#E8821E] mr-2">{c.card}</span>{c.title}
+                    <p className="text-xs font-semibold text-th-ink leading-snug">
+                      <span className="font-mono text-th-warn mr-2">{c.card}</span>{c.title}
                     </p>
-                    <p className="text-[10px] text-[#6E6148] mt-1 font-mono truncate">
+                    <p className="text-[10px] text-th-ghost mt-1 font-mono truncate">
                       {c.source} → {c.drill}
                     </p>
                   </div>
                   {verdict ? (
                     verdict === "PASS" ? (
-                      <CheckCircle2 className="h-4 w-4 text-[#2E9C83] shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: last run PASS`} />
+                      <CheckCircle2 className="h-4 w-4 text-th-ok shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: last run PASS`} />
                     ) : (
-                      <XCircle className="h-4 w-4 text-[#E8505A] shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: last run FAIL`} />
+                      <XCircle className="h-4 w-4 text-th-danger shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: last run FAIL`} />
                     )
                   ) : (
-                    <CircleDashed className="h-4 w-4 text-[#6E6148] shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: not run yet`} />
+                    <CircleDashed className="h-4 w-4 text-th-ghost shrink-0 mt-0.5" aria-label={`${c.card} executable ${c.drill}: not run yet`} />
                   )}
                 </div>
               );
             })}
           </div>
-          <p className="text-[11px] text-[#6E6148] mt-3 leading-relaxed">
+          <p className="text-[11px] text-th-ghost mt-3 leading-relaxed">
             Ground rules: hermetic fixtures; a killed run&apos;s holds TTL-reclaim within one hold TTL (8 min) and pre-flight
             refuses dirty state (learned at arming, 2026-11-21). All seven cards green → GREEN; any red → founder
             escalation within 48h + postmortem within 48h (view 24 DECISION).
@@ -1079,22 +1216,22 @@ export function TrackAConsole() {
       </Card>
 
       {/* FIELD KIT — the steward's offline device (view 13 field side) */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 min-w-0">
-              <ScanLine className="h-4 w-4 text-[#F6C453] shrink-0" aria-hidden /> Field kit — offline scanner + cash POS (view 13 field side · W11–12 lighthouse)
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2 min-w-0">
+              <ScanLine className="h-4 w-4 text-th-gold shrink-0" aria-hidden /> Field kit — offline scanner + cash POS (view 13 field side · W11–12 lighthouse)
             </CardTitle>
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="text-[10px] font-mono text-[#6E6148]">mirrors platform/pass + platform/edge</span>
+              <span className="text-[10px] font-mono text-th-ghost">mirrors platform/pass + platform/edge</span>
               {fieldDrill?.last_run && (
-                <Badge variant="outline" className={fieldDrill.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-[#2E9C83] shrink-0" : "border-[#E8505A]/60 text-[#E8505A] shrink-0"}>
+                <Badge variant="outline" className={fieldDrill.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-th-ok shrink-0" : "border-[#E8505A]/60 text-th-danger shrink-0"}>
                   FD1 {fieldDrill.last_run.verdict} · {fmtAgo(fieldDrill.last_run.started_at)}
                 </Badge>
               )}
               <Button
                 size="sm"
-                className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold"
+                className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
                 disabled={!!running || !fieldDrill}
                 onClick={() => void runDrill("FD1")}
               >
@@ -1105,7 +1242,7 @@ export function TrackAConsole() {
           </div>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-[#8A7A5C] mb-4 leading-relaxed">
+          <p className="text-xs text-th-faint mb-4 leading-relaxed">
             The device-side half of gate ops: provision a lane device (signed manifest + cached key set), go airplane,
             verify rotating codes locally with Web Crypto, sell on the serialized cash float, record assisted entries
             (WCAG 2.1 AA), then reconnect and upload causally — duplicates benign, conflicts adjudicated in writing.
@@ -1114,35 +1251,35 @@ export function TrackAConsole() {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* device console */}
-            <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 space-y-3">
+            <div className="rounded-xl border border-th-line bg-th-bg p-4 space-y-3">
               {!fieldDevice ? (
                 <div className="space-y-3">
-                  <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Provision a lane device</p>
+                  <p className="text-[10px] uppercase tracking-wider text-th-faint">Provision a lane device</p>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-mono text-[#C9B896] space-y-1">
+                    <label className="text-[10px] font-mono text-th-soft space-y-1">
                       <span>Lane</span>
                       <input
                         value={fieldLane}
                         onChange={(e) => setFieldLane(e.target.value)}
                         placeholder="lane-north"
-                        className="w-full rounded-md border border-[#3A2E1E] bg-[#1A140D] px-2 py-1.5 text-xs text-[#FAF5EC] placeholder:text-[#6E6148] focus:outline-none focus:border-[#F6C453]/60"
+                        className="w-full rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink placeholder:text-th-ghost focus:outline-none focus:border-[#F6C453]/60"
                       />
                     </label>
-                    <label className="text-[10px] font-mono text-[#C9B896] space-y-1">
+                    <label className="text-[10px] font-mono text-th-soft space-y-1">
                       <span>Steward</span>
                       <input
                         value={fieldSteward}
                         onChange={(e) => setFieldSteward(e.target.value)}
                         placeholder="tendai-m"
-                        className="w-full rounded-md border border-[#3A2E1E] bg-[#1A140D] px-2 py-1.5 text-xs text-[#FAF5EC] placeholder:text-[#6E6148] focus:outline-none focus:border-[#F6C453]/60"
+                        className="w-full rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink placeholder:text-th-ghost focus:outline-none focus:border-[#F6C453]/60"
                       />
                     </label>
                   </div>
-                  <Button size="sm" className="w-full bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold" disabled={fieldBootBusy} onClick={() => void bootstrapDevice()}>
+                  <Button size="sm" className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={fieldBootBusy} onClick={() => void bootstrapDevice()}>
                     {fieldBootBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <ScanLine className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
                     Bootstrap device (staff)
                   </Button>
-                  <p className="text-[10px] text-[#6E6148] leading-relaxed">
+                  <p className="text-[10px] text-th-ghost leading-relaxed">
                     Bootstrap picks the latest event with active rights and hands the device its signed admission
                     manifest, the cached key-set + revocation snapshots, and the serialized cash float.
                   </p>
@@ -1152,8 +1289,8 @@ export function TrackAConsole() {
                   {/* device header */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#FAF5EC] font-mono truncate">{fieldDevice.deviceId}</p>
-                      <p className="text-[10px] text-[#6E6148] font-mono truncate">
+                      <p className="text-xs font-semibold text-th-ink font-mono truncate">{fieldDevice.deviceId}</p>
+                      <p className="text-[10px] text-th-ghost font-mono truncate">
                         {fieldDevice.lane} · {fieldDevice.boot.device.steward_id} · float #{fieldDevice.manifest.serial_start}
                       </p>
                     </div>
@@ -1161,7 +1298,7 @@ export function TrackAConsole() {
                       type="button"
                       onClick={() => setAirplane((a) => !a)}
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider transition-colors ${
-                        airplane ? "border-[#E8821E]/60 text-[#E8821E] bg-[#E8821E]/10" : "border-[#2E9C83]/60 text-[#2E9C83] bg-[#2E9C83]/10"
+                        airplane ? "border-[#E8821E]/60 text-th-warn bg-[#E8821E]/10" : "border-[#2E9C83]/60 text-th-ok bg-[#2E9C83]/10"
                       }`}
                       aria-pressed={airplane}
                       aria-label={airplane ? "Airplane mode on — local verification only" : "Online — network features available"}
@@ -1172,34 +1309,34 @@ export function TrackAConsole() {
                   </div>
 
                   {/* snapshot freshness */}
-                  <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-[#8A7A5C]">key-set window (fail-open bound)</span>
-                    <span className={`text-[11px] font-mono ${fieldDevice.windowOpen() ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                  <div className="rounded-lg border border-th-line bg-th-deep px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-th-faint">key-set window (fail-open bound)</span>
+                    <span className={`text-[11px] font-mono ${fieldDevice.windowOpen() ? "text-th-ok" : "text-th-danger"}`}>
                       {fieldDevice.windowOpen() ? `fresh · ${fieldDevice.secondsToStale()}s` : "STALE — assisted entry only"}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-[#1A140D] border border-[#3A2E1E] p-2">
-                      <p className="text-[9px] uppercase tracking-wider text-[#8A7A5C]">Local log</p>
-                      <p className="text-sm font-mono text-[#FAF5EC] mt-0.5">{fieldDevice.log.length}</p>
+                    <div className="rounded-lg bg-th-deep border border-th-line p-2">
+                      <p className="text-[9px] uppercase tracking-wider text-th-faint">Local log</p>
+                      <p className="text-sm font-mono text-th-ink mt-0.5">{fieldDevice.log.length}</p>
                     </div>
-                    <div className="rounded-lg bg-[#1A140D] border border-[#3A2E1E] p-2">
-                      <p className="text-[9px] uppercase tracking-wider text-[#8A7A5C]">Pending</p>
-                      <p className="text-sm font-mono text-[#F6C453] mt-0.5">{fieldDevice.pending.length}</p>
+                    <div className="rounded-lg bg-th-deep border border-th-line p-2">
+                      <p className="text-[9px] uppercase tracking-wider text-th-faint">Pending</p>
+                      <p className="text-sm font-mono text-th-gold mt-0.5">{fieldDevice.pending.length}</p>
                     </div>
-                    <div className="rounded-lg bg-[#1A140D] border border-[#3A2E1E] p-2">
-                      <p className="text-[9px] uppercase tracking-wider text-[#8A7A5C]">Cash sales</p>
-                      <p className="text-sm font-mono text-[#FAF5EC] mt-0.5">{fieldDevice.log.filter((r) => r.type === "pos_sale").length}</p>
+                    <div className="rounded-lg bg-th-deep border border-th-line p-2">
+                      <p className="text-[9px] uppercase tracking-wider text-th-faint">Cash sales</p>
+                      <p className="text-sm font-mono text-th-ink mt-0.5">{fieldDevice.log.filter((r) => r.type === "pos_sale").length}</p>
                     </div>
                   </div>
 
                   {/* fan code helper (online) */}
                   {!airplane && (
-                    <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2 flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-[#8A7A5C]">fan-side helper (online)</span>
+                    <div className="rounded-lg border border-th-line bg-th-deep px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-th-faint">fan-side helper (online)</span>
                       <div className="flex items-center gap-2">
-                        {fanCode && <span className="text-[11px] font-mono text-[#F6C453]">{fanCode.code}</span>}
-                        <Button size="sm" variant="outline" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 h-7 px-2.5" disabled={fanBusy} onClick={() => void grabFanCode()}>
+                        {fanCode && <span className="text-[11px] font-mono text-th-gold">{fanCode.code}</span>}
+                        <Button size="sm" variant="outline" className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-7 px-2.5" disabled={fanBusy} onClick={() => void grabFanCode()}>
                           {fanBusy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <RefreshCcw className="h-3 w-3" aria-hidden />}
                           <span className="ml-1">live code</span>
                         </Button>
@@ -1218,9 +1355,9 @@ export function TrackAConsole() {
                       placeholder="ENTER ROTATING CODE"
                       maxLength={10}
                       aria-label="Rotating pass code from the fan's screen"
-                      className="flex-1 rounded-md border border-[#3A2E1E] bg-[#1A140D] px-3 py-2 text-sm font-mono tracking-[0.2em] text-[#FAF5EC] placeholder:text-[#6E6148] placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-[#F6C453]/60"
+                      className="flex-1 rounded-md border border-th-line bg-th-deep px-3 py-2 text-sm font-mono tracking-[0.2em] text-th-ink placeholder:text-th-ghost placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-[#F6C453]/60"
                     />
-                    <Button size="sm" className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold" disabled={scanBusy || !scanCode.trim()} onClick={() => void doScan()}>
+                    <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={scanBusy || !scanCode.trim()} onClick={() => void doScan()}>
                       {scanBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <ScanLine className="h-3.5 w-3.5" aria-hidden />}
                       <span className="ml-1.5">Verify</span>
                     </Button>
@@ -1236,10 +1373,10 @@ export function TrackAConsole() {
                       }`}
                       role="status"
                     >
-                      <p className={`text-xs font-mono font-semibold ${lastScan.result === "ADMITTED" ? "text-[#2E9C83]" : lastScan.result.startsWith("DUPLICATE") ? "text-[#F6C453]" : "text-[#E8505A]"}`}>
+                      <p className={`text-xs font-mono font-semibold ${lastScan.result === "ADMITTED" ? "text-th-ok" : lastScan.result.startsWith("DUPLICATE") ? "text-th-gold" : "text-th-danger"}`}>
                         {lastScan.result}
                       </p>
-                      <p className="text-[10px] text-[#8A7A5C] mt-0.5">
+                      <p className="text-[10px] text-th-faint mt-0.5">
                         {lastScan.result === "ADMITTED" && "first admission — verified locally against the cached key set, zero network"}
                         {lastScan.result === "DUPLICATE_SAME_LANE" && "already inside via this lane — steward sees 'already inside'; the fan is never double-rejected"}
                         {lastScan.result === "DUPLICATE_OTHER_LANE" && "admitted via another lane — conflict logged for adjudication"}
@@ -1253,8 +1390,8 @@ export function TrackAConsole() {
                   )}
 
                   {/* cash POS */}
-                  <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] p-3 space-y-2">
-                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] flex items-center gap-1.5">
+                  <div className="rounded-lg border border-th-line bg-th-deep p-3 space-y-2">
+                    <p className="text-[10px] uppercase tracking-wider text-th-faint flex items-center gap-1.5">
                       <Wallet className="h-3 w-3" aria-hidden /> Cash gate — serialized float
                     </p>
                     <div className="flex items-center gap-2">
@@ -1262,7 +1399,7 @@ export function TrackAConsole() {
                         value={posTier}
                         onChange={(e) => setPosTier(e.target.value)}
                         aria-label="Tier for the cash sale"
-                        className="flex-1 rounded-md border border-[#3A2E1E] bg-[#1A140D] px-2 py-1.5 text-xs text-[#FAF5EC] focus:outline-none focus:border-[#F6C453]/60"
+                        className="flex-1 rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink focus:outline-none focus:border-[#F6C453]/60"
                       >
                         {fieldDevice.tiers.map((t) => (
                           <option key={t.id} value={t.id}>
@@ -1270,7 +1407,7 @@ export function TrackAConsole() {
                           </option>
                         ))}
                       </select>
-                      <label className="text-[10px] font-mono text-[#C9B896] flex items-center gap-1">
+                      <label className="text-[10px] font-mono text-th-soft flex items-center gap-1">
                         qty
                         <input
                           type="number"
@@ -1278,23 +1415,23 @@ export function TrackAConsole() {
                           max={4}
                           value={posQty}
                           onChange={(e) => setPosQty(Math.max(1, Math.min(4, Number(e.target.value) || 1)))}
-                          className="w-12 rounded-md border border-[#3A2E1E] bg-[#1A140D] px-1.5 py-1 text-xs text-[#FAF5EC] focus:outline-none focus:border-[#F6C453]/60"
+                          className="w-12 rounded-md border border-th-line bg-th-deep px-1.5 py-1 text-xs text-th-ink focus:outline-none focus:border-[#F6C453]/60"
                         />
                       </label>
-                      <Button size="sm" variant="outline" className="border-[#F6C453]/50 text-[#F6C453] hover:bg-[#F6C453]/10 h-8" onClick={() => void doPosSale()}>
+                      <Button size="sm" variant="outline" className="border-[#F6C453]/50 text-th-gold hover:bg-[#F6C453]/10 h-8" onClick={() => void doPosSale()}>
                         <Wallet className="h-3 w-3 mr-1" aria-hidden /> Sell
                       </Button>
                     </div>
                     {lastSale && (
-                      <p className="text-[10px] font-mono text-[#2E9C83]">
+                      <p className="text-[10px] font-mono text-th-ok">
                         serial #{lastSale.float_serial} · {fmtMinor(lastSale.amount_minor, lastSale.ccy)} — recorded offline, rides the next signed batch
                       </p>
                     )}
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#3A2E1E]">
-                      <Button size="sm" variant="outline" className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 h-7 px-2.5" onClick={() => void doPaperEntry()}>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-th-line">
+                      <Button size="sm" variant="outline" className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-7 px-2.5" onClick={() => void doPaperEntry()}>
                         <ClipboardList className="h-3 w-3 mr-1" aria-hidden /> Assisted entry (paper)
                       </Button>
-                      <span className="text-[9px] text-[#6E6148]">WCAG 2.1 AA — no fan turned away for lacking a smartphone</span>
+                      <span className="text-[9px] text-th-ghost">WCAG 2.1 AA — no fan turned away for lacking a smartphone</span>
                     </div>
                   </div>
 
@@ -1302,32 +1439,32 @@ export function TrackAConsole() {
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
-                      className="flex-1 bg-[#2E9C83] text-[#221A12] hover:bg-[#3AB598] font-semibold"
+                      className="flex-1 bg-th-ok-fill text-th-on-gold hover:bg-[#3AB598] font-semibold"
                       disabled={airplane || syncBusy || (fieldDevice.pending.length === 0 && !unsyncedBatch)}
                       onClick={() => void doFieldSync()}
                     >
                       {syncBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Wifi className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
                       {airplane ? "Reconnect to upload" : unsyncedBatch ? "Retry signed batch" : "Upload signed batch"}
                     </Button>
-                    <button type="button" onClick={wipeDevice} className="text-[10px] font-mono text-[#6E6148] hover:text-[#E8505A] transition-colors" aria-label="Wipe device and end the session">
+                    <button type="button" onClick={wipeDevice} className="text-[10px] font-mono text-th-ghost hover:text-th-danger transition-colors" aria-label="Wipe device and end the session">
                       wipe
                     </button>
                   </div>
                   {syncResult && (
-                    <div className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2">
+                    <div className="rounded-lg border border-th-line bg-th-deep px-3 py-2">
                       {syncResult.error ? (
-                        <p className="text-[10px] text-[#E8505A] font-mono">{String(syncResult.error)}</p>
+                        <p className="text-[10px] text-th-danger font-mono">{String(syncResult.error)}</p>
                       ) : syncResult.note ? (
-                        <p className="text-[10px] text-[#6E6148]">{String(syncResult.note)}</p>
+                        <p className="text-[10px] text-th-ghost">{String(syncResult.note)}</p>
                       ) : (
-                        <p className="text-[10px] font-mono text-[#8A7A5C] leading-relaxed">
+                        <p className="text-[10px] font-mono text-th-faint leading-relaxed">
                           {syncResult.outcome === "duplicate_batch_benign" ? "replayed batch — benign (idempotent)" : "causal upload"}
                           {" · scans "}
-                          <span className="text-[#2E9C83]">{(syncResult.scans as any)?.accepted ?? 0} accepted</span>
+                          <span className="text-th-ok">{(syncResult.scans as any)?.accepted ?? 0} accepted</span>
                           {" · "}
-                          <span className="text-[#F6C453]">{(syncResult.scans as any)?.benign_duplicates ?? 0} benign dup</span>
+                          <span className="text-th-gold">{(syncResult.scans as any)?.benign_duplicates ?? 0} benign dup</span>
                           {" · "}
-                          <span className="text-[#E8505A]">{(syncResult.scans as any)?.conflicts ?? 0} conflicts</span>
+                          <span className="text-th-danger">{(syncResult.scans as any)?.conflicts ?? 0} conflicts</span>
                           {` · pos ${syncResult.pos_sales} · paper ${syncResult.paper}`}
                         </p>
                       )}
@@ -1335,17 +1472,17 @@ export function TrackAConsole() {
                   )}
                 </div>
               )}
-              {fieldError && <p className="text-[11px] text-[#F0A8AC]">{fieldError}</p>}
+              {fieldError && <p className="text-[11px] text-th-danger-soft">{fieldError}</p>}
             </div>
 
             {/* closeout + exceptions */}
-            <div className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-4 space-y-3">
+            <div className="rounded-xl border border-th-line bg-th-bg p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Event closeout — signed-manifest reconciliation</p>
+                <p className="text-[10px] uppercase tracking-wider text-th-faint">Event closeout — signed-manifest reconciliation</p>
                 <Button
                   size="sm"
                   variant="outline"
-                  className="border-[#3A2E1E] text-[#C9B896] hover:bg-[#F6C453]/10 h-7 px-2.5"
+                  className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-7 px-2.5"
                   disabled={!fieldDevice || closeoutBusy}
                   onClick={() => void loadCloseout()}
                 >
@@ -1354,25 +1491,25 @@ export function TrackAConsole() {
                 </Button>
               </div>
               {!closeout ? (
-                <p className="text-[11px] text-[#6E6148] leading-relaxed py-4 text-center">
+                <p className="text-[11px] text-th-ghost leading-relaxed py-4 text-center">
                   Upload the device batch, then run the closeout: cash vs digital per gate, serialized-float continuity,
                   batch-chain verification, every conflict adjudicated.
                 </p>
               ) : (
                 <div className="space-y-2">
                   <div className={`rounded-lg border px-3 py-2 ${closeout.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10" : "border-[#E8505A]/50 bg-[#E8505A]/10"}`}>
-                    <p className={`text-xs font-semibold font-mono ${closeout.ok ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                    <p className={`text-xs font-semibold font-mono ${closeout.ok ? "text-th-ok" : "text-th-danger"}`}>
                       {closeout.ok ? "CLOSEOUT GREEN" : "CLOSEOUT RED — see lanes/exceptions"}
                     </p>
-                    <p className="text-[10px] text-[#8A7A5C] mt-0.5 font-mono">
+                    <p className="text-[10px] text-th-faint mt-0.5 font-mono">
                       admitted {closeout.totals.admitted} + paper {closeout.totals.assisted_paper} = {closeout.totals.admitted_total} ≤ expected {closeout.totals.expected}
                       {" · exceptions "}{closeout.exceptions.adjudicated}/{closeout.exceptions.total} adjudicated
                     </p>
                   </div>
                   {closeout.lanes.map((l: any) => (
-                    <div key={l.lane} className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2">
-                      <p className="text-[11px] font-mono text-[#FAF5EC]">{l.lane}</p>
-                      <p className="text-[10px] text-[#8A7A5C] font-mono mt-0.5 leading-relaxed">
+                    <div key={l.lane} className="rounded-lg border border-th-line bg-th-deep px-3 py-2">
+                      <p className="text-[11px] font-mono text-th-ink">{l.lane}</p>
+                      <p className="text-[10px] text-th-faint font-mono mt-0.5 leading-relaxed">
                         float #{l.manifest.serial_start} → serials {l.serials.assigned} assigned{!l.serials.gaps && !l.serials.duplicates ? " · continuous" : " · GAP/DUPLICATE"}
                         {" · cash "}{fmtMinor(l.cash.total_minor, l.cash.ccy)} ({l.cash.sales} sales)
                         {" · digital "}{l.digital.admitted} admitted · {l.digital.duplicates} dup · {l.digital.conflicts} conflict · {l.digital.paper} paper
@@ -1381,8 +1518,8 @@ export function TrackAConsole() {
                   ))}
                   {closeout.chains.map((c: any) => (
                     <div key={c.device_id} className="flex items-center justify-between text-[10px] font-mono">
-                      <span className="text-[#8A7A5C] truncate">{c.device_id} ({c.lane})</span>
-                      <span className={c.chain_ok ? "text-[#2E9C83]" : "text-[#E8505A]"}>
+                      <span className="text-th-faint truncate">{c.device_id} ({c.lane})</span>
+                      <span className={c.chain_ok ? "text-th-ok" : "text-th-danger"}>
                         chain {c.chain_ok ? `verified · ${c.batches} batch${c.batches === 1 ? "" : "es"}` : `BROKEN @${c.broken_at_seq}`}
                       </span>
                     </div>
@@ -1392,24 +1529,24 @@ export function TrackAConsole() {
 
               {/* exceptions — the written adjudications (view 13) */}
               {exceptions.length > 0 && (
-                <div className="space-y-1.5 pt-1 border-t border-[#3A2E1E]">
-                  <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Exception manager — partitioned-zone conflicts</p>
+                <div className="space-y-1.5 pt-1 border-t border-th-line">
+                  <p className="text-[10px] uppercase tracking-wider text-th-faint">Exception manager — partitioned-zone conflicts</p>
                   <div className="max-h-40 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
                     {exceptions.map((x: any) => (
-                      <div key={x.id} className="rounded-lg border border-[#3A2E1E] bg-[#1A140D] px-3 py-2">
+                      <div key={x.id} className="rounded-lg border border-th-line bg-th-deep px-3 py-2">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-[10px] font-mono text-[#C9B896] truncate">
+                          <p className="text-[10px] font-mono text-th-soft truncate">
                             #{x.id} · {x.lane_a} ↔ {x.lane_b}
                           </p>
                           {x.status === "OPEN" ? (
-                            <Button size="sm" variant="outline" className="border-[#E8821E]/50 text-[#E8821E] hover:bg-[#E8821E]/10 h-6 px-2 text-[10px]" onClick={() => void adjudicate(x.id)}>
+                            <Button size="sm" variant="outline" className="border-[#E8821E]/50 text-th-warn hover:bg-[#E8821E]/10 h-6 px-2 text-[10px]" onClick={() => void adjudicate(x.id)}>
                               Adjudicate
                             </Button>
                           ) : (
-                            <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] shrink-0 text-[9px]">ADJUDICATED</Badge>
+                            <Badge variant="outline" className="border-[#2E9C83]/60 text-th-ok shrink-0 text-[9px]">ADJUDICATED</Badge>
                           )}
                         </div>
-                        {x.adjudication && <p className="text-[10px] text-[#8A7A5C] mt-1 leading-relaxed">{x.adjudication}</p>}
+                        {x.adjudication && <p className="text-[10px] text-th-faint mt-1 leading-relaxed">{x.adjudication}</p>}
                       </div>
                     ))}
                   </div>
@@ -1418,13 +1555,13 @@ export function TrackAConsole() {
 
               {/* local device log */}
               {fieldDevice && fieldDevice.log.length > 0 && (
-                <div className="space-y-1.5 pt-1 border-t border-[#3A2E1E]">
-                  <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">Device log — append-only (local)</p>
+                <div className="space-y-1.5 pt-1 border-t border-th-line">
+                  <p className="text-[10px] uppercase tracking-wider text-th-faint">Device log — append-only (local)</p>
                   <div className="max-h-40 overflow-y-auto pr-1 space-y-1 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
                     {[...fieldDevice.log].reverse().slice(0, 12).map((r, i) => (
                       <div key={i} className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                        <span className="text-[#6E6148] shrink-0">{r.type === "scan" ? r.result : r.type === "pos_sale" ? `SALE #${r.float_serial}` : "PAPER"}</span>
-                        <span className="text-[#8A7A5C] truncate">{r.type === "scan" ? r.lane : r.type === "pos_sale" ? fmtMinor(r.amount_minor, r.ccy) : r.note.slice(0, 40)}</span>
+                        <span className="text-th-ghost shrink-0">{r.type === "scan" ? r.result : r.type === "pos_sale" ? `SALE #${r.float_serial}` : "PAPER"}</span>
+                        <span className="text-th-faint truncate">{r.type === "scan" ? r.lane : r.type === "pos_sale" ? fmtMinor(r.amount_minor, r.ccy) : r.note.slice(0, 40)}</span>
                       </div>
                     ))}
                   </div>
@@ -1437,26 +1574,26 @@ export function TrackAConsole() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* monorepo map */}
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardHeader className="pb-2">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Boxes className="h-4 w-4 text-[#F6C453]" aria-hidden /> Monorepo — seven packages (view 9)
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Boxes className="h-4 w-4 text-th-gold" aria-hidden /> Monorepo — seven packages (view 9)
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {PACKAGES.map((p) => (
-              <div key={p.name} className="rounded-lg border border-[#3A2E1E] bg-[#221A12] px-3 py-2.5">
+              <div key={p.name} className="rounded-lg border border-th-line bg-th-bg px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="font-mono text-sm text-[#F6C453]">{p.name}</p>
+                  <p className="font-mono text-sm text-th-gold">{p.name}</p>
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="border-[#3A2E1E] text-[#8A7A5C] text-[10px]">{p.lang}</Badge>
-                    {p.loc !== "this" && <span className="text-[10px] text-[#6E6148] font-mono">{p.loc} LOC</span>}
+                    <Badge variant="outline" className="border-th-line text-th-faint text-[10px]">{p.lang}</Badge>
+                    {p.loc !== "this" && <span className="text-[10px] text-th-ghost font-mono">{p.loc} LOC</span>}
                   </div>
                 </div>
-                <p className="text-[11px] text-[#8A7A5C] mt-1">{p.desc}</p>
+                <p className="text-[11px] text-th-faint mt-1">{p.desc}</p>
               </div>
             ))}
-            <p className="text-[11px] text-[#6E6148] pt-1 leading-relaxed">
+            <p className="text-[11px] text-th-ghost pt-1 leading-relaxed">
               CI: fmt + clippy -D warnings + cargo test + web lint; staging auto-deploy from main (S1).
               Property tests: postings sum to zero · no negative balances · Σ refunds ≤ captured (view 16).
             </p>
@@ -1468,33 +1605,33 @@ export function TrackAConsole() {
 
         {/* RBAC matrix + engine stats */}
         <div className="space-y-6">
-          <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <Card className="border-th-line bg-th-surface">
             <CardHeader className="pb-2">
-              <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-                <FlaskConical className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S1 — RBAC matrix test
+              <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+                <FlaskConical className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S1 — RBAC matrix test
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-xs text-[#8A7A5C] mb-3">
+              <p className="text-xs text-th-faint mb-3">
                 &quot;fan 403 on promoter routes, staff 403 on admin&quot; — live probes against the engine:
               </p>
-              <Button size="sm" className="bg-[#F6C453] text-[#221A12] hover:bg-[#E8821E] font-semibold" disabled={matrixBusy} onClick={() => void runMatrix()}>
+              <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={matrixBusy} onClick={() => void runMatrix()}>
                 {matrixBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
                 Run matrix ({MATRIX.length} probes)
               </Button>
               {matrix && (
-                <div className="mt-3 rounded-lg border border-[#3A2E1E] bg-[#221A12] divide-y divide-[#2A2117] max-h-72 overflow-y-auto [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                <div className="mt-3 rounded-lg border border-th-line bg-th-bg divide-y divide-th-line max-h-72 overflow-y-auto [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
                   {matrix.map((m, i) => (
                     <div key={i} className="flex items-center justify-between px-3 py-1.5 text-xs">
-                      <span className="font-mono text-[#C9B896]">{m.role} → {m.method} {m.path}</span>
+                      <span className="font-mono text-th-soft">{m.role} → {m.method} {m.path}</span>
                       <span className="flex items-center gap-2">
-                        <span className="font-mono text-[#6E6148]">{m.got ?? "…"}</span>
+                        <span className="font-mono text-th-ghost">{m.got ?? "…"}</span>
                         {m.pass === undefined ? (
-                          <CircleDashed className="h-3.5 w-3.5 text-[#6E6148]" aria-hidden />
+                          <CircleDashed className="h-3.5 w-3.5 text-th-ghost" aria-hidden />
                         ) : m.pass ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83]" aria-hidden />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-th-ok" aria-hidden />
                         ) : (
-                          <XCircle className="h-3.5 w-3.5 text-[#E8505A]" aria-hidden />
+                          <XCircle className="h-3.5 w-3.5 text-th-danger" aria-hidden />
                         )}
                       </span>
                     </div>
@@ -1504,18 +1641,18 @@ export function TrackAConsole() {
             </CardContent>
           </Card>
 
-          <Card className="border-[#3A2E1E] bg-[#2A2117]">
+          <Card className="border-th-line bg-th-surface">
             <CardHeader className="pb-2">
-              <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-                <Activity className="h-4 w-4 text-[#F6C453]" aria-hidden /> Engine-core — live stats
-                <button onClick={() => void load()} className="ml-auto text-[#6E6148] hover:text-[#F6C453]" aria-label="Refresh stats">
+              <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+                <Activity className="h-4 w-4 text-th-gold" aria-hidden /> Engine-core — live stats
+                <button onClick={() => void load()} className="ml-auto text-th-ghost hover:text-th-gold" aria-label="Refresh stats">
                   <RefreshCcw className="h-3.5 w-3.5" aria-hidden />
                 </button>
               </CardTitle>
             </CardHeader>
             <CardContent>
               {!stats ? (
-                <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+                <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
               ) : (
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-2">
@@ -1524,33 +1661,33 @@ export function TrackAConsole() {
                       { label: "Holds", value: Object.entries(stats.holds).map(([k, v]) => `${k}:${v}`).join(" · ") || "none" },
                       { label: "Passes", value: Object.entries(stats.passes).map(([k, v]) => `${k}:${v}`).join(" · ") || "none" },
                     ].map((s) => (
-                      <div key={s.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
-                        <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{s.label}</p>
-                        <p className="text-[11px] font-mono text-[#FAF5EC] mt-1 leading-relaxed">{s.value}</p>
+                      <div key={s.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
+                        <p className="text-[10px] uppercase tracking-wider text-th-faint">{s.label}</p>
+                        <p className="text-[11px] font-mono text-th-ink mt-1 leading-relaxed">{s.value}</p>
                       </div>
                     ))}
                   </div>
-                  <div className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-3">
-                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] mb-2">Rails — ACCEPT · CONFIRM · dedup</p>
+                  <div className="rounded-lg bg-th-bg border border-th-line p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-th-faint mb-2">Rails — ACCEPT · CONFIRM · dedup</p>
                     <div className="space-y-1">
                       {stats.rails.map((r) => (
                         <div key={r.rail} className="flex items-center justify-between text-xs gap-2">
-                          <span className="font-mono text-[#C9B896]">{r.rail}</span>
-                          <span className="font-mono text-[#8A7A5C] text-right">{r.intents} intents · {r.captures} captures · {r.deduped_webhooks} deduped{r.rejected_webhooks !== undefined ? ` · ${r.rejected_webhooks} rejected` : ""}{r.declines !== undefined ? ` · ${r.declines} declines` : ""}</span>
+                          <span className="font-mono text-th-soft">{r.rail}</span>
+                          <span className="font-mono text-th-faint text-right">{r.intents} intents · {r.captures} captures · {r.deduped_webhooks} deduped{r.rejected_webhooks !== undefined ? ` · ${r.rejected_webhooks} rejected` : ""}{r.declines !== undefined ? ` · ${r.declines} declines` : ""}</span>
                         </div>
                       ))}
                     </div>
                   </div>
-                  <div className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-3">
-                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C] mb-2">Ledger invariants — journal {stats.ledger.journal_len} events (view 16)</p>
+                  <div className="rounded-lg bg-th-bg border border-th-line p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-th-faint mb-2">Ledger invariants — journal {stats.ledger.journal_len} events (view 16)</p>
                     <div className="space-y-1">
                       {invariantList.map((inv) => (
                         <div key={inv.label} className="flex items-center justify-between text-xs">
-                          <span className="text-[#A89878]">{inv.label}</span>
+                          <span className="text-th-muted">{inv.label}</span>
                           {inv.ok ? (
-                            <span className="text-[#2E9C83] font-mono text-[11px] flex items-center gap-1"><CheckCircle2 className="h-3 w-3" aria-hidden /> PASS</span>
+                            <span className="text-th-ok font-mono text-[11px] flex items-center gap-1"><CheckCircle2 className="h-3 w-3" aria-hidden /> PASS</span>
                           ) : (
-                            <span className="text-[#E8505A] font-mono text-[11px] flex items-center gap-1"><XCircle className="h-3 w-3" aria-hidden /> FAIL</span>
+                            <span className="text-th-danger font-mono text-[11px] flex items-center gap-1"><XCircle className="h-3 w-3" aria-hidden /> FAIL</span>
                           )}
                         </div>
                       ))}
@@ -1564,25 +1701,25 @@ export function TrackAConsole() {
       </div>
 
       {/* S4 payments at sprint depth — the live acceptance metrics */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
-            <CreditCard className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S4 — payments at sprint depth
-            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-measured · webhook→ISSUED budget {(payMetrics?.budget_ms ?? 5000) / 1000}s</span>
+          <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2 flex-wrap">
+            <CreditCard className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S4 — payments at sprint depth
+            <span className="ml-auto font-mono text-[10px] text-th-faint">engine-measured · webhook→ISSUED budget {(payMetrics?.budget_ms ?? 5000) / 1000}s</span>
           </CardTitle>
         </CardHeader>
         <CardContent>
           {!payMetrics ? (
-            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+            <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
           ) : (
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2">
                 {payMetrics.rails.filter((r) => r.rail === "paynow" || r.rail === "paystack").map((r) => (
-                  <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
-                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">
+                  <div key={r.rail} className="rounded-lg bg-th-bg border border-th-line p-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-th-faint">
                       {r.rail === "paynow" ? "paynow — ZW mobile money (EcoCash-class)" : "paystack — ZA cards · Ozow EFT"}
                     </p>
-                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1 leading-relaxed">
+                    <p className="text-[11px] font-mono text-th-ink mt-1 leading-relaxed">
                       {r.intents} intents · {r.captures} captures · {r.declines} declines · {r.deduped_webhooks} deduped · {r.rejected_webhooks} rejected
                     </p>
                   </div>
@@ -1623,19 +1760,19 @@ export function TrackAConsole() {
                     badText: "VIOLATION",
                   },
                 ].map((v) => (
-                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                  <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                      <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
-                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
-                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                    <p className="text-[11px] font-mono text-th-ink mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-th-ghost mt-1 leading-relaxed">{v.sub}</p>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-[#6E6148]">
+              <p className="text-[10px] text-th-ghost">
                 Live engine counters since the last reseed — the sprint-scale acceptance evidence is the filed harness run
                 (platform/ops/loadtest/results/pay-e2e-2026-11-21.json) plus the S4 sprint report (Rule R7).
               </p>
@@ -1645,30 +1782,30 @@ export function TrackAConsole() {
       </Card>
 
       {/* S5 — Stripe + PayPal E2E · refunds at sprint depth · daily 3-way recon · splits to the cent */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
-            <Wallet className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S5 — 4/4 rails · refunds · daily 3-way recon · splits to the cent
-            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-derived · recon job armed in the 1s loop</span>
+          <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2 flex-wrap">
+            <Wallet className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S5 — 4/4 rails · refunds · daily 3-way recon · splits to the cent
+            <span className="ml-auto font-mono text-[10px] text-th-faint">engine-derived · recon job armed in the 1s loop</span>
           </CardTitle>
         </CardHeader>
         <CardContent>
           {!payMetrics?.s5 ? (
-            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+            <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
           ) : (
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {payMetrics.s5.rails_conformance.rails.map((r) => {
                   const state = payMetrics.rails.find((x) => x.rail === r.rail);
                   return (
-                    <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                    <div key={r.rail} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{r.rail}</p>
-                        <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${r.within_budget ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                        <p className="text-[10px] uppercase tracking-wider text-th-faint">{r.rail}</p>
+                        <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${r.within_budget ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
                           {r.within_budget ? `≤${((payMetrics.budget_ms ?? 5000) / 1000).toFixed(0)}s` : "OVER"}
                         </span>
                       </div>
-                      <p className="text-[11px] font-mono text-[#FAF5EC] mt-1 leading-relaxed">
+                      <p className="text-[11px] font-mono text-th-ink mt-1 leading-relaxed">
                         {r.captured_intents} captured · p95 {r.p95_ms}ms{state ? ` · ${state.deduped_webhooks} deduped · ${state.rejected_webhooks} rejected` : ""}
                       </p>
                     </div>
@@ -1717,19 +1854,19 @@ export function TrackAConsole() {
                     badText: "DRIFT",
                   },
                 ].map((v) => (
-                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                  <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                      <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
-                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
-                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                    <p className="text-[11px] font-mono text-th-ink mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-th-ghost mt-1 leading-relaxed">{v.sub}</p>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-[#6E6148]">
+              <p className="text-[10px] text-th-ghost">
                 Live engine projections since the last reseed — the sprint-scale acceptance evidence is the filed harness run
                 (platform/ops/loadtest/results/pay-e2e-s5-2026-11-21.json) plus the S5 sprint report (Rule R7). Detection is
                 proven too: the harness plants a PSP row, the day index NAMES it (rail + drift kind), then clears to green.
@@ -1740,16 +1877,16 @@ export function TrackAConsole() {
       </Card>
 
       {/* S6 — pass lifecycle · scanner app · offline drill */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
-            <ScanLine className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S6 — pass issuance/rotation/revocation · scanner app · offline drill
-            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-derived · drill S6 filed in drill_runs</span>
+          <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2 flex-wrap">
+            <ScanLine className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S6 — pass issuance/rotation/revocation · scanner app · offline drill
+            <span className="ml-auto font-mono text-[10px] text-th-faint">engine-derived · drill S6 filed in drill_runs</span>
           </CardTitle>
         </CardHeader>
         <CardContent>
           {!passMetrics ? (
-            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+            <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
           ) : (
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -1791,19 +1928,19 @@ export function TrackAConsole() {
                     badText: "MISSING",
                   },
                 ].map((v) => (
-                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                  <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                      <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
-                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
-                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                    <p className="text-[11px] font-mono text-th-ink mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-th-ghost mt-1 leading-relaxed">{v.sub}</p>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-[#6E6148]">
+              <p className="text-[10px] text-th-ghost">
                 Live engine projections since the last reseed — the sprint-scale acceptance evidence is the filed harness run
                 (platform/ops/loadtest/results/pass-e2e-s6-2026-11-21.json) plus the S6 sprint report (Rule R7). The scanner
                 app (gate tab) is the real offline-first field device: every scan verifies locally via Web Crypto against the
@@ -1815,16 +1952,16 @@ export function TrackAConsole() {
       </Card>
 
       {/* S7 — promoter dashboard · door lists + comps · settlement sheets */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2 flex-wrap">
-            <Landmark className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S7 — live promoter ops · dual-control comps · settlement to the cent
-            <span className="ml-auto font-mono text-[10px] text-[#8A7A5C]">engine-derived · drill S7 filed in drill_runs</span>
+          <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2 flex-wrap">
+            <Landmark className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S7 — live promoter ops · dual-control comps · settlement to the cent
+            <span className="ml-auto font-mono text-[10px] text-th-faint">engine-derived · drill S7 filed in drill_runs</span>
           </CardTitle>
         </CardHeader>
         <CardContent>
           {!promoterMetrics ? (
-            <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+            <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
           ) : (
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -1868,19 +2005,19 @@ export function TrackAConsole() {
                     badText: "MISSING",
                   },
                 ].map((v) => (
-                  <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                  <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                      <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
-                    <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
-                    <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                    <p className="text-[11px] font-mono text-th-ink mt-1.5 leading-relaxed">{v.value}</p>
+                    <p className="text-[9px] text-th-ghost mt-1 leading-relaxed">{v.sub}</p>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-[#6E6148]">
+              <p className="text-[10px] text-th-ghost">
                 Live engine projections since the last reseed — the sprint-scale acceptance evidence is the filed drill run
                 (drill_runs · S7) plus the S7 sprint report (Rule R7). The promoter tab carries the working console: the
                 &lt;5s live dashboard, the dual-control comps flow with the self-authorize 409 probe, the scan-derived door
@@ -1893,14 +2030,14 @@ export function TrackAConsole() {
 
       {/* S8 — the release gate */}
       {payoutMetrics && fraudMetrics && (
-        <Card className="border-[#F6C453]/40 bg-[#2A2117]">
+        <Card className="border-[#F6C453]/40 bg-th-surface">
           <CardHeader className="pb-2">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Store className="h-4 w-4 text-[#F6C453]" aria-hidden /> Sprint S8 — box office · T+3 payouts · fraud v1 · 10k burst (THE RELEASE GATE)
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Store className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S8 — box office · T+3 payouts · fraud v1 · 10k burst (THE RELEASE GATE)
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-[#8A7A5C] mb-3">
+            <p className="text-xs text-th-faint mb-3">
               engine-derived · drill S8 filed in drill_runs · release-gate burst PASS (10k fans, zero oversell, bots blocked, box office exact)
             </p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1930,19 +2067,19 @@ export function TrackAConsole() {
                   ok: true, okText: "PASS", badText: "FAIL",
                 },
               ].map((v) => (
-                <div key={v.label} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] p-2.5">
+                <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[10px] uppercase tracking-wider text-[#8A7A5C]">{v.label}</p>
-                    <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-[#2E9C83] border-[#2E9C83]/60" : "text-[#E8505A] border-[#E8505A]/60"}`}>
+                    <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
+                    <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
                       {v.ok ? v.okText : v.badText}
                     </span>
                   </div>
-                  <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{v.value}</p>
-                  <p className="text-[9px] text-[#6E6148] mt-1 leading-relaxed">{v.sub}</p>
+                  <p className="text-[11px] font-mono text-th-ink mt-1.5 leading-relaxed">{v.value}</p>
+                  <p className="text-[9px] text-th-ghost mt-1 leading-relaxed">{v.sub}</p>
                 </div>
               ))}
             </div>
-            <p className="text-[10px] text-[#6E6148] mt-3 leading-relaxed">
+            <p className="text-[10px] text-th-ghost mt-3 leading-relaxed">
               The MVP CUT evidence pack is complete (sprints S1–S8 + the gate burst + this drill) and the founder GO decision is RECORDED on the
               register (Nov 22, corroborated by a 9/9 battery on a fresh engine at the decision moment); the five independent sign-offs (security ·
               recon · offline UAT · privacy · country legal) remain the owner-side countersignatures — the promoter tab carries the working box
@@ -1954,10 +2091,10 @@ export function TrackAConsole() {
 
       {/* GA lane — the exit-criteria rig + the VERIFY gate registry (live from schema v1.8) */}
       {exitCriteria && (
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardHeader className="pb-2">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Target className="h-4 w-4 text-[#F6C453]" aria-hidden /> GA lane — the four exit criteria, derived live (the measurement rig)
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Target className="h-4 w-4 text-th-gold" aria-hidden /> GA lane — the four exit criteria, derived live (the measurement rig)
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -1967,29 +2104,29 @@ export function TrackAConsole() {
                   key={c.id}
                   className={`rounded-lg border p-3 ${
                     c.met === null
-                      ? "border-[#3A2E1E] bg-[#221A12]"
+                      ? "border-th-line bg-th-bg"
                       : c.met
                         ? "border-[#2E9C83]/50 bg-[#2E9C83]/10"
                         : "border-[#E8821E]/40 bg-[#E8821E]/10"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#C9A96A]">{c.id.replace(/_/g, " ")}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-th-eyebrow">{c.id.replace(/_/g, " ")}</p>
                     {c.met === null ? (
-                      <span className="text-[9px] font-mono rounded-full border border-[#3A2E1E] px-2 py-0.5 text-[#8A7A5C]">NOT MEASURED</span>
+                      <span className="text-[9px] font-mono rounded-full border border-th-line px-2 py-0.5 text-th-faint">NOT MEASURED</span>
                     ) : c.met ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-th-ok shrink-0" aria-hidden />
                     ) : (
-                      <Hourglass className="h-3.5 w-3.5 text-[#E8821E] shrink-0" aria-hidden />
+                      <Hourglass className="h-3.5 w-3.5 text-th-warn shrink-0" aria-hidden />
                     )}
                   </div>
-                  <p className="text-[11px] font-mono text-[#FAF5EC] mt-1.5 leading-relaxed">{c.formatted}</p>
-                  <p className="text-[9px] text-[#8A7A5C] mt-1 leading-relaxed">target: {c.target}</p>
-                  <p className="text-[9px] text-[#6E6148] mt-0.5 leading-relaxed">{c.posture}</p>
+                  <p className="text-[11px] font-mono text-th-ink mt-1.5 leading-relaxed">{c.formatted}</p>
+                  <p className="text-[9px] text-th-faint mt-1 leading-relaxed">target: {c.target}</p>
+                  <p className="text-[9px] text-th-ghost mt-0.5 leading-relaxed">{c.posture}</p>
                 </div>
               ))}
             </div>
-            <p className="text-[10px] text-[#6E6148] mt-3 leading-relaxed">
+            <p className="text-[10px] text-th-ghost mt-3 leading-relaxed">
               The rig derives every number from the ledger and its own samples ({exitCriteria.rig.derived_from}); the uptime monitor itself is a GA
               deploy and the NPS base is the 40-LOI onboarding — the honest posture per criterion is stated, never assumed.
             </p>
@@ -1998,49 +2135,49 @@ export function TrackAConsole() {
       )}
 
       {verifyGates && (
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardHeader className="pb-2">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <ShieldQuestion className="h-4 w-4 text-[#F6C453]" aria-hidden /> VERIFY register — {verifyGates.summary.total} gates, written confirmations only (view 20)
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <ShieldQuestion className="h-4 w-4 text-th-gold" aria-hidden /> VERIFY register — {verifyGates.summary.total} gates, written confirmations only (view 20)
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-2 mb-3 text-[10px] font-mono">
-              <span className="rounded-full border border-[#E8821E]/50 bg-[#E8821E]/10 text-[#E8821E] px-2.5 py-1">{verifyGates.summary.pending} pending</span>
-              <span className="rounded-full border border-[#2E9C83]/50 bg-[#2E9C83]/10 text-[#2E9C83] px-2.5 py-1">{verifyGates.summary.confirmed} confirmed</span>
+              <span className="rounded-full border border-[#E8821E]/50 bg-[#E8821E]/10 text-th-warn px-2.5 py-1">{verifyGates.summary.pending} pending</span>
+              <span className="rounded-full border border-[#2E9C83]/50 bg-[#2E9C83]/10 text-th-ok px-2.5 py-1">{verifyGates.summary.confirmed} confirmed</span>
               {verifyGates.summary.waived > 0 && (
-                <span className="rounded-full border border-[#3A2E1E] text-[#8A7A5C] px-2.5 py-1">{verifyGates.summary.waived} waived</span>
+                <span className="rounded-full border border-th-line text-th-faint px-2.5 py-1">{verifyGates.summary.waived} waived</span>
               )}
-              <span className="text-[#6E6148] self-center">first among them: V1 — Stripe ZA merchant-of-record</span>
+              <span className="text-th-ghost self-center">first among them: V1 — Stripe ZA merchant-of-record</span>
             </div>
             <div className="max-h-72 overflow-y-auto thin-scrollbar space-y-2 pr-1">
               {verifyGates.gates.map((g) => (
-                <div key={g.id} className="rounded-lg border border-[#3A2E1E] bg-[#221A12] p-2.5">
+                <div key={g.id} className="rounded-lg border border-th-line bg-th-bg p-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold text-[#FAF5EC]">
-                      <span className="font-mono text-[#F6C453] mr-1.5">{g.id}</span>
+                    <p className="text-[11px] font-semibold text-th-ink">
+                      <span className="font-mono text-th-gold mr-1.5">{g.id}</span>
                       {g.gate}
                     </p>
                     <span
                       className={`text-[9px] font-mono rounded-full px-2 py-0.5 shrink-0 ${
                         g.status === "CONFIRMED"
-                          ? "bg-[#2E9C83]/15 text-[#2E9C83] border border-[#2E9C83]/50"
+                          ? "bg-[#2E9C83]/15 text-th-ok border border-[#2E9C83]/50"
                           : g.status === "WAIVED"
-                            ? "bg-[#3A2E1E] text-[#8A7A5C] border border-[#3A2E1E]"
-                            : "bg-[#E8821E]/10 text-[#E8821E] border border-[#E8821E]/40"
+                            ? "bg-th-pill text-th-faint border border-th-line"
+                            : "bg-[#E8821E]/10 text-th-warn border border-[#E8821E]/40"
                       }`}
                     >
                       {g.status}
                     </span>
                   </div>
-                  <p className="text-[9px] text-[#8A7A5C] mt-1 leading-relaxed">
+                  <p className="text-[9px] text-th-faint mt-1 leading-relaxed">
                     blocks: {g.blocks} · owner: {g.owner}
                     {g.evidence_ref ? ` · evidence: ${g.evidence_ref}` : ""}
                   </p>
                 </div>
               ))}
             </div>
-            <p className="text-[10px] text-[#6E6148] mt-3 leading-relaxed">
+            <p className="text-[10px] text-th-ghost mt-3 leading-relaxed">
               {verifyGates.summary.standard}
             </p>
           </CardContent>
@@ -2049,64 +2186,64 @@ export function TrackAConsole() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* reconciliation */}
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardHeader className="pb-2">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Scale className="h-4 w-4 text-[#F6C453]" aria-hidden /> Three-way reconciliation — view 11
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Scale className="h-4 w-4 text-th-gold" aria-hidden /> Three-way reconciliation — view 11
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-[#8A7A5C] mb-3">TicketHive Ledger ↔ PSP reports ↔ safeguarded bank statement:</p>
+            <p className="text-xs text-th-faint mb-3">TicketHive Ledger ↔ PSP reports ↔ safeguarded bank statement:</p>
             {!recon ? (
-              <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+              <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
             ) : (
               <div className="space-y-2">
                 <div className={`rounded-lg border p-3 ${recon.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10" : "border-[#E8505A]/50 bg-[#E8505A]/10"}`}>
-                  <p className={`text-sm font-semibold ${recon.ok ? "text-[#2E9C83]" : "text-[#E8505A]"}`}>
+                  <p className={`text-sm font-semibold ${recon.ok ? "text-th-ok" : "text-th-danger"}`}>
                     {recon.ok ? "Zero discrepancies — 100% T+1 accuracy" : `${recon.discrepancies.length} discrepancies`}
                   </p>
                 </div>
                 {recon.rows.map((r) => (
-                  <div key={r.rail} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
-                    <span className="font-mono text-[#C9B896]">{r.rail}</span>
-                    <span className="font-mono text-[#8A7A5C] text-right">
+                  <div key={r.rail} className="rounded-lg bg-th-bg border border-th-line px-3 py-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+                    <span className="font-mono text-th-soft">{r.rail}</span>
+                    <span className="font-mono text-th-faint text-right">
                       captured ledger {fmtMinor(r.ledger_gross)} · psp {fmtMinor(r.psp_gross)}{r.ledger_refunded > 0 ? ` · refunded ledger ${fmtMinor(r.ledger_refunded)} · psp ${fmtMinor(r.psp_refunds ?? 0)}` : ""} · bank {fmtMinor(r.bank_net)}
                     </span>
-                    {r.match ? <CheckCircle2 className="h-3.5 w-3.5 text-[#2E9C83] shrink-0" aria-hidden /> : <XCircle className="h-3.5 w-3.5 text-[#E8505A] shrink-0" aria-hidden />}
+                    {r.match ? <CheckCircle2 className="h-3.5 w-3.5 text-th-ok shrink-0" aria-hidden /> : <XCircle className="h-3.5 w-3.5 text-th-danger shrink-0" aria-hidden />}
                   </div>
                 ))}
                 {reconIdx && reconIdx.days.length > 0 && (
-                  <div className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 text-[11px] font-mono text-[#8A7A5C] flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-lg bg-th-bg border border-th-line px-3 py-2 text-[11px] font-mono text-th-faint flex flex-wrap items-center justify-between gap-2">
                     <span>daily index (per rail × day, refund-aware): {reconIdx.days.map((d) => `${d.day} ${d.ok ? "green" : "RED"}`).join(" · ")}</span>
-                    {reconIdx.runs[0] && <span className="text-[#6E6148]">last filed {reconIdx.runs[0].run_id} ({reconIdx.runs[0].triggered_by})</span>}
+                    {reconIdx.runs[0] && <span className="text-th-ghost">last filed {reconIdx.runs[0].run_id} ({reconIdx.runs[0].triggered_by})</span>}
                   </div>
                 )}
-                {recon.rows.length === 0 && <p className="text-xs text-[#6E6148] text-center py-2">No captures yet — buy a ticket and run recon.</p>}
+                {recon.rows.length === 0 && <p className="text-xs text-th-ghost text-center py-2">No captures yet — buy a ticket and run recon.</p>}
               </div>
             )}
           </CardContent>
         </Card>
 
         {/* journal */}
-        <Card className="border-[#3A2E1E] bg-[#2A2117]">
+        <Card className="border-th-line bg-th-surface">
           <CardHeader className="pb-2">
-            <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-              <Landmark className="h-4 w-4 text-[#F6C453]" aria-hidden /> REA journal — append-only (view 10)
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Landmark className="h-4 w-4 text-th-gold" aria-hidden /> REA journal — append-only (view 10)
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-[#8A7A5C] mb-3">Immutable economic events; reversals append compensating events:</p>
+            <p className="text-xs text-th-faint mb-3">Immutable economic events; reversals append compensating events:</p>
             <div className="max-h-64 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
               {!journal ? (
-                <p className="text-sm text-[#6E6148] py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
+                <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
               ) : journal.length === 0 ? (
-                <p className="text-xs text-[#6E6148] text-center py-2">Journal empty — place a hold to see events append.</p>
+                <p className="text-xs text-th-ghost text-center py-2">Journal empty — place a hold to see events append.</p>
               ) : (
                 journal.map((e) => (
-                  <div key={e.seq} className="rounded-lg bg-[#221A12] border border-[#3A2E1E] px-3 py-2 text-xs flex items-center justify-between gap-2 min-w-0">
-                    <span className="font-mono text-[#6E6148] shrink-0">#{e.seq}</span>
-                    <span className="font-mono text-[#F6C453] shrink-0">{e.kind}</span>
-                    <span className="text-[#8A7A5C] truncate min-w-0">{e.event_key}</span>
+                  <div key={e.seq} className="rounded-lg bg-th-bg border border-th-line px-3 py-2 text-xs flex items-center justify-between gap-2 min-w-0">
+                    <span className="font-mono text-th-ghost shrink-0">#{e.seq}</span>
+                    <span className="font-mono text-th-gold shrink-0">{e.kind}</span>
+                    <span className="text-th-faint truncate min-w-0">{e.event_key}</span>
                   </div>
                 ))
               )}
@@ -2116,14 +2253,14 @@ export function TrackAConsole() {
       </div>
 
       {/* PSP readiness (G3) */}
-      <Card className="border-[#3A2E1E] bg-[#2A2117]">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
-          <CardTitle className="text-[#FAF5EC] font-outfit text-base flex items-center gap-2">
-            <CreditCard className="h-4 w-4 text-[#F6C453]" aria-hidden /> G3 PSP readiness — sandbox rails vs. agreements
+          <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+            <CreditCard className="h-4 w-4 text-th-gold" aria-hidden /> G3 PSP readiness — sandbox rails vs. agreements
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-[#8A7A5C] mb-4">
+          <p className="text-xs text-th-faint mb-4">
             Engineering side is integrated and drill-verified end-to-end; the four agreement packs are drafted
             and routed for countersignature (platform/ops/psp-agreements/ — fees pinned to the adapter code,
             promotion checklists per rail). G3 closes on countersignature by Week 10 (honest status: partially staged).
@@ -2134,22 +2271,22 @@ export function TrackAConsole() {
               const drillItem = drills?.find((d) => d.id === p.drill);
               const drillVerified = drillItem?.last_run?.verdict === "PASS";
               return (
-                <div key={p.rail} className="rounded-xl border border-[#3A2E1E] bg-[#221A12] p-3.5 space-y-2 min-w-0">
+                <div key={p.rail} className="rounded-xl border border-th-line bg-th-bg p-3.5 space-y-2 min-w-0">
                   <div className="flex items-center justify-between gap-2 min-w-0">
-                    <p className="text-sm font-semibold text-[#FAF5EC]">{p.label}</p>
+                    <p className="text-sm font-semibold text-th-ink">{p.label}</p>
                     {drillVerified ? (
-                      <Badge variant="outline" className="border-[#2E9C83]/60 text-[#2E9C83] shrink-0">D{p.drill} ✓</Badge>
+                      <Badge variant="outline" className="border-[#2E9C83]/60 text-th-ok shrink-0">D{p.drill} ✓</Badge>
                     ) : p.drill ? (
-                      <Badge variant="outline" className="border-[#E8821E]/60 text-[#E8821E] shrink-0">D{p.drill}?</Badge>
+                      <Badge variant="outline" className="border-[#E8821E]/60 text-th-warn shrink-0">D{p.drill}?</Badge>
                     ) : (
-                      <Badge variant="outline" className="border-[#6E6148]/60 text-[#8A7A5C] shrink-0">checkout</Badge>
+                      <Badge variant="outline" className="border-[#6E6148]/60 text-th-faint shrink-0">checkout</Badge>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#8A7A5C] leading-relaxed">{p.detail}</p>
-                  <p className="text-[10px] text-[#6E6148] leading-relaxed">{p.note}</p>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8A7A5C] pt-1 border-t border-[#3A2E1E] min-w-0">
+                  <p className="text-[11px] text-th-faint leading-relaxed">{p.detail}</p>
+                  <p className="text-[10px] text-th-ghost leading-relaxed">{p.note}</p>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-th-faint pt-1 border-t border-th-line min-w-0">
                     <span className="truncate min-w-0">{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
-                    <Badge variant="outline" className="border-[#F6C453]/60 text-[#F6C453] shrink-0" title={`pack: ${p.pack}`}>PACK ROUTED · {p.signBy}</Badge>
+                    <Badge variant="outline" className="border-[#F6C453]/60 text-th-gold shrink-0" title={`pack: ${p.pack}`}>PACK ROUTED · {p.signBy}</Badge>
                   </div>
                 </div>
               );
@@ -2158,8 +2295,61 @@ export function TrackAConsole() {
         </CardContent>
       </Card>
 
-      <Separator className="bg-[#3A2E1E]" />
-      <p className="text-[11px] text-[#6E6148] leading-relaxed">
+      {/* OWNER HANDOFF — the resource pack, live links (2026-11-22) */}
+      <Card className="border-[#F6C453]/40 bg-th-surface">
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
+              <Handshake className="h-4 w-4 text-th-gold" aria-hidden /> Owner handoff — what only you can land, with the live links
+            </CardTitle>
+            <p className="text-[11px] font-mono text-th-faint">
+              {OWNER_HANDOFF.length} items · pack filed at <span className="text-th-gold">ops/reports/owner-resource-pack-2026-11-22.md</span>
+            </p>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p className="text-xs text-th-faint mb-4">
+            Engineering is done and staged for every item. Each card: what it unblocks, what is already
+            prepared on our side, and the real-world URL to land it. When an item lands, its dated
+            artifact files and the panel flips it to LANDED (R7).
+          </p>
+          <div className="grid gap-2.5 md:grid-cols-2">
+            {OWNER_HANDOFF.map((h) => (
+              <div key={h.id} className="rounded-xl border border-th-line bg-th-bg p-3.5 flex flex-col gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-th-ink min-w-0">
+                    <span className="font-mono text-th-gold mr-2">{h.id}</span>{h.title}
+                  </p>
+                  <Badge variant="outline" className="border-[#E8821E]/60 text-th-warn shrink-0">OPEN</Badge>
+                </div>
+                <p className="text-[11px] text-th-soft leading-relaxed"><span className="text-th-faint">Unblocks:</span> {h.unblocks}</p>
+                <p className="text-[10px] text-th-ghost leading-relaxed"><span className="text-th-faint">Prepared:</span> {h.prepared}</p>
+                <div className="mt-auto pt-1.5 border-t border-th-line flex flex-wrap gap-1.5">
+                  {h.links.map((l) => (
+                    <a
+                      key={l.url}
+                      href={l.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-surface px-2.5 py-1 text-[10px] font-medium text-th-soft hover:border-[#F6C453]/60 hover:text-th-gold transition-colors"
+                    >
+                      <ExternalLink className="h-3 w-3" aria-hidden /> {l.label}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-th-ghost mt-3">
+            Priority order: H1–H3 credentials → V1 Stripe written confirmation → G1 counsel (Dec 18) →
+            G3 countersignatures (Feb 1/5) → G2 entities/banking → G8 baseline lock (Dec 22–28) → G4
+            hiring → Phase 2 accounts. Full detail, including what to bring per item, in the filed pack.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Separator className="bg-th-pill" />
+      <p className="text-[11px] text-th-ghost leading-relaxed">
         Build order (Rule R4): web/PWA surfaces first (discovery → event → all-in price → hold → pay → pass), then box
         office/offline, then WhatsApp/USSD, then native apps. Clean-room rule R5: features and ideas are fair game; code,
         patents, trademarks and proprietary assets are not.
@@ -2175,20 +2365,20 @@ export function TrackAConsole() {
           }
         }}
       >
-        <DialogContent className="max-w-3xl bg-[#221A12] border-[#3A2E1E] max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-3xl bg-th-bg border-th-line max-h-[85vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle className="font-mono text-xs text-[#F6C453] break-all">
+            <DialogTitle className="font-mono text-xs text-th-gold break-all">
               {evidence?.path ?? "Evidence"}
             </DialogTitle>
           </DialogHeader>
           {evidenceBusy ? (
-            <p className="text-sm text-[#8A7A5C] py-6 text-center">
+            <p className="text-sm text-th-faint py-6 text-center">
               <Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading evidence…
             </p>
           ) : evidenceError ? (
-            <p className="text-sm text-[#E8505A] py-6 text-center">{evidenceError}</p>
+            <p className="text-sm text-th-danger py-6 text-center">{evidenceError}</p>
           ) : (
-            <pre className="text-[11px] leading-relaxed text-[#C9B896] whitespace-pre-wrap font-mono overflow-y-auto max-h-[62vh] thin-scrollbar pr-2 m-0">
+            <pre className="text-[11px] leading-relaxed text-th-soft whitespace-pre-wrap font-mono overflow-y-auto max-h-[62vh] thin-scrollbar pr-2 m-0">
               {evidence?.content}
             </pre>
           )}

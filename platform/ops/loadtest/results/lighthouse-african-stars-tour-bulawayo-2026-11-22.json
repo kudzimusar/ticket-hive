@@ -1,0 +1,75 @@
+{
+ "event": {
+  "slug": "african-stars-tour-bulawayo",
+  "city": "Bulawayo",
+  "kind": "tour",
+  "id": "evt_lh_byo_tour"
+ },
+ "door_list": {
+  "entries": 2500,
+  "sale_rights": 2500,
+  "revoked_or_refunded_fail_closed": 0
+ },
+ "show_day": {
+  "rights_eligible": 2500,
+  "admitted": 2271,
+  "duplicate_same_lane": 6,
+  "unknown_code_rejected": 2,
+  "scan_errors": 0,
+  "no_shows": 229
+ },
+ "closeout": {
+  "ok": true,
+  "event_id": "evt_lh_byo_tour",
+  "lanes": [],
+  "chains": [],
+  "exceptions": {
+   "total": 0,
+   "open": 0,
+   "adjudicated": 0
+  },
+  "totals": {
+   "expected": 0,
+   "admitted": 0,
+   "assisted_paper": 0,
+   "admitted_total": 0,
+   "within_manifest": true
+  }
+ },
+ "tie_out": {
+  "checked_in": 2271,
+  "admitted": 2271,
+  "exact": true
+ },
+ "settlement": {
+  "payments": {
+   "captured": 1005,
+   "refunded": 0
+  },
+  "sheet": {
+   "gross_captured_minor": 5649451,
+   "refunds_minor": 0,
+   "net_sales_minor": 5649451,
+   "fan_fees_minor": 401480,
+   "client_fees_minor": 150555,
+   "payments_margin_minor": 43430,
+   "platform_fees_minor": 595465,
+   "rail_fees_minor": 186041,
+   "vat_minor": 0,
+   "wht_minor": 75515,
+   "artist_payable_minor": 677260,
+   "venue_payable_minor": 250925,
+   "promoter_earned_minor": 3864245,
+   "payouts_executed_minor": 0,
+   "promoter_payable_minor": 3864245,
+   "identity_diff_minor": 0
+  },
+  "identity_ok": true
+ },
+ "conservation": {
+  "tiers": 3,
+  "violations": 0,
+  "sold": 2500
+ },
+ "wall_sec": 2
+}

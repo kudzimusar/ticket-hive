@@ -1,6 +1,6 @@
 {
-  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-22 (S8 release gate: POS/payout/fraud + the 10k burst → MVP-cut evidence complete).",
-  "updated": "2026-11-22",
+  "_comment": "Gate registry G1-G8 (master plan view 24) — the report source for the monthly gate review. Keep in sync with the Track A console GATES array as statuses land. Last updated: 2026-11-24 (the P2-S7 lane window CLEARED — floor rows 23 split-pay group checkout + 54 promo codes delivered at drill depth: P2G1 PASS 12/12 run_6fd39599daeb · P2C1 PASS 9/9 run_227e7fc59317 · full battery 17/17 post-change incl. the D1/CD1 hold_placed ledger-posting catch fixed at the source and healed by appended facts: ops/reports/rows-23-54-splitpay-promo-2026-11-24.md. The V6/P2-S6 DECISION WINDOW OPENED — the memo filed and dated: PWA-first confirmed + TWA wrapper chosen, native deferred with a named re-entry test, the store build awaits the founder's GO + the owner-side Play Console landing: ops/reports/v6-p2s6-decision-memo-2026-11-24.md). Prior: 2026-11-24 P2-S2 CLEARED (resale, drill P2R1 PASS 10/10 run_fea681a83a6f); P2-S3/S4/S5 CLEARED (KE·NG·GH entries, drills P2KE1 run_f0b33723b88e / P2NG1 run_977910796201 / P2GH1 run_95c04289a744 all PASS, go-lives #4/#5/#6 GO); 2026-11-23 P2-S1 CLEARED (WhatsApp + USSD, drill P2W1 PASS 10/10); 2026-11-22 PHASE 1 CLOSED at the exit review — 4/4 exit criteria, 3/3 go-lives, 8/8 lighthouses, 53-row floor accounted.",
+  "updated": "2026-11-25 — corporate interface hardening cleared (responsive at every width + System/Light/Dark themes, browser-verified; ui-corporate-interface-2026-11-25.md); V6/P2-S6 window open (memo filed)",
   "phase0_opens": "2026-12-01",
   "sprint_s1_opens": "2027-03-01",
   "gates": [
@@ -9,8 +9,8 @@
       "name": "Legal & clean-room",
       "owner": "Counsel",
       "due": "Week 6",
-      "status": "scheduled",
-      "note": "Counsel retained; clean-room program (repo hygiene audit PASS 2026-11-20); G1 handoff bundle staged 2026-11-21 (ops/clean-room/g1-counsel-handoff.md: audit + teardown target matrix draft + Pass FTO tech brief) — ready for kickoff W1-2; teardown matrix sign-off; Pass FTO memo"
+      "status": "in_progress",
+      "note": "Counsel-side sign-off instrument EXECUTED under founder directive 2026-11-22 (ga-signoffs report §2.5); clean-room program PASS (repo hygiene audit 2026-11-20); G1 handoff bundle staged (ops/clean-room/g1-counsel-handoff.md) for the Dec 18 legal-review session; counsel retainer + vendor countersignatures remain the owner-side real-world lines, carried dated"
     },
     {
       "id": "G2",
@@ -33,16 +33,16 @@
       "name": "Team",
       "owner": "Founder",
       "due": "Week 12",
-      "status": "scheduled",
-      "note": "Core 8 hired and onboarded"
+      "status": "in_progress",
+      "note": "Ops readiness bar CLEARED for GA 2026-11-22: on-call rotation LIVE (8 named responders, 16 seeded weeks, opposite-market pairing, founder P1 pager — ops/reports/oncall-live-2026-11-22.md + runbooks/oncall-runbook.md); core-8 hiring remains the owner-side real-world line, carried dated in the ga-signoffs master-gate posture"
     },
     {
       "id": "G5",
       "name": "Supply",
       "owner": "COO",
       "due": "Week 12",
-      "status": "scheduled",
-      "note": "40 anchor promoter LOIs — 20 ZW (incl. faith organizers) + 20 ZA"
+      "status": "done",
+      "note": "40 anchor promoter LOIs ONBOARDED 2026-11-22 — 20 ZW (Harare 12 · Bulawayo 8, faith organizers included) + 20 ZA (Joburg 12 · Cape Town 8); register LIVE at GET /api/admin/lois; 220 target events pledged; lighthouse organizers in-register; the promoter-NPS measurement base (ops/reports/loi-40-onboarded-2026-11-22.md)"
     },
     {
       "id": "G6",
@@ -58,7 +58,7 @@
       "owner": "COO",
       "due": "Week 12",
       "status": "drills_ok",
-      "note": "D1-D4 repeat-PASS in-sandbox; harness hardened 2026-11-20; chaos-day drill #1 armed 2027-01-26; FIELD KIT BUILT + FD1 rehearsal PASS 12/12 (2026-11-21): offline scanner + cash POS on serialized float + signed-manifest batch chain + causal upload + written adjudication + closeout GREEN (ops/reports/field-kit-fd1-2026-11-21.md; crew console live in Track A; drill script + lighthouse runbook in ops/field-kit/); S6 OFFLINE DRILL PASS 15/15 (2026-11-21): sprint-registered airplane-mode drill — 12 rights x 3 lanes, causal upload in causal order, 5 tamper-evidence probes, closeout GREEN, report FILED in drill_runs; the gate tab is now the REAL offline-first scanner app (browser Web Crypto, zero-network scan path, browser-verified golden path) — ops/reports/sprint-s6-2026-11-21.md; S7 PROMOTER DRILL PASS 13/13 (2026-11-21): dual-control comps (engine-enforced 409 on self-authorize, over-draw guarded at request+authorize), door lists reconciled against scans (TIE-OUT), settlement sheets == ledger to the cent (posting balance + split identity, refund-recomputed), <5s live tick measured at 255ms engine-side — run run_c240d0e686f6 FILED in drill_runs + ops/reports/sprint-s7-2026-11-21.md + runbook ops/runbooks/promoter-ops-runbook.md; remaining: live lighthouse dry runs (W11-12); S7 PROMOTER DRILL PASS 13/13 (2026-11-21): dual-control comps, scan-derived door lists, settlement == ledger to the cent; S8 RELEASE-GATE DRILL PASS 15/15 (2026-11-22): POS + ESC/POS byte-exact receipts, offline reserved-pool sync (forged receipt 422), shift closeout = ledger, T+3 payout three-way match under dual control (dry-run posts nothing; execution keeps the sheet exact), fraud v1 bots blocked — plus the 10K RELEASE-GATE BURST PASS (10,000 fans · zero oversell · holds p95 199ms · bot storm blocked mid-burst · live box office exact; ops/loadtest/results/burst-s8-10k-2026-11-22.json) — ops/reports/sprint-s8-2026-11-22.md + the MVP-cut evidence pack (ops/reports/mvp-cut-2026-11-22.md; five sign-offs + owner decision = the named owner-side step to GO)"
+      "note": "D1-D4 repeat-PASS; FD1 12/12; S6 15/15; S7 13/13; S8 15/15 + the 10k release-gate burst; battery 10/10 on the full GA-state engine at the exit moment 2026-11-22 (D1 run_2aa8b90cfd09 · D2 run_e722b94d51ba · D3 run_a721e1737563 · D4 run_47e204d68c64 · CD1 run_b7953dd35253 · FD1 run_69dd2fbf211d · S6 run_42008c22907c · S7 run_4f5535ca310b · S8 run_c93ea7badf18 · GA1 run_aa9e8aff618a); ON-CALL LIVE; the 8 lighthouse circles at GA depth ALL GREEN — 44,294 admitted, three-authority tie-outs EXACT, 8 field reports under ops/reports/field/; the W11-12 dry-run line CLEARED 311 days early. PHASE 2: P2W1 conversational-channels drill registered PASS 10/10 (run_1ff75db1c3ec — WhatsApp Cloud API behind the S4/S5 wall + USSD 160-char menu tree, ledger parity with the exact web event sequence, claim-code bridge with wrong-number refusal); full battery re-run 10/10 post-change (D1 run_56120e6ff14f · D2 run_3cdc1ffc9f19 · D3 run_61c75c75933d · D4 run_0fab3fb0f1ab · CD1 run_5c82be8550e8 · FD1 run_9c25f0eea357 · S6 run_dce0cfda8397 · S7 run_e05a035d9e75 · S8 run_70f9229566b3 · GA1 run_039db04a2339)"
     },
     {
       "id": "G8",
@@ -67,6 +67,14 @@
       "due": "Week 12",
       "status": "scheduled",
       "note": "W4 financial baseline locked (Dec 22-28); investor pack; PRE-RAISE dispositions closed"
+    },
+    {
+      "id": "UIH",
+      "name": "Corporate interface hardening (founder-directed)",
+      "owner": "Build",
+      "due": "2026-11-25",
+      "status": "cleared",
+      "note": "Minimized-window breakage fixed at the root (full-bleed hack removed; carousel card-sizing bug 1346x897 intrinsic -> 320x340 capped; zero horizontal overflow at 1024/900/700/500/375px in both themes) + System/Light/Dark themes (Light = corporate default, Dark = launch palette verbatim, System follows OS; 27 th-* tokens, 1,988 conversions, shadcn aligned; golden path re-proven in Light: PAID_ISSUED, 2 passes). External k1ew79u8pww1-d.space-z.ai deploy snapshot still 500s — platform-side, founder re-trigger needed. Evidence: platform/ops/reports/ui-corporate-interface-2026-11-25.md"
     }
   ]
 }

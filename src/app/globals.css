@@ -12,128 +12,215 @@
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-outfit), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
+
+  /* shadcn tokens (aligned with the TicketHive palette in both themes) */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* ── TicketHive semantic palette ────────────────────────────────────────
+   * Three-way theme system (founder directive, 2026-11-25):
+   *   Light  = the corporate business theme (white, warm neutrals, deep gold)
+   *   Dark   = the original launch palette, kept verbatim
+   *   System = follows the OS via next-themes
+   * Raw values live in :root (light) and .dark/.th-photo below; these
+   * registrations turn them into first-class utilities (bg-th-bg,
+   * text-th-ink, border-th-line, …) that re-resolve instantly on theme
+   * switch. `.th-photo` pins the dark values inside cinematic photo
+   * overlays so image scrims stay legible in the light theme too. */
+  --color-th-bg: var(--th-bg);            /* page background */
+  --color-th-deep: var(--th-deep);        /* deep bands: footer, trust strip */
+  --color-th-surface: var(--th-surface);  /* card surface */
+  --color-th-sunken: var(--th-sunken);    /* recessed: skeletons, date chips */
+  --color-th-pill: var(--th-pill);        /* raised neutral pills */
+  --color-th-ink: var(--th-ink);          /* primary text */
+  --color-th-soft: var(--th-soft);        /* secondary text */
+  --color-th-muted: var(--th-muted);      /* tertiary text */
+  --color-th-faint: var(--th-faint);      /* labels, eyebrows, captions */
+  --color-th-ghost: var(--th-ghost);      /* faintest text, placeholders */
+  --color-th-line: var(--th-line);        /* hairlines, borders, dividers */
+  --color-th-gold: var(--th-gold);        /* gold as text/icon (contrast-safe) */
+  --color-th-gold-fill: var(--th-gold-fill);   /* gold as fill (both themes) */
+  --color-th-gold-strong: var(--th-gold-strong); /* hover fill */
+  --color-th-on-gold: var(--th-on-gold);  /* text on gold fills */
+  --color-th-eyebrow: var(--th-eyebrow);  /* tiny gold-brown uppercase labels */
+  --color-th-ok: var(--th-ok);            /* success text/border */
+  --color-th-ok-fill: var(--th-ok-fill);  /* success fill (dark text on it) */
+  --color-th-ok-soft: var(--th-ok-soft);  /* softened success text */
+  --color-th-warn: var(--th-warn);        /* warning text/border */
+  --color-th-warn-fill: var(--th-warn-fill);
+  --color-th-warn-soft: var(--th-warn-soft);
+  --color-th-danger: var(--th-danger);    /* danger text/border */
+  --color-th-danger-fill: var(--th-danger-fill);
+  --color-th-danger-soft: var(--th-danger-soft);
+  --color-th-chrome: var(--th-chrome);        /* translucent header bar */
+  --color-th-chrome-soft: var(--th-chrome-soft);
+  --color-th-panel: var(--th-panel);      /* translucent control panels */
+  --color-th-tile: var(--th-tile);        /* recessed translucent tiles (console stats) */
+  --color-th-tile-soft: var(--th-tile-soft);
 }
 
 :root {
   --font-geist-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font-geist-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+
+  /* ── Light: the corporate theme (white, business, warm-neutral) ─────── */
+  --th-bg: #ffffff;
+  --th-deep: #f8f6f1;
+  --th-surface: #ffffff;
+  --th-sunken: #f4f1e9;
+  --th-pill: #f1ede2;
+  --th-ink: #211a10;
+  --th-soft: #57503f;
+  --th-muted: #6e6754;
+  --th-faint: #867c60;
+  --th-ghost: #a29a85;
+  --th-line: #e7e2d4;
+  --th-gold: #8a6d00;
+  --th-gold-fill: #f6c453;
+  --th-gold-strong: #e9bc3f;
+  --th-on-gold: #221a12;
+  --th-eyebrow: #8f7414;
+  --th-ok: #0e7a5e;
+  --th-ok-fill: #2e9c83;
+  --th-ok-soft: #3e8570;
+  --th-warn: #9a5300;
+  --th-warn-fill: #e8821e;
+  --th-warn-soft: #9a5300;
+  --th-danger: #b9323a;
+  --th-danger-fill: #e8505a;
+  --th-danger-soft: #a3363e;
+  --th-chrome: rgba(255, 255, 255, 0.94);
+  --th-chrome-soft: rgba(255, 255, 255, 0.85);
+  --th-panel: rgba(255, 255, 255, 0.97);
+  --th-tile: rgba(34, 26, 18, 0.04);
+  --th-tile-soft: rgba(34, 26, 18, 0.025);
+
+  /* shadcn tokens — light */
+  --background: #ffffff;
+  --foreground: #211a10;
+  --card: #ffffff;
+  --card-foreground: #211a10;
+  --popover: #ffffff;
+  --popover-foreground: #211a10;
+  --primary: #211a10;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f1e9;
+  --secondary-foreground: #211a10;
+  --muted: #f4f1e9;
+  --muted-foreground: #6e6754;
+  --accent: #f1ede2;
+  --accent-foreground: #241b08;
+  --destructive: #d2444c;
+  --border: #e7e2d4;
+  --input: #e7e2d4;
+  --ring: #d9ae3e;
+}
+
+/* ── Dark: the original launch palette, kept verbatim ────────────────────
+ * `.th-photo` pins the same values inside photo-overlay subtrees so the
+ * cinematic hero, event imagery and pass art stay dark-legible in the
+ * light theme too (photo treatments are theme-independent by design). */
+.dark,
+.th-photo {
+  --th-bg: #221a12;
+  --th-deep: #1a140d;
+  --th-surface: #2a2117;
+  --th-sunken: #241b12;
+  --th-pill: #3a2e1e;
+  --th-ink: #faf5ec;
+  --th-soft: #c9b896;
+  --th-muted: #a89878;
+  --th-faint: #8a7a5c;
+  --th-ghost: #6e6148;
+  --th-line: #3a2e1e;
+  --th-gold: #f6c453;
+  --th-gold-fill: #f6c453;
+  --th-gold-strong: #ffd97a;
+  --th-on-gold: #221a12;
+  --th-eyebrow: #c9a96a;
+  --th-ok: #2e9c83;
+  --th-ok-fill: #2e9c83;
+  --th-ok-soft: #8fbfac;
+  --th-warn: #e8821e;
+  --th-warn-fill: #e8821e;
+  --th-warn-soft: #f2c48d;
+  --th-danger: #e8505a;
+  --th-danger-fill: #e8505a;
+  --th-danger-soft: #f0a8ac;
+  --th-chrome: rgba(34, 26, 18, 0.95);
+  --th-chrome-soft: rgba(34, 26, 18, 0.85);
+  --th-panel: rgba(26, 20, 13, 0.95);
+  --th-tile: rgba(34, 26, 18, 0.6);
+  --th-tile-soft: rgba(34, 26, 18, 0.4);
+
+  /* shadcn tokens — dark (also pinned inside .th-photo so shadcn-built
+   * controls — Buttons, Dialogs, Badges — render dark-style on pass art
+   * and cinematic bands in the light theme too) */
+  --background: #221a12;
+  --foreground: #faf5ec;
+  --card: #2a2117;
+  --card-foreground: #faf5ec;
+  --popover: #2a2117;
+  --popover-foreground: #faf5ec;
+  --primary: #faf5ec;
+  --primary-foreground: #221a12;
+  --secondary: #2a2117;
+  --secondary-foreground: #faf5ec;
+  --muted: #241b12;
+  --muted-foreground: #a89878;
+  --accent: #2a2117;
+  --accent-foreground: #faf5ec;
+  --destructive: #e8505a;
+  --border: #3a2e1e;
+  --input: #3a2e1e;
+  --ring: #f6c453;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  /* (shadcn dark tokens live in the .dark/.th-photo block above) */
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-th-bg text-th-ink;
   }
 }
 
 /* TicketHive ops console — thin amber scrollbars for ticker strips and
-   evidence panels (kept subtle on the dark console palette). */
+   evidence panels (subtle on dark chrome, sand on light). */
 .thin-scrollbar::-webkit-scrollbar {
   height: 6px;
   width: 6px;
@@ -142,13 +229,13 @@
   background: transparent;
 }
 .thin-scrollbar::-webkit-scrollbar-thumb {
-  background: #6e6148;
+  background: var(--th-ghost);
   border-radius: 3px;
 }
 .thin-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #8a7a5c;
+  background: var(--th-faint);
 }
 .thin-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: #6e6148 transparent;
+  scrollbar-color: var(--th-ghost) transparent;
 }

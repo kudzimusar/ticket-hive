@@ -16,7 +16,7 @@ import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
 import { appendEvent, checkInvariants, reconcile, reconcileDay, reconDays, fileReconRun, replay, splitsExactness } from "./ledger";
-import { createIntent, issueRefund, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
+import { issueRefund, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
 import {
   displayCode, displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
@@ -25,13 +25,39 @@ import { CompsError, decideComp, doorList, listCompRequests, promoterPulse, requ
 import { SettlementError, settlementExactness, settlementSheet } from "./settlement";
 import { posReceipt, posSale as posSaleCore, posShiftClose, posShiftOpen, posShiftStatus, PosError } from "./pos";
 import { approvePayout, listPayouts, payoutMetrics, preparePayout, PayoutError } from "./payout";
-import { checkOrderFraud, checkOrderVelocity, enqueueReview, fraudMetrics, fraudQueue, recordCaptchaAttempt, resolveReview } from "./fraud";
+import { checkOrderVelocity, fraudMetrics, fraudQueue, resolveReview } from "./fraud";
 import { DRILL_CATALOG, runDrill } from "./drills";
-
-const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
-const PAYMENT_TTL_SECS = 1800; // 30 minutes (view 12)
-const WAITING_ROOM_THRESHOLD = 12; // bounded admission to origin (view 14 S3)
-const PER_TOKEN_LIMIT = 4; // per payment token, per tier (view 14 S3)
+// P2-S1 (view 32): the ONE order state machine — the web routes and the
+// conversational channels (channels.ts) share these exact functions.
+import {
+  admitQueue, createOrder, holdSeats, startPayment, orderView,
+  HOLD_TTL_SECS, PAYMENT_TTL_SECS, WAITING_ROOM_THRESHOLD, PER_TOKEN_LIMIT,
+} from "./order-core";
+// P2-S1: the conversational surface — WhatsApp Cloud API + USSD on the same
+// order path, behind the same signature-wall discipline.
+import {
+  verifyWhatsAppChallenge, receiveWhatsApp, simulateWhatsAppInbound, ussdTurn,
+  redeemClaim, listSessions, transcript, channelMetrics,
+} from "./channels";
+// P2-S2: the resale marketplace surface (listing → capped-price sale →
+// reissue) — one money path with the primary (same rails, same wall)
+import {
+  marketplaceFeed, myListings, listRight, cancelListing, reserveListing,
+  quoteForListing, resaleMetrics, sweepResaleReservations,
+} from "./resale";
+// P2-S7 (floor row 54): promo codes + discounts — event-scoped instruments
+// with real budgets, per-fan limits and an explicit funding party
+import {
+  createPromo, ensureDemoPromoCodes, listPromos, promoMetrics, PromoAdminError,
+  validatePromo, promoPreview, releasePromoRedemptions, type PromoCheck,
+} from "./promo";
+// P2-S7 (floor row 23): split-pay group checkout — one order, one atomic
+// hold, per-payer shares on their own rails; fail-closed until complete
+import {
+  createGroupOrder, groupMetrics, groupView, holdGroupSeats, payShare,
+  shareById, shareView, sweepGroupWindows, backfillGroupHoldPlacedEvents,
+  GROUP_MIN_QTY, GROUP_MAX_QTY, MAX_SHARES, GROUP_WINDOW_SECS,
+} from "./group";
 
 /* ---------------- helpers ---------------- */
 
@@ -69,38 +95,14 @@ function publicEvent(row: any) {
   };
 }
 
-function orderView(orderId: string) {
-  const order = db.query("SELECT * FROM orders WHERE id = ?").get(orderId) as any;
-  if (!order) return null;
-  const hold = db.query("SELECT * FROM holds WHERE order_id = ?").get(orderId) as any;
-  const intent = db.query("SELECT id, rail, provider_txn_id, state, amount_minor, ccy, created_at FROM intents WHERE order_id = ? ORDER BY created_at DESC LIMIT 1").get(orderId) as any;
-  const rights = (db.query("SELECT id, status, holder_label FROM admission_rights WHERE order_id = ?").all(orderId) as any[]);
-  const event = db.query("SELECT slug, title, market, currency, venue, city, starts_at, cover FROM events WHERE id = ?").get(order.event_id) as any;
-  return {
-    order_id: order.id,
-    correlation_id: order.correlation_id,
-    state: order.state,
-    qty: order.qty,
-    total_minor: order.total_minor,
-    quote: order.quote_json ? JSON.parse(order.quote_json) : null,
-    hold: hold ? { id: hold.id, expires_at: hold.expires_at, state: hold.state } : null,
-    intent: intent ?? null,
-    payment_expires_at: order.state === "PAYMENT_PENDING" && intent
-      ? new Date(new Date(intent.created_at).getTime() + PAYMENT_TTL_SECS * 1000).toISOString()
-      : null,
-    passes: rights.map((r) => ({ right_id: r.id, status: r.status, holder_label: r.holder_label })),
-    event,
-    created_at: order.created_at,
-    updated_at: order.updated_at,
-  };
-}
-
 /* ---------------- background jobs ---------------- */
 
-/** TTL reclaim sweep — fires exactly once per hold (view 10). */
+/** TTL reclaim sweep — fires exactly once per hold (view 10). P2-S7: an
+ * expiring order also releases its promo code's held budget slot (the hold
+ * pattern for codes — a dead order must not keep spending a code). */
 function sweepExpired() {
   const expired = db
-    .query("SELECT h.*, o.state AS order_state FROM holds h JOIN orders o ON o.id = h.order_id WHERE h.state = 'ACTIVE' AND h.expires_at <= ?")
+    .query("SELECT h.*, o.state AS order_state, o.kind AS order_kind FROM holds h JOIN orders o ON o.id = h.order_id WHERE h.state = 'ACTIVE' AND h.expires_at <= ?")
     .all(now()) as any[];
   for (const hold of expired) {
     const tx = db.transaction(() => {
@@ -110,68 +112,13 @@ function sweepExpired() {
       if (hold.order_state === "HELD" || hold.order_state === "PAYMENT_PENDING") {
         db.run("UPDATE orders SET state = 'EXPIRED', updated_at = ? WHERE id = ?", [now(), hold.order_id]);
       }
+      releasePromoRedemptions(hold.order_id);
     });
     try {
       tx();
     } catch (e) {
       console.error("[sweep] error", e);
     }
-  }
-}
-
-/** Waiting-room admission — Smart Queue class (view 14 S3 / view 28 row).
- *
- * THREE bounds, all required:
- * 1. CONCURRENT ACTIVE holds ≤ WAITING_ROOM_THRESHOLD — the origin transaction
- *    path never runs wide (first implementation gated only this and stranded a
- *    10k queue: the 1s tick admitted ≤ threshold/s → 14-minute drain).
- * 2. ADMISSION RATE ≤ ADMIT_RATE_PER_SEC (token bucket) — the origin request
- *    path never runs hot (second implementation refilled per-event with no
- *    meter: the whole crowd hit origin at once → holds p95 7.5s on a 2-core
- *    node). The bucket meters what the edge queue page would meter in
- *    production; event-driven refills (capture / sold-out / limit) draw from
- *    the same bucket, so they can pump but not stampede.
- * 3. RANDOMIZED ENTRY (S3, view 28: "Randomized entry") — admission order is
- *    the lottery_key, NOT arrival order: bots gain nothing by arriving first.
- *    Admission also requires per-order TIER HEADROOM (t.remaining ≥ o.qty):
- *    once the house is fully held, admissions pause and the queue waits for
- *    TTL reclaim instead of burning origin slots on guaranteed 409s. */
-const ADMIT_RATE_PER_SEC = 40; // origin-sustainable admission rate (sandbox-calibrated)
-const ADMIT_BURST = 80;
-const admitBucket = { tokens: ADMIT_BURST, last: Date.now() };
-
-function admitQueue() {
-  const nowMs = Date.now();
-  admitBucket.tokens = Math.min(ADMIT_BURST, admitBucket.tokens + ((nowMs - admitBucket.last) / 1000) * ADMIT_RATE_PER_SEC);
-  admitBucket.last = nowMs;
-  const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
-  const slots = Math.min(Math.floor(admitBucket.tokens), Math.max(0, WAITING_ROOM_THRESHOLD - activeHolds));
-  if (slots <= 0) return;
-  // lottery order + tier headroom in one pass — no pointless origin admissions.
-  // CLAIM-AWARE: within a batch, each admitted fan's qty is deducted from the
-  // tier's visible headroom, so a 12-slot batch against 5 remaining seats
-  // admits ~5 fans, not 12 (the rest would only race to a 409 at origin —
-  // found in the S3 5k run: 474 sold-out-after-admit from batch races).
-  const waiting = db
-    .query(`SELECT qt.id, qt.order_id, o.tier_id AS tier_id, o.qty AS qty, t.remaining AS remaining
-            FROM queue_tickets qt
-            JOIN orders o ON o.id = qt.order_id
-            JOIN tiers t ON t.id = o.tier_id
-            WHERE qt.state = 'WAITING' AND t.remaining >= o.qty
-            ORDER BY qt.lottery_key LIMIT ?`)
-    .all(slots * 3) as { id: string; order_id: string; tier_id: string; qty: number; remaining: number }[];
-  const claims = new Map<string, number>();
-  for (const ticket of waiting) {
-    if (admitBucket.tokens < 1) break;
-    const claimed = claims.get(ticket.tier_id) ?? 0;
-    if (ticket.remaining - claimed < ticket.qty) continue;
-    claims.set(ticket.tier_id, claimed + ticket.qty);
-    const tx = db.transaction(() => {
-      db.run("UPDATE queue_tickets SET state = 'ADMITTED', admitted_at = ? WHERE id = ?", [now(), ticket.id]);
-      db.run("UPDATE orders SET state = 'NEW', updated_at = ? WHERE id = ? AND state = 'NEW'", [now(), ticket.order_id]);
-    });
-    tx();
-    admitBucket.tokens -= 1;
   }
 }
 
@@ -234,6 +181,8 @@ setInterval(() => {
   try {
     sweepExpired();
     sweepSoldOutQueues();
+    sweepResaleReservations();
+    sweepGroupWindows(); // P2-S7: the split-pay collection windows (unwind on lapse)
     admitQueue();
     fileDailyRecon();
   } catch (e) {
@@ -310,13 +259,23 @@ route("GET", "/api/captcha", () => {
 
 /* -- pricing -- */
 
-route("POST", "/api/pricing/preview", ({ body }) => {
+route("POST", "/api/pricing/preview", ({ body, user }) => {
   const event = db.query("SELECT * FROM events WHERE slug = ? OR id = ?").get(body?.slug ?? body?.event_id, body?.slug ?? body?.event_id) as any;
   if (!event) return err("NOT_FOUND", "event not found", 404);
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
   if (!tier) return err("NOT_FOUND", "tier not found", 404);
   const railId = (body.rail ?? railsForMarket(event.market)[0].id) as RailId;
-  const q = quote(event.market, railId, tier.price_minor, Math.max(1, Math.min(4, Number(body.qty ?? 1))));
+  const qty = Math.max(1, Math.min(10, Number(body.qty ?? 1)));
+  // P2-S7: an optional promo_code prices the preview honestly — the full
+  // battery (budget + window + scope; per-fan when signed in) runs before a
+  // cent is shown, and the refusal names itself
+  let basis: import("./pricing").PromoBasis | undefined;
+  if (body?.promo_code) {
+    const check = validatePromo(event.id, tier.price_minor, qty, String(body.promo_code), user?.id ?? null);
+    if (!check.ok) return err(check.code, check.message, check.status);
+    basis = check.value.basis;
+  }
+  const q = quote(event.market, railId, tier.price_minor, qty, basis);
   return json({ quote: q, rail: railId, formatted: { total: formatMinor(q.total, q.ccy) } });
 });
 
@@ -324,47 +283,21 @@ route("POST", "/api/pricing/preview", ({ body }) => {
 
 route("POST", "/api/orders", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
-  const event = db.query("SELECT * FROM events WHERE slug = ?").get(body?.slug) as any;
-  if (!event) return err("INVALID_EVENT", "event not found", 400);
-  const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
-  if (!tier) return err("INVALID_EVENT", "tier not found", 400);
-  const qty = Math.max(1, Math.min(tier.per_order_limit, Number(body?.qty ?? 1)));
-  // fraud v2 screen (GA): v1 blocklist/velocity + per-event cap + device-family
-  // scoring — weak composite evidence flags for review, strong blocks; POS is
-  // the supervised staff path and never lands here
-  const deviceToken = String(body?.device_token ?? "anon");
-  const fingerprint = body?.fingerprint ? String(body.fingerprint).slice(0, 128) : null;
-  const fraud = checkOrderFraud(deviceToken, fingerprint, event.id);
-  if (!fraud.ok) {
-    const status = fraud.reason === "BLOCKED" ? 403 : 429;
-    const code = fraud.reason === "PER_EVENT_CAP" ? "FRAUD_PER_EVENT_CAP" : fraud.reason === "FINGERPRINT" ? "FRAUD_FINGERPRINT" : fraud.reason === "BLOCKED" ? "FRAUD_BLOCKED" : "FRAUD_VELOCITY";
-    return err(code, fraud.detail, status);
+  // P2-S1 (view 32): the web surface renders the ONE order state machine
+  // (order-core.ts) — the conversational channels call the same functions.
+  const result = createOrder(user, {
+    slug: body?.slug,
+    tier_id: body?.tier_id,
+    qty: body?.qty,
+    device_token: body?.device_token,
+    fingerprint: body?.fingerprint,
+    promo_code: body?.promo_code ?? null,
+  });
+  if (!result.ok) return err(result.code, result.message, result.status);
+  if (result.queued) {
+    return json({ queued: true, queue_ticket_id: result.queue_ticket_id, position: result.position, order_id: result.order_id, fraud_flagged: result.fraud_flagged }, 202);
   }
-  // waiting room: bounded admission to origin (view 14 S3)
-  const activeHolds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE state = 'ACTIVE'").get() as { c: number }).c;
-  const orderId = `ord_${randomBytes(8).toString("hex")}`;
-  const correlationId = `corr_${randomBytes(8).toString("hex")}`;
-  const queueDepth = (db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c;
-  // Smart Queue: once anyone is waiting, everyone lines up — no direct
-  // admission past a formed queue (the crowd never stampedes origin; the
-  // token bucket meters entry). Quiet system (no queue, holds under
-  // threshold) → direct admission, the normal one-fan journey.
-  if (activeHolds >= WAITING_ROOM_THRESHOLD || queueDepth > 0) {
-    const position = ((db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c) + 1;
-    db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-      [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now()]);
-    const ticketId = `qt_${randomBytes(6).toString("hex")}`;
-    // randomized entry (view 28): the entry number is informational; admission
-    // order is the private lottery key — arrival order ≠ admission order
-    db.run("INSERT INTO queue_tickets (id, order_id, event_id, state, position, enqueued_at, lottery_key) VALUES (?,?,?,?,?,?,?)",
-      [ticketId, orderId, event.id, "WAITING", position, now(), Math.random()]);
-    if (fraud.flagged) enqueueReview(orderId, deviceToken, fingerprint, fraud.score, fraud.signals);
-    return json({ queued: true, queue_ticket_id: ticketId, position, order_id: orderId, fraud_flagged: fraud.flagged }, 202);
-  }
-  db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-    [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now()]);
-  if (fraud.flagged) enqueueReview(orderId, deviceToken, fingerprint, fraud.score, fraud.signals);
-  return json({ queued: false, order: orderView(orderId), fraud_flagged: fraud.flagged }, 201);
+  return json({ queued: false, order: result.order, fraud_flagged: result.fraud_flagged }, 201);
 });
 
 route("GET", "/api/queue/:id", ({ params }) => {
@@ -411,48 +344,13 @@ route("GET", "/api/queue/:id", ({ params }) => {
 
 route("POST", "/api/holds", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
-  const order = db.query("SELECT * FROM orders WHERE id = ?").get(body?.order_id) as any;
-  if (!order) return err("NOT_FOUND", "order not found", 404);
-  if (order.state !== "NEW" && order.state !== "HELD") return err("INVALID_STATE", `cannot hold from ${order.state}`, 409);
-  // captcha gate
-  const captcha = db.query("SELECT * FROM captcha WHERE id = ?").get(body?.captcha_id) as any;
-  if (!captcha || captcha.used || captcha.answer !== String(body?.captcha_answer ?? "").trim()) {
-    // fraud v1 (S8): wrong answers on one challenge are counted — three =
-    // scripted guessing, the challenge is invalidated + filed
-    if (captcha && !captcha.used) recordCaptchaAttempt(captcha.id, order.device_token, false);
-    return err("CAPTCHA_FAILED", "captcha gate failed (view 12)", 400);
-  }
-  // per-payment-token purchase limit (view 14 S3)
-  const already = (db
-    .query("SELECT COALESCE(SUM(h.qty),0) AS c FROM holds h JOIN orders o ON o.id = h.order_id WHERE o.device_token = ? AND h.tier_id = ? AND h.state IN ('ACTIVE','CONSUMED')")
-    .get(order.device_token, order.tier_id) as { c: number }).c;
-  if (already + order.qty > PER_TOKEN_LIMIT) {
-    admitQueue(); // limit rejection frees an origin slot — refill admission
-    return err("LIMIT_EXCEEDED", `per-payment-token limit is ${PER_TOKEN_LIMIT} per tier`, 429);
-  }
-  // atomic reserve — oversell impossible by construction (zero oversell, view 16)
-  const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [order.qty, order.tier_id, order.qty]);
-  if (res.changes === 0) {
-    admitQueue(); // sold-out attempt freed nothing at origin — refill admission (event-driven pump)
-    return err("SOLD_OUT", "insufficient inventory — hold rejected, zero oversell invariant", 409);
-  }
-
-  const holdId = `hold_${randomBytes(8).toString("hex")}`;
-  const expiresAt = new Date(Date.now() + HOLD_TTL_SECS * 1000).toISOString();
-  const fencingToken = Date.now();
-  const railId = (body?.rail ?? null) as RailId | null;
-  const q = railId
-    ? quote(order.market ?? (db.query("SELECT market FROM events WHERE id = ?").get(order.event_id) as any).market, railId, (db.query("SELECT price_minor FROM tiers WHERE id = ?").get(order.tier_id) as any).price_minor, order.qty)
-    : null;
-  const tx = db.transaction(() => {
-    db.run("UPDATE captcha SET used = 1 WHERE id = ?", [captcha.id]);
-    db.run("INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-      [holdId, order.id, order.event_id, order.tier_id, order.qty, "ACTIVE", fencingToken, expiresAt, now()]);
-    db.run("UPDATE orders SET state = 'HELD', updated_at = ? WHERE id = ?", [now(), order.id]);
-    appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: order.id, seats: Array.from({ length: order.qty }, (_, i) => `${order.tier_id}#${i + 1}`), expires_at: expiresAt });
+  const result = holdSeats(user, {
+    order_id: body?.order_id,
+    captcha_id: body?.captcha_id,
+    captcha_answer: body?.captcha_answer,
   });
-  tx();
-  return json({ order: orderView(order.id) }, 201);
+  if (!result.ok) return err(result.code, result.message, result.status);
+  return json({ order: result.order }, 201);
 });
 
 route("GET", "/api/orders/:id", ({ params }) => {
@@ -462,48 +360,61 @@ route("GET", "/api/orders/:id", ({ params }) => {
   return json({ order: view });
 });
 
-/** Fan's order history (My passes + receipts). */
+/** Fan's order history (My passes + receipts). P2-S1: conversational orders
+ * claimed on web/PWA (pass_claims) join the fan's own history — the claim is
+ * the hand-off from a phone number to a fan account (floor row 32).
+ * GA-scale hardening (found live in P2-S1 browser verification): the read is
+ * BOUNDED — at replay volume a fan's history hit ~21k orders and the
+ * response starved the fan surface; the 30 most recent own + 30 most recent
+ * claimed orders return, with an honest truncation summary. */
 route("GET", "/api/orders", ({ user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
-  const rows = db
-    .query("SELECT id FROM orders WHERE fan_user_id = ? ORDER BY created_at DESC")
+  const own = db
+    .query("SELECT id FROM orders WHERE fan_user_id = ? ORDER BY created_at DESC LIMIT 30")
     .all(user.id) as { id: string }[];
-  return json({ orders: rows.map((r) => orderView(r.id)) });
+  const claimed = db
+    .query("SELECT order_id FROM pass_claims WHERE claimed_by = ? AND state = 'CLAIMED' ORDER BY claimed_at DESC LIMIT 30")
+    .all(user.id) as { order_id: string }[];
+  const ownTotal = (db.query("SELECT COUNT(*) AS c FROM orders WHERE fan_user_id = ?").get(user.id) as { c: number }).c;
+  const claimedTotal = (db.query("SELECT COUNT(*) AS c FROM pass_claims WHERE claimed_by = ? AND state = 'CLAIMED'").get(user.id) as { c: number }).c;
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const id of [...own.map((r) => r.id), ...claimed.map((r) => r.order_id)]) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return json({
+    orders: ids.map((id) => orderView(id)).filter(Boolean),
+    summary: {
+      own_total: ownTotal,
+      claimed_total: claimedTotal,
+      returned: ids.length,
+      truncated: ownTotal > own.length || claimedTotal > claimed.length,
+    },
+  });
 });
 
 /* -- payments (view 11) -- */
 
 route("POST", "/api/payments/intents", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
-  const order = db.query("SELECT * FROM orders WHERE id = ?").get(body?.order_id) as any;
-  if (!order) return err("NOT_FOUND", "order not found", 404);
-  if (order.state !== "HELD") return err("INVALID_STATE", `payment intent requires HELD, got ${order.state}`, 409);
-  const event = db.query("SELECT * FROM events WHERE id = ?").get(order.event_id) as any;
-  const tier = db.query("SELECT * FROM tiers WHERE id = ?").get(order.tier_id) as any;
   const rail = body?.rail as RailId;
-  if (!railsForMarket(event.market).some((r) => r.id === rail)) {
-    return err("INVALID_RAIL", `rail ${rail} not available for market ${event.market}`, 400);
-  }
-  const q = quote(event.market, rail, tier.price_minor, order.qty);
-  const intent = createIntent(order.id, rail, q.total, q.ccy);
-  const tx = db.transaction(() => {
-    db.run("UPDATE orders SET state = 'PAYMENT_PENDING', total_minor = ?, quote_json = ?, updated_at = ? WHERE id = ?",
-      [q.total, JSON.stringify(q), now(), order.id]);
-    appendEvent({ kind: "payment_intent_created", intent_id: intent.intent_id, rail, provider_txn_id: intent.provider_txn_id, order_id: order.id, amount: q.total, ccy: q.ccy, idem_key: intent.idem_key });
-  });
-  tx();
+  const result = startPayment(user, body?.order_id, rail);
+  if (!result.ok) return err(result.code, result.message, result.status);
   return json({
     intent: {
-      intent_id: intent.intent_id,
-      provider_txn_id: intent.provider_txn_id,
+      intent_id: result.intent.intent_id,
+      provider_txn_id: result.intent.provider_txn_id,
       rail,
-      amount_minor: q.total,
-      ccy: q.ccy,
-      capture_model: rail === "paynow" ? "redirect_poll" : "hosted_checkout",
-      sandbox_url: `/sandbox/${intent.intent_id}`,
+      amount_minor: result.intent.amount_minor,
+      ccy: result.intent.ccy,
+      capture_model: rail === "paynow" || rail === "mpesa" || rail === "momo" ? "redirect_poll" : "hosted_checkout",
+      sandbox_url: `/sandbox/${result.intent.intent_id}`,
     },
-    quote: q,
-    order: orderView(order.id),
+    quote: result.quote,
+    order: result.order,
   }, 201);
 });
 
@@ -526,7 +437,7 @@ route("POST", "/api/sandbox/pay", ({ body, user }) => {
 route("POST", "/api/webhooks/:rail", async ({ params, req, user }) => {
   void user;
   const rail = params.rail as RailId;
-  if (!["paynow", "paystack", "stripe", "paypal", "ozow"].includes(rail)) {
+  if (!["paynow", "paystack", "stripe", "paypal", "ozow", "mpesa", "flutterwave", "paystack_ng", "momo"].includes(rail)) {
     return err("UNKNOWN_RAIL", "unknown rail", 404);
   }
   const headers = Object.fromEntries(req.headers.entries());
@@ -568,6 +479,256 @@ route("POST", "/api/passes/:id/revoke", ({ params, body, user }) => {
   const ok = revokeRight(id, body?.reason ?? "ops");
   return ok ? json({ revoked: id }) : err("NOT_FOUND", "active pass not found", 404);
 });
+
+/* -- conversational channels (P2-S1 — WhatsApp Cloud API + USSD, view 32) -- */
+
+/** Meta webhook-verification handshake (onboarding GET). */
+route("GET", "/api/channels/whatsapp/webhook", ({ url }) => {
+  const r = verifyWhatsAppChallenge(url);
+  return json(r.body, r.status);
+});
+
+/** The SIGNED inbound webhook — raw-byte signature verification per the
+ * S4/S5 wall, wamid dedup, then the conversational core. Signature IS the
+ * auth (same contract as the PSP webhooks; no bearer token by design). */
+route("POST", "/api/channels/whatsapp/webhook", async ({ req }) => {
+  const rawBody = await req.text();
+  const headers = Object.fromEntries(req.headers.entries());
+  const r = receiveWhatsApp(headers, rawBody);
+  return json(r.body, r.status);
+});
+
+/** Sandbox phone: signs a Cloud-API-shaped payload and runs it through the
+ * real webhook entry (the wall included) — the drill + the console use this
+ * to play the fan's device (same role as the web sandbox PSP button). */
+route("POST", "/api/channels/whatsapp/simulate", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const r = simulateWhatsAppInbound(String(body?.phone ?? "+263771234567"), String(body?.text ?? ""));
+  return json(r.body, r.status);
+});
+
+/** USSD gateway turn (Econet/NetOne-shaped): the gateway key header is the
+ * auth; the session id is the gateway's lifecycle. */
+route("POST", "/api/channels/ussd", ({ body, req }) => {
+  const r = ussdTurn(
+    String(body?.session_id ?? body?.sessionId ?? ""),
+    String(body?.phone ?? body?.phoneNumber ?? ""),
+    String(body?.text ?? ""),
+    req.headers.get("x-gateway-key") ?? "",
+  );
+  return json(r.body, r.status);
+});
+
+/** Claim-code redemption (web/PWA): binds a conversational order to the
+ * claiming fan account; the phone that ordered must match (403 otherwise). */
+route("POST", "/api/channels/claim", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const r = redeemClaim(user, String(body?.code ?? ""), String(body?.phone ?? ""));
+  return json(r.body, r.status);
+});
+
+/** Ops: recent channel sessions (the console renders transcripts from these). */
+route("GET", "/api/channels/sessions", ({ url }) => {
+  const channel = url.searchParams.get("channel") ?? undefined;
+  const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 40)));
+  return json({ sessions: listSessions(channel && ["whatsapp", "ussd"].includes(channel) ? channel : undefined, limit) });
+});
+
+route("GET", "/api/channels/session/:id", ({ params }) => {
+  const t = transcript(params.id);
+  if (!t) return err("NOT_FOUND", "session not found", 404);
+  return json(t);
+});
+
+route("GET", "/api/channels/metrics", () => json(channelMetrics()));
+
+/* -- resale marketplace (P2-S2 — capped-price, ledger-exact) -- */
+
+/** The public marketplace feed: open LISTED listings, market/event filtered,
+ * all-in "from" price on the ask, the seller's masked label, the chain. */
+route("GET", "/api/resale/listings", ({ url, user }) => {
+  const feed = marketplaceFeed({
+    market: url.searchParams.get("market") ?? undefined,
+    event_slug: url.searchParams.get("event") ?? undefined,
+    viewerId: user?.id ?? null,
+  });
+  return json({ ...feed, policy: { cap_rule: "asking price capped at original face", note: "sellers may price below face; never above" } });
+});
+
+/** The seller's own listings (any state, most recent 50). */
+route("GET", "/api/resale/my-listings", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  return json(myListings(user));
+});
+
+/** All-in quote for buying one listing on a rail (face = ask). */
+route("POST", "/api/resale/quote", ({ body }) => {
+  const r = quoteForListing(String(body?.listing_id ?? ""), body?.rail as RailId);
+  if (!r.ok) return err(r.code, r.message, r.status);
+  return json({ quote: r.value.quote, listing: r.value.listing, formatted: { total: formatMinor(r.value.quote.total, r.value.quote.ccy) } });
+});
+
+/** List one held pass at an asking price ≤ face (the capped-price offer). */
+route("POST", "/api/resale/list", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const r = listRight(user, {
+    right_id: String(body?.right_id ?? ""),
+    ask_minor: Number(body?.ask_minor),
+    device_token: body?.device_token,
+  });
+  if (!r.ok) return err(r.code, r.message, r.status);
+  return json({ listing: r.value }, 201);
+});
+
+/** Delist (the pass re-admits at the gate the moment the listing lifts). */
+route("POST", "/api/resale/listings/:id/cancel", ({ params, body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const r = cancelListing(user, params.id, body?.reason ? String(body.reason) : undefined);
+  if (!r.ok) return err(r.code, r.message, r.status);
+  return json({ listing: r.value });
+});
+
+/** Reserve a listing (captcha-gated, fraud-screened, atomic — the resale
+ * hold). Returns the REAL resale order (state HELD) the intent path uses. */
+route("POST", "/api/resale/listings/:id/reserve", ({ params, body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const r = reserveListing(user, {
+    listing_id: params.id,
+    captcha_id: String(body?.captcha_id ?? ""),
+    captcha_answer: body?.captcha_answer as string | number,
+    device_token: body?.device_token,
+    fingerprint: body?.fingerprint,
+  });
+  if (!r.ok) return err(r.code, r.message, r.status);
+  return json({ listing: r.value.listing, order: r.value.order }, 201);
+});
+
+/** Ops/marketplace metrics (derived live: policy, listings, GMV, fees,
+ * seller payables — the console strip). */
+route("GET", "/api/resale/metrics", () => json(resaleMetrics()));
+
+/* -- P2-S7 (floor row 54): promo codes — validate, create, list, metrics -- */
+
+/** The public validation + preview: the itemized quote a fan would pay with
+ * the code, or the named refusal (never a silent no-discount). */
+route("POST", "/api/promos/validate", ({ body, user }) => {
+  const event = db.query("SELECT * FROM events WHERE slug = ?").get(body?.event_slug ?? body?.slug) as any;
+  if (!event) return err("NOT_FOUND", "event not found", 404);
+  const tier = body?.tier_id
+    ? (db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any)
+    : (db.query("SELECT * FROM tiers WHERE event_id = ? ORDER BY price_minor LIMIT 1").get(event.id) as any);
+  if (!tier) return err("NOT_FOUND", "tier not found", 404);
+  const qty = Math.max(1, Math.min(10, Math.floor(Number(body?.qty ?? 1))));
+  const check = validatePromo(event.id, tier.price_minor, qty, String(body?.code ?? ""), user?.id ?? null);
+  if (!check.ok) return err(check.code, check.message, check.status);
+  const railId = (body?.rail ?? railsForMarket(event.market)[0].id) as RailId;
+  const q = quote(event.market, railId, tier.price_minor, qty, check.value.basis);
+  const promo = check.value.promo;
+  return json({
+    ok: true,
+    promo: {
+      code: promo.code, kind: promo.kind, value: promo.value, funded_by: promo.funded_by,
+      discount_minor: check.value.discount_minor,
+      list_face_minor: tier.price_minor * qty,
+    },
+    quote: q,
+    formatted: { total: formatMinor(q.total, q.ccy), discount: formatMinor(check.value.discount_minor, q.ccy) },
+  });
+});
+
+/** Admin/promoter: create a code against one of the promoter's own events. */
+route("POST", "/api/promos", ({ body, user }) => {
+  if (!user || !checkRole(user, ["admin", "promoter", "staff"])) return err("UNAUTHORIZED", "admin/promoter only", 401);
+  try {
+    const { promo } = createPromo(user, body ?? {});
+    return json({ promo }, 201);
+  } catch (e) {
+    if (e instanceof PromoAdminError) return err(e.code, e.message, e.status);
+    return err("PROMO_CREATE_FAILED", e instanceof Error ? e.message : "failed", 500);
+  }
+});
+
+route("GET", "/api/promos", ({ url, user }) => {
+  if (!user || !checkRole(user, ["admin", "promoter", "staff"])) return err("UNAUTHORIZED", "admin/promoter only", 401);
+  const all = listPromos();
+  const eventSlug = url.searchParams.get("event_slug");
+  const mine = eventSlug
+    ? all.promos.filter((p) => p.event_slug === eventSlug)
+    : all.promos;
+  return json({ promos: mine });
+});
+
+route("GET", "/api/admin/promo-metrics", () => json(promoMetrics()));
+
+/* -- P2-S7 (floor row 23): split-pay group checkout -- */
+
+/** Create a group order (4–10 tickets, one share per payer). */
+route("POST", "/api/group/orders", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const result = createGroupOrder(user, {
+    slug: body?.slug,
+    tier_id: body?.tier_id,
+    qty: body?.qty,
+    shares: body?.shares,
+    promo_code: body?.promo_code ?? null,
+    device_token: body?.device_token,
+    fingerprint: body?.fingerprint,
+  });
+  if (!result.ok) return err(result.code, result.message, result.status);
+  if (result.queued) {
+    return json({ queued: true, queue_ticket_id: result.queue_ticket_id, position: result.position, order_id: result.order_id }, 202);
+  }
+  return json({ queued: false, group: result.group }, 201);
+});
+
+/** The captcha-gated atomic hold + the share-slice freeze. */
+route("POST", "/api/group/orders/:id/hold", ({ params, body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const result = holdGroupSeats(user, {
+    order_id: params.id,
+    captcha_id: body?.captcha_id,
+    captcha_answer: body?.captcha_answer,
+  });
+  if (!result.ok) return err(result.code, result.message, result.status);
+  return json({ group: result.group }, 201);
+});
+
+/** The lead's group board: share links, progress, window. */
+route("GET", "/api/group/orders/:id", ({ params, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const view = groupView(params.id, user.id);
+  if (!view) return err("NOT_FOUND", "group order not found", 404);
+  return json({ group: view });
+});
+
+/** A payer's share view (claim-token capability — the link IS the access). */
+route("GET", "/api/group/shares/:id", ({ params, url }) => {
+  const share = shareById(params.id);
+  if (!share) return err("NOT_FOUND", "share not found", 404);
+  const claim = url.searchParams.get("t") ?? url.searchParams.get("claim_token") ?? "";
+  if (share.claim_token !== claim) return err("SHARE_CLAIM_INVALID", "this share link is not valid — ask your group lead for a fresh link", 403);
+  return json({ share: shareView(share) });
+});
+
+/** A payer pays THEIR share: per-payer fraud screen + captcha + their own
+ * rail + their own itemized quote — the split-pay money path. */
+route("POST", "/api/group/shares/:id/pay", ({ params, body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const result = payShare(user, {
+    share_id: params.id,
+    claim_token: body?.claim_token ?? body?.t,
+    rail: body?.rail,
+    captcha_id: body?.captcha_id,
+    captcha_answer: body?.captcha_answer,
+    device_token: body?.device_token,
+    payer_label: body?.payer_label ?? null,
+    fingerprint: body?.fingerprint,
+  });
+  if (!result.ok) return err(result.code, result.message, result.status);
+  return json({ intent: result.intent, quote: result.quote, share: result.share }, 201);
+});
+
+route("GET", "/api/admin/group-metrics", () => json(groupMetrics()));
 
 /* -- gate ops (staff, view 13) -- */
 
@@ -1136,6 +1297,48 @@ route("POST", "/api/admin/verify-gates/:id/waive", ({ params, body }) => {
   return json({ waived: true, gate: params.id });
 });
 
+/* -- on-call rotation (GA lane, schema v1.9): the live schedule the pager
+ * follows — current + next week, escalation policy, full rotation. -- */
+route("GET", "/api/ops/oncall", () => {
+  const rows = db.query("SELECT * FROM oncall_rotation ORDER BY week_start").all() as any[];
+  const today = now().slice(0, 10);
+  const idx = rows.reduce((acc, r, i) => (r.week_start <= today ? i : acc), -1);
+  return json({
+    now: now(),
+    today,
+    live: idx >= 0,
+    current: idx >= 0 ? rows[idx] : null,
+    next: idx >= 0 && idx + 1 < rows.length ? rows[idx + 1] : null,
+    escalation: {
+      p1: "Founder pager — 15-min ack, 1h mobilization",
+      p2: "primary → secondary handoff, 30-min ack",
+      runbook: "platform/ops/runbooks/oncall-runbook.md",
+    },
+    rotation: rows,
+  });
+});
+
+/* -- the G5 LOI register (schema v1.9): the 40 anchor promoters — the live
+ * supply surface AND the promoter-NPS measurement base. -- */
+route("GET", "/api/admin/lois", () => {
+  const rows = db.query("SELECT * FROM loi_promoters ORDER BY id").all() as any[];
+  const by = (key: "market" | "city" | "segment" | "status") => {
+    const out: Record<string, number> = {};
+    for (const r of rows) out[r[key]] = (out[r[key]] ?? 0) + 1;
+    return out;
+  };
+  return json({
+    total: rows.length,
+    by_market: by("market"),
+    by_city: by("city"),
+    by_segment: by("segment"),
+    by_status: by("status"),
+    onboarded: rows.filter((r) => r.status === "ONBOARDED").length,
+    promoters: rows,
+    nps_base: "one survey response per promoter per event — POST /api/admin/nps as the promoter principal",
+  });
+});
+
 /* -- ops & ledger (admin) -- */
 
 route("GET", "/api/ops/stats", () => {
@@ -1515,14 +1718,20 @@ route("GET", "/api/ledger/journal", ({ url }) => {
   // payment's events by its intent (the capture lookup);
   // ?payment_id= slices the money events of one payment (accrual + reversal
   // + refunds). No filters = the full journal, unchanged.
+  // GA-scale (2026-11-22): ?limit=N returns the LAST N events (tail view —
+  // the ops console's journal strip). At 104k+ events the unfiltered call
+  // is an unbounded read; consumers that want the tail must ask for it.
   const intentId = url.searchParams.get("intent_id");
   const paymentId = url.searchParams.get("payment_id");
+  const limit = Number(url.searchParams.get("limit") ?? 0);
   const events = (
     intentId
       ? db.query("SELECT * FROM ledger_events WHERE json_extract(payload_json, '$.intent_id') = ? ORDER BY seq").all(intentId)
       : paymentId
         ? db.query("SELECT * FROM ledger_events WHERE json_extract(payload_json, '$.payment_id') = ? ORDER BY seq").all(paymentId)
-        : db.query("SELECT * FROM ledger_events ORDER BY seq").all()
+        : limit > 0
+          ? db.query("SELECT * FROM ledger_events ORDER BY seq DESC LIMIT ?").all(limit).reverse()
+          : db.query("SELECT * FROM ledger_events ORDER BY seq").all()
   ) as any[];
   const out = events.map((e) => ({
     seq: e.seq,
@@ -1753,8 +1962,9 @@ const server = Bun.serve({
       }
       let body: any = null;
       // webhook routes verify the RAW body bytes (signatures) — the request
-      // body may only be consumed once, so skip the JSON pre-parse for them.
-      if (req.method === "POST" && !url.pathname.startsWith("/api/webhooks/")) {
+      // body may only be consumed once, so skip the JSON pre-parse for them
+      // (the WhatsApp Cloud API webhook verifies over raw bytes too).
+      if (req.method === "POST" && !url.pathname.startsWith("/api/webhooks/") && !url.pathname.startsWith("/api/channels/whatsapp/webhook")) {
         try {
           body = await req.json();
         } catch {
@@ -1796,13 +2006,34 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/admin/fraud-metrics")) return "/api/admin/fraud-metrics";
   if (path.startsWith("/api/admin/fraud-queue")) return "/api/admin/fraud-queue";
   if (path.startsWith("/api/admin/fraud-review")) return "/api/admin/fraud-review";
+  if (path.startsWith("/api/promos/validate")) return "/api/promos/validate";
+  if (path.startsWith("/api/promos")) return "/api/promos";
+  if (path.startsWith("/api/group/orders")) return "/api/group/orders";
+  if (path.startsWith("/api/group/shares")) return "/api/group/shares";
+  if (path.startsWith("/api/admin/promo-metrics")) return "/api/admin/promo-metrics";
+  if (path.startsWith("/api/admin/group-metrics")) return "/api/admin/group-metrics";
   if (path.startsWith("/api/admin/exit-criteria")) return "/api/admin/exit-criteria";
   if (path.startsWith("/api/admin/nps")) return "/api/admin/nps";
   if (path.startsWith("/api/ops/monitor/probe")) return "/api/ops/monitor/probe";
+  if (path.startsWith("/api/ops/oncall")) return "/api/ops/oncall";
+  if (path.startsWith("/api/admin/lois")) return "/api/admin/lois";
   if (path.startsWith("/api/admin/verify-gates")) return "/api/admin/verify-gates";
   if (path.startsWith("/api/admin/payouts")) return "/api/admin/payouts";
+  if (path.startsWith("/api/channels/session")) return "/api/channels/session";
+  if (path.startsWith("/api/channels/metrics")) return "/api/channels/metrics";
   return path;
 }
 
 seedIfEmpty();
+// P2-S7: the demo codes land idempotently on the LIVE events (no destructive
+// reseed — INSERT OR IGNORE on the UNIQUE code; fresh DBs get them here too)
+ensureDemoPromoCodes();
+// THE v2.2 battery catch (D1/CD1 at-rest, 2026-11-24): the group hold path
+// shipped without its hold_placed inventory posting for a few hours — the
+// journal is healed by appending the FACTS (each hold really moved its seats;
+// keyed by hold_id, idempotent). Never hand-edited; appended, like every fix.
+{
+  const healed = backfillGroupHoldPlacedEvents();
+  if (healed > 0) console.log(`[migrate] hold_placed backfill: ${healed} group hold(s) healed — the v2.2 inventory posting now posts at hold time (the D1/CD1 catch, fixed + journaled)`);
+}
 console.log(`[engine-core] listening on :${PORT} — TicketHive Phase 0 Track A reference service`);
