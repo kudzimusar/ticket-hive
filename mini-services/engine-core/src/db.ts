@@ -1593,6 +1593,30 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.4 live: partner keys + usage log · webhook subscriptions + deliveries + sink · clients + corporate_orders (quote_json) + client_notes (amendments 01 + 02, founder sign-off pending)");
 }
 
+/* ---- additive migration (schema v2.5 — Step 2 of 4, the runway surface,
+ * 2026-11-23) ----
+ *
+ * The runway decision log: append-only, latest entry per decision_id is the
+ * answer of record. The registry itself is code (runway.ts, mirroring
+ * platform/ops/phase0-runway.md); only the founder's recorded decisions are
+ * data.
+ */
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS runway_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      decision_id TEXT NOT NULL,
+      choice TEXT NOT NULL CHECK (choice IN ('APPROVED','REJECTED','DEFERRED')),
+      note TEXT,
+      decided_by TEXT NOT NULL,
+      decided_by_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rundec ON runway_decisions (decision_id, id);
+  `);
+  console.log("[migrate] schema v2.5 live: the runway decision log (Step 2 of 4 — phase/next-steps surface, append-only, latest wins)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

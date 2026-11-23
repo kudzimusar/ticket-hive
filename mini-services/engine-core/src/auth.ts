@@ -100,6 +100,12 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/clients/notes": "staff",
   "POST /api/clients/notes": "staff",
   "POST /api/clients/status": "admin",
+  // Step 2 of 4 (2026-11-23): the runway surface — the phase/next-steps
+  // registry + the founder decision log. Readable by every operator (the
+  // whole point is that "what phase are we" is never a question); recording
+  // a decision is the admin console persona acting on the founder's word.
+  "GET /api/runway": "staff",
+  "POST /api/runway/decisions": "admin",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

@@ -74,6 +74,10 @@ import {
   createClient, createCorporateOrder, ensureCorporateDemoData, listClients, listCorporateOrders,
   setClientStatus, settleCorporateInvoice, sweepCorporateInvoiceStatuses,
 } from "./clients";
+// Step 2 of 4 (2026-11-23): the runway surface — the phase/next-steps
+// registry + the founder decision log, so "what phase are we / what's next /
+// what's waiting on me" is queryable in-app and via API.
+import { recordDecision, runwayState } from "./runway";
 import type { AuthUser } from "./auth";
 
 const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
@@ -2170,6 +2174,20 @@ route("POST", "/api/clients/status", ({ body, user }) => {
   const res = setClientStatus(user ?? anonUser, { client_id: body?.client_id, status: body?.status });
   if (!res.ok) return err(res.code, res.message, res.status);
   return json({ client: res.client });
+});
+
+/* ---------------- runway — the phase/next-steps surface (Step 2 of 4) ---------------- */
+
+route("GET", "/api/runway", () => json(runwayState()));
+
+route("POST", "/api/runway/decisions", ({ body, user }) => {
+  const res = recordDecision(user ?? anonUser, {
+    decision_id: body?.decision_id,
+    choice: body?.choice,
+    note: body?.note,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ decision: res.decision }, 201);
 });
 
 /* ---------------- server ---------------- */

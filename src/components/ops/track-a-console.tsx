@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Separator } from "@/components/ui/separator";
 import { EngineError, engineFetch, fmtMinor, type Role } from "@/lib/engine";
 import { FieldDeviceClient, type FieldBootstrap, type FieldScanOutcome, type SignedBatch } from "@/lib/field-device";
+import { RunwayPanel } from "@/components/ops/runway-panel";
 
 /* ---------------- owner handoff — the resource pack (2026-11-22) ---------------- */
 
@@ -231,6 +232,7 @@ const CLEARANCES: ClearanceStage[] = [
   { id: "G8", title: "Baseline & capital", stamp: "OWNER · W12", status: "owner", detail: "W4 financial baseline locked (Dec 22–28); investor pack; PRE-RAISE items closed." },
   { id: "A1", title: "Partner & platform API program — keys · outbound webhooks · MCP · status", stamp: "CLEARED · NOV 23", status: "cleared", detail: "Amendment 01 (founder sign-off pending) demo-live: partner API keys with per-key rate limits enforced on the public discovery surface (unknown 401 · scope 403 · quota 429 verified live: 10 calls then 429s), OUTBOUND signed webhooks (Stripe-shaped t/v1 HMAC) with delivery log + first-party sink + in-app signature verify (match true end-to-end), the MCP server at POST /api/mcp (initialize · tools/list · tools/call: search_events · get_event · preview_pricing — JSON-RPC 2.0, key- or bearer-authed) and the public status page. The TM developer-portal parity row (view 27) made executable; OAuth/versioning named for P2.", proof: "platform/ops/reports/api-partner-program-2026-11-23.md", proofLabel: "Amendment 01 evidence" },
   { id: "A2", title: "Corporate client administration — Box Office accounts", stamp: "CLEARED · NOV 23 · v2.4 AR DEPTH", status: "cleared", detail: "Amendment 02 (founder sign-off pending) demo-live: corporate client accounts + NET-terms invoice orders on the ONE state machine — INV-2026-0001 proved the full path live: 10 seats held atomically at issue (zero oversell), all-in invoice $130.64 (face + service fee + payments margin), settle on written bank reference EFT-882133-HBZ-CONFIRMED fired the invoice rail through the verified-capture wall (payment_captured + fees_and_splits + 10 rotating passes issued + recon rows, ledger invariants green), claim code THVCORP… delivered to the client coordinator via the claim bridge (wrong-phone 403, right-phone claimed). v2.4 (same day, founder word 'standard corporate UI'): the console rebuilt to a standard corporate AR posture, browser-verified end-to-end — KPI strip with receivables aging (outstanding vs overdue vs settlement rate), command bar (search across clients/invoices/POs, status chips with counts, segment + market filters), expandable invoice rows showing the PERSISTED itemized all-in quote (schema v2.4 quote_json — the invoice document is evidence, never recomputed) and the order's REA journal slice (hold → intent → capture → accrual → commit, chained order→intents→payments), client 360 drawer (profile, per-client KPIs, overdue alerts, invoice history, relationship notes via client_notes table, statement CSV export, ACTIVE/PROSPECT lifecycle gating invoicing eligibility), AR ledger CSV export, and a fresh-boot demo book seeded through the real paths (settled + overdue + open + cancelled across ZW/ZA). Golden path re-proven in-browser: INV-2026-0005 issued via the form (6 seats, $52.25 all-in, PO, NET-14) → settled in the UI (EFT-774512-RTGS-VERIFIED) → 6 rotating passes + claim THVCORP4ABD05E5 → redeemed by the coordinator with the client phone → live rotating codes in My passes. Zero console errors; verified at 375px and desktop.", proof: "platform/ops/reports/corporate-client-admin-2026-11-23.md", proofLabel: "Amendment 02 evidence" },
+  { id: "RWY", title: "Runway visibility panel — the phase/next-steps surface", stamp: "CLEARED · NOV 23 · STEP 2 OF 4", status: "cleared", detail: "The founder's standing complaint (\"what phase are we / what's next / followup is difficult\") answered from the UI itself: the runway is now a first-class surface at the top of this console — the phase banner with live countdown (Horizon 0 → Phase 0 opens Dec 1, 2026), the build-side 4-step sequence, the pending founder decisions with an append-only decision log (latest = the answer of record; recording is the admin persona acting on the founder's word), the 13-week owner-side calendar with computed UP NEXT/CURRENT states, the armed automation, and the four dated artifact families — every row evidence-linked. Queryable at GET /api/runway (staff read; fan 403 verified) with admin-gated recording (POST /api/runway/decisions — bad choice 422, unknown decision 404, revision history kept). Browser-verified end to end: the record flow through the UI (stamp + pending count update + note rendered), evidence dialogs, zero horizontal overflow at 375px, zero console errors.", proof: "platform/ops/reports/runway-panel-2026-11-25.md", proofLabel: "Runway panel report" },
 ];
 
 /* ---------------- monorepo map (view 9) ---------------- */
@@ -906,6 +908,13 @@ export function TrackAConsole() {
           </div>
         </div>
       </div>
+
+      {/* runway panel — Step 2 of 4: the phase/next-steps surface (what
+          phase we are in, the 4-step build sequence, the pending founder
+          decisions with a recorded log, the 13-week calendar, the dated
+          artifact families) — the standing complaint "what phase are we /
+          followup is difficult" answered from the UI itself */}
+      <RunwayPanel onViewProof={viewProof} />
 
       {/* clearance ticker — proof of every stage */}
       <Card className="border-th-line bg-th-surface">

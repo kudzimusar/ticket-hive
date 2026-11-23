@@ -1,0 +1,256 @@
+/**
+ * The runway registry + decision log — Step 2 of 4 (2026-11-23).
+ *
+ * The founder's standing complaint, fixed structurally: "reports are not
+ * clear what is coming next and what phase we are; followup is difficult."
+ * This module makes the runway itself a first-class, queryable surface:
+ * the phase banner, the 13-week owner-side calendar, the four dated
+ * artifact families, the armed automation, the build-side 4-step sequence —
+ * and the pending founder decisions with a RECORDED decision log (the
+ * decision stays founder-side; the console presents it and records it).
+ *
+ * Source of truth: platform/ops/phase0-runway.md (the live checklist) — this
+ * registry mirrors it for the engine surface and is updated in the same
+ * commit when the runway moves (the same discipline the clearance ticker
+ * follows, Rule R7). GET /api/runway serves it; the Track A console renders
+ * it at the top of the console.
+ */
+import { db, now } from "./db";
+import type { AuthUser } from "./auth";
+
+/* ---------------- the registry (mirrors phase0-runway.md) ---------------- */
+
+export const RUNWAY = {
+  phase: {
+    horizon: "Horizon 0 — staging freeze",
+    phase0_opens: "2026-12-01",
+    s1_opens: "2027-03-01",
+    entry_rule:
+      "Sprint S1 (production staging wiring) opens only when all eight gates pass or carry written founder waivers (view 24 DECISION)",
+    cadence:
+      "weekly scorecard · monthly gate review with drill rerun (1st of month, automated) · any red indicator escalates to founder within 48h · partial passes require a written waiver naming gate, risk and compensation",
+    build_lane:
+      "Phase 1 CLOSED (exit review 2026-11-22) · Phase 2 OPEN — the approved long-run campaign ran the engineering ~11 weeks ahead of the owner-side calendar",
+    source: "platform/ops/phase0-runway.md",
+  },
+  /** The build-side 4-step sequence (filed 2026-11-23; S2 is this surface). */
+  steps: [
+    {
+      id: "S1", title: "Unblock round — re-verification + re-deploy evidence", status: "done",
+      note: "deploy-ready evidence at HEAD; the re-deploy (generation page) + the GitLab PAT push are owner-side one-commands",
+      evidence: "platform/ops/reports/verify-tree-2026-11-25.md",
+    },
+    {
+      id: "S2", title: "Runway visibility panel (this surface)", status: "done",
+      note: "phase banner + steps + decisions + W-calendar + artifacts, queryable at GET /api/runway",
+      evidence: "platform/ops/reports/runway-panel-2026-11-25.md",
+    },
+    {
+      id: "S3", title: "V6 lane — conversational code-entry polish + wallet-pass web-first landing", status: "next",
+      note: "the named next items after the founder sees and tests the interface (PWA-first + TWA already chosen)",
+      evidence: "platform/ops/reports/v6-p2s6-decision-memo-2026-11-24.md",
+    },
+    {
+      id: "S4", title: "W4 artifact machinery — one-click generation wired to this panel", status: "planned",
+      note: "first due: the W4 baseline export at the Dec 22–28 lock",
+      evidence: "platform/ops/reports/baseline-snapshot-2026-11-21.md",
+    },
+  ],
+  /** The eight master acceptance gates (view 24) — status per the runway. */
+  gates: [
+    { id: "G1", name: "Legal & clean-room", status: "scheduled", window: "Week 6", owner: "Counsel", note: "repo hygiene audit PASS in hand (ops/clean-room/) — handoff bundle staged" },
+    { id: "G2", name: "Entity & banking", status: "scheduled", window: "Week 10", owner: "COO", note: "safeguarded accounts, both markets" },
+    { id: "G3", name: "Payments", status: "partially staged", window: "Week 10", owner: "CTO + vendors", note: "engineering drill-verified; 4 agreement packs routed — countersignatures Feb 1 / Feb 5" },
+    { id: "G4", name: "Team", status: "scheduled", window: "Week 12", owner: "Founder", note: "Core 8 hires" },
+    { id: "G5", name: "Supply (40 LOIs)", status: "scheduled", window: "Week 12", owner: "COO", note: "20 ZW (incl. faith) + 20 ZA" },
+    { id: "G6", name: "Platform skeleton", status: "done", window: "—", owner: "Build side", note: "monorepo + CI live, schema, RBAC 10/10" },
+    { id: "G7", name: "Operations drill", status: "done for Phase 0", window: "—", owner: "Build side", note: "D1–D4 green; field kit FD1 PASS 12/12 — live lighthouse dry runs W11–12" },
+    { id: "G8", name: "Baseline & capital", status: "scheduled", window: "Week 12", owner: "Founder", note: "the W4 baseline lock (Dec 22–28) feeds it" },
+  ],
+  /** Horizon 1 — the 13-week owner-side calendar (owner actions carry the
+   * dates; engineering prepares every artifact and verifies every result). */
+  weeks: [
+    { week: "W1–2", dates: "Dec 1–14", start: "2026-12-01", end: "2026-12-14", closes: "Counsel retained; clean-room program approved", owner: "Counsel (G1)", support: "G1 handoff bundle staged 2026-11-21" },
+    { week: "W3–4", dates: "Dec 15–28", start: "2026-12-15", end: "2026-12-28", closes: "PSP packs legal review (Dec 18); W4 financial baseline locked (Dec 22–28)", owner: "Counsel / Founder (G8)", support: "legal-review brief staged · baseline export pack armed GREEN" },
+    { week: "W5–6", dates: "Jan 4–17", start: "2027-01-04", end: "2027-01-17", closes: "G1 closes Week 6 — FTO memo for Pass design; teardown matrix sign-off", owner: "Counsel", support: "Pass FTO tech brief staged" },
+    { week: "W7–8", dates: "Jan 18–31", start: "2027-01-18", end: "2027-01-31", closes: "G2 banking live both markets; G3 round 1 (Jan 15) → Paynow countersignatures (Feb 1)", owner: "COO / CTO", support: "promotion checklists staged per rail" },
+    { week: "W9–10", dates: "Feb 1–7", start: "2027-02-01", end: "2027-02-07", closes: "G3 closes Week 10 (Stripe + PayPal by Feb 5); G2 closes Week 10", owner: "CTO / COO", support: "credential handoff + three-way recon dry runs staged" },
+    { week: "W11–12", dates: "Feb 8–21", start: "2027-02-08", end: "2027-02-21", closes: "G4 Core 8 onboarded; G5 40 LOIs signed; G7 first field dry-run", owner: "Founder / COO", support: "field kit built + FD1 rehearsal PASS" },
+    { week: "W13", dates: "Feb 22–28", start: "2027-02-22", end: "2027-02-28", closes: "Gate review — all eight gates pass or written founder waiver", owner: "Founder", support: "evidence vault bundle · drill reruns · status pack" },
+  ],
+  /** The four owner-side artifact families (Campaign Blocks A–C + W13). */
+  artifacts: [
+    {
+      id: "A-W4", family: "W4 baseline export", window: "Dec 22–28 (lock)",
+      status: "staged · arming verification GREEN",
+      next: "real run at the Dec 22–28 lock; one-click generation lands with Step 4",
+      evidence: "platform/ops/reports/baseline-snapshot-2026-11-21.md",
+    },
+    {
+      id: "A-W78", family: "W7–8 promotion checklists", window: "Jan 18–31",
+      status: "runbook staged",
+      next: "per-rail checklists at countersignature time (executes Feb 1–7)",
+      evidence: "platform/ops/psp-agreements/promotion-runbook.md",
+    },
+    {
+      id: "A-W910", family: "W9–10 credential handoff + recon dry runs", window: "Feb 1–7",
+      status: "runbooks staged",
+      next: "production credential intake + planted-discrepancy recon days (recon-dry-run-2027-02.md)",
+      evidence: "platform/ops/psp-agreements/credential-handoff-runbook.md",
+    },
+    {
+      id: "A-W13", family: "W13 master gate pack", window: "Feb 22–28",
+      status: "assembles at date",
+      next: "the eight-gate evidence roll-up for the gate review",
+      evidence: "platform/ops/phase0-runway.md",
+    },
+  ],
+  /** Armed automation — fires itself; evidence links prove the arming run. */
+  automation: [
+    { name: "Gate review (monthly, 1st of month)", first_fire: "2026-12-01 09:00 JST", status: "armed", evidence: "platform/ops/reports/gate-review-2026-11-21.md" },
+    { name: "Chaos day #1 (quarterly)", first_fire: "2027-01-26 09:00 JST", status: "armed", evidence: "platform/ops/reports/chaos-day-1-2026-11-21.md" },
+  ],
+  /** Pending founder decisions — each testable in the preview before
+   * deciding. Recording a choice writes the decision log (append-only). */
+  decisions: [
+    {
+      id: "D-AM01",
+      title: "Amendment 01 — Partner & Platform API program",
+      question: "Approve the amendment (partner keys with enforced quotas, outbound signed webhooks, the MCP surface, the public status page)?",
+      detail: "Also decides: MCP stays P2-leapfrog or is pulled forward as a P1 wedge; ratify the 60/min default quota (per-key override at issuance).",
+      test: "APIs tab — issue a key, send the documented curl, watch the call counted; subscribe a webhook to the sink and verify the signature.",
+      choices: ["APPROVED", "REJECTED", "DEFERRED"],
+      evidence: [
+        "platform/ops/blueprint-amendments/amendment-01-partner-platform-api-program.md",
+        "platform/ops/reports/api-partner-program-2026-11-23.md",
+      ],
+    },
+    {
+      id: "D-AM02",
+      title: "Amendment 02 — Corporate client administration",
+      question: "Approve the amendment (NET-terms invoice orders on the one state machine, settle = written bank reference through the verified-capture wall, claim-code delivery)?",
+      detail: "Also decides: the client-facing self-serve portal is named P2 or deferred; settle authority stays admin + bank reference or becomes true dual-control (two personas).",
+      test: "Clients tab — the AR KPI strip, invoice builder, settle with a bank reference, the client 360 drawer, the audit-visible order journal slice.",
+      choices: ["APPROVED", "REJECTED", "DEFERRED"],
+      evidence: [
+        "platform/ops/blueprint-amendments/amendment-02-corporate-client-administration.md",
+        "platform/ops/reports/corporate-client-admin-2026-11-23.md",
+      ],
+    },
+    {
+      id: "D-V6",
+      title: "V6 / P2-S6 — PWA-first + TWA (the store build)",
+      question: "GO on the store build? (PWA-first + TWA was chosen in the 2026-11-24 memo; the Play Console landing is the owner-side dependency.)",
+      detail: "No mobile app work started — per the founder's word, the corporate interface comes first; this panel and Step 3 are that work continuing.",
+      test: "Read the decision memo, then test the interface in the preview (the corporate interface report 2026-11-25 is the evidence base).",
+      choices: ["APPROVED", "DEFERRED"],
+      evidence: [
+        "platform/ops/reports/v6-p2s6-decision-memo-2026-11-24.md",
+        "platform/ops/reports/ui-corporate-interface-2026-11-25.md",
+      ],
+    },
+  ],
+} as const;
+
+/* ---------------- the decision log (append-only, latest wins) ---------------- */
+
+export type DecisionChoice = "APPROVED" | "REJECTED" | "DEFERRED";
+const CHOICES: DecisionChoice[] = ["APPROVED", "REJECTED", "DEFERRED"];
+
+interface DecisionRow {
+  id: number;
+  decision_id: string;
+  choice: DecisionChoice;
+  note: string | null;
+  decided_by: string;
+  decided_by_name: string;
+  created_at: string;
+}
+
+function latestDecisions(): Map<string, { row: DecisionRow; history: number }> {
+  const rows = db.query("SELECT * FROM runway_decisions ORDER BY id").all() as DecisionRow[];
+  const map = new Map<string, { row: DecisionRow; history: number }>();
+  for (const r of rows) {
+    const prev = map.get(r.decision_id);
+    map.set(r.decision_id, { row: r, history: (prev?.history ?? 0) + 1 });
+  }
+  return map;
+}
+
+/** The full runway state — registry merged with the recorded decisions,
+ * plus the live countdown to the Phase 0 opening. */
+export function runwayState() {
+  const opensAt = Date.parse(`${RUNWAY.phase.phase0_opens}T00:00:00Z`);
+  const days = Math.ceil((opensAt - Date.now()) / 86_400_000);
+  const today = now().slice(0, 10);
+  const recorded = latestDecisions();
+  let upNextAssigned = false;
+  const weeks = RUNWAY.weeks.map((w) => {
+    let state: "done" | "current" | "upcoming" | "up_next";
+    if (today > w.end) state = "done";
+    else if (today >= w.start) state = "current";
+    else {
+      state = "upcoming";
+      if (!upNextAssigned) {
+        state = "up_next";
+        upNextAssigned = true;
+      }
+    }
+    return { ...w, state };
+  });
+  return {
+    now: now(),
+    phase: {
+      ...RUNWAY.phase,
+      phase0_opens_in_days: days,
+      phase0_status: days > 0 ? `opens in ${days} days` : "OPEN",
+    },
+    steps: RUNWAY.steps,
+    gates: RUNWAY.gates,
+    weeks,
+    artifacts: RUNWAY.artifacts,
+    automation: RUNWAY.automation,
+    decisions: RUNWAY.decisions.map((d) => {
+      const rec = recorded.get(d.id);
+      return {
+        ...d,
+        recorded: rec
+          ? {
+              choice: rec.row.choice,
+              note: rec.row.note,
+              decided_by: rec.row.decided_by,
+              decided_by_name: rec.row.decided_by_name,
+              decided_at: rec.row.created_at,
+              history: rec.history,
+            }
+          : null,
+      };
+    }),
+  };
+}
+
+/** Record a founder decision — append-only; the latest entry per decision is
+ * the answer of record. Notes are capped; the decision must exist and the
+ * choice must be one the decision offers. */
+export function recordDecision(
+  user: AuthUser,
+  params: { decision_id?: unknown; choice?: unknown; note?: unknown },
+):
+  | { ok: true; decision: ReturnType<typeof runwayState>["decisions"][number] }
+  | { ok: false; code: string; message: string; status: number } {
+  const id = String(params.decision_id ?? "").trim();
+  const def = RUNWAY.decisions.find((d) => d.id === id);
+  if (!def) return { ok: false, code: "UNKNOWN_DECISION", message: `no pending decision '${id}'`, status: 404 };
+  const choice = String(params.choice ?? "").trim().toUpperCase() as DecisionChoice;
+  if (!CHOICES.includes(choice)) return { ok: false, code: "BAD_CHOICE", message: `choice must be one of ${CHOICES.join(" / ")}`, status: 422 };
+  if (!(def.choices as readonly string[]).includes(choice)) {
+    return { ok: false, code: "CHOICE_NOT_OFFERED", message: `'${choice}' is not offered for ${def.id} (${def.choices.join(" / ")})`, status: 422 };
+  }
+  const note = String(params.note ?? "").trim().slice(0, 400) || null;
+  db.run(
+    "INSERT INTO runway_decisions (decision_id, choice, note, decided_by, decided_by_name, created_at) VALUES (?,?,?,?,?,?)",
+    [id, choice, note, user.id, user.name, now()],
+  );
+  const state = runwayState();
+  return { ok: true, decision: state.decisions.find((d) => d.id === id)! };
+}
