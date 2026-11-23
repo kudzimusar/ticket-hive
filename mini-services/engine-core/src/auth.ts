@@ -96,6 +96,10 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/clients/orders/settle": "admin", // the written bank-reference attestation
   "POST /api/clients/orders/cancel": "admin",
   "GET /api/clients/metrics": "staff",
+  // v2.4 corporate AR depth: the relationship record + account lifecycle
+  "GET /api/clients/notes": "staff",
+  "POST /api/clients/notes": "staff",
+  "POST /api/clients/status": "admin",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

@@ -74,9 +74,11 @@ export function clientView(id: string) {
        COALESCE(SUM(CASE WHEN status IN ('INVOICED','SETTLED') THEN amount_minor ELSE 0 END), 0) AS invoiced_minor,
        COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN amount_minor ELSE 0 END), 0) AS settled_minor,
        COALESCE(SUM(CASE WHEN status = 'INVOICED' THEN amount_minor ELSE 0 END), 0) AS outstanding_minor,
-       COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN qty ELSE 0 END), 0) AS seats_settled
+       COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN qty ELSE 0 END), 0) AS seats_settled,
+       COALESCE(SUM(CASE WHEN status = 'INVOICED' AND due_date < ? THEN amount_minor ELSE 0 END), 0) AS overdue_minor,
+       COALESCE(SUM(CASE WHEN status = 'INVOICED' AND due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count
      FROM corporate_orders WHERE client_id = ?`,
-  ).get(id) as any;
+  ).get(now(), now(), id) as any;
   return { ...c, stats };
 }
 
@@ -99,6 +101,12 @@ function corporateOrderView(id: string) {
      WHERE co.id = ?`,
   ).get(id) as any;
   if (!row) return null;
+  let quote: { lines: { label: string; amount: number }[]; total: number } | null = null;
+  try {
+    quote = row.quote_json ? JSON.parse(row.quote_json) : null;
+  } catch {
+    quote = null;
+  }
   return {
     id: row.id,
     order_id: row.order_id,
@@ -120,11 +128,14 @@ function corporateOrderView(id: string) {
     claim_code: row.claim_code,
     created_at: row.created_at,
     claim_url: row.claim_code ? `/?claim=${row.claim_code}` : null,
+    quote,
   };
 }
 
-export function listCorporateOrders(limit = 60) {
-  const rows = db.query("SELECT id FROM corporate_orders ORDER BY created_at DESC LIMIT ?").all(Math.min(200, Math.floor(limit))) as { id: string }[];
+export function listCorporateOrders(limit = 60, clientId?: string) {
+  const rows = clientId
+    ? db.query("SELECT id FROM corporate_orders WHERE client_id = ? ORDER BY created_at DESC LIMIT ?").all(String(clientId), Math.min(200, Math.floor(limit))) as { id: string }[]
+    : db.query("SELECT id FROM corporate_orders ORDER BY created_at DESC LIMIT ?").all(Math.min(200, Math.floor(limit))) as { id: string }[];
   return { orders: rows.map((r) => corporateOrderView(r.id)).filter(Boolean) };
 }
 
@@ -170,10 +181,10 @@ export function createCorporateOrder(
       [orderId, correlationId, event.id, tier.id, qty, `corp:${client.id}`, user.id, now(), now()]);
     db.run("INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
       [holdId, orderId, event.id, tier.id, qty, "ACTIVE", Date.now(), holdExpires, now()]);
-    db.run("INSERT INTO corporate_orders (id, order_id, client_id, event_id, tier_id, qty, invoice_number, po_number, terms_days, due_date, amount_minor, ccy, status, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'INVOICED', ?, ?)",
+    db.run("INSERT INTO corporate_orders (id, order_id, client_id, event_id, tier_id, qty, invoice_number, po_number, terms_days, due_date, amount_minor, ccy, status, quote_json, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'INVOICED',?,?,?)",
       [corpId, orderId, client.id, event.id, tier.id, qty, invoiceNumber,
        params.po_number ? String(params.po_number).trim().slice(0, 60) : null,
-       terms, new Date(dueMs).toISOString(), q.total, q.ccy, user.id, now()]);
+       terms, new Date(dueMs).toISOString(), q.total, q.ccy, JSON.stringify({ lines: q.lines, total: q.total, ccy: q.ccy, market: q.market }), user.id, now()]);
     appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: orderId, seats: Array.from({ length: qty }, (_, i) => `${tier.id}#${i + 1}`), expires_at: holdExpires });
   });
   try {
@@ -283,11 +294,133 @@ export function corporateMetrics() {
        COALESCE(SUM(CASE WHEN status IN ('INVOICED','SETTLED') THEN amount_minor ELSE 0 END), 0) AS invoiced_minor,
        COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN amount_minor ELSE 0 END), 0) AS settled_minor,
        COALESCE(SUM(CASE WHEN status = 'INVOICED' THEN amount_minor ELSE 0 END), 0) AS outstanding_minor,
+       COALESCE(SUM(CASE WHEN status = 'INVOICED' AND due_date < ? THEN amount_minor ELSE 0 END), 0) AS overdue_minor,
+       COALESCE(SUM(CASE WHEN status = 'INVOICED' AND due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count,
+       COALESCE(SUM(CASE WHEN status = 'INVOICED' THEN 1 ELSE 0 END), 0) AS open_count,
        COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN qty ELSE 0 END), 0) AS seats_settled,
        COALESCE(SUM(CASE WHEN status = 'SETTLED' THEN 1 ELSE 0 END), 0) AS settled_count,
        COALESCE(SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END), 0) AS cancelled_count
      FROM corporate_orders`,
-  ).get() as any;
+  ).get(now(), now()) as any;
   const clients = db.query("SELECT COUNT(*) AS n FROM clients").get() as { n: number };
-  return { clients: clients.n, ...agg };
+  const prospects = db.query("SELECT COUNT(*) AS n FROM clients WHERE status = 'PROSPECT'").get() as { n: number };
+  const notes = db.query("SELECT COUNT(*) AS n FROM client_notes").get() as { n: number };
+  return { clients: clients.n, prospects: prospects.n, notes: notes.n, ...agg };
+}
+
+/* ---------------- relationship notes + lifecycle (v2.4) ---------------- */
+
+export function clientNotes(clientId: string) {
+  return {
+    notes: db.query("SELECT id, author_name, body, created_at FROM client_notes WHERE client_id = ? ORDER BY created_at DESC LIMIT 100").all(String(clientId ?? "")) as { id: string; author_name: string; body: string; created_at: string }[],
+  };
+}
+
+export function addClientNote(
+  user: AuthUser,
+  params: { client_id: string; body: string },
+) {
+  const client = db.query("SELECT id FROM clients WHERE id = ?").get(String(params.client_id ?? "")) as { id: string } | undefined;
+  if (!client) return fail("CLIENT_NOT_FOUND", "client not found", 404);
+  const body = String(params.body ?? "").trim().slice(0, 2000);
+  if (!body) return fail("BAD_NOTE", "note body is required", 422);
+  const id = `cn_${randomBytes(5).toString("hex")}`;
+  db.run("INSERT INTO client_notes (id, client_id, author_id, author_name, body, created_at) VALUES (?,?,?,?,?,?)",
+    [id, client.id, user.id, user.name || user.email || "staff", body, now()]);
+  return { ok: true as const, ...clientNotes(client.id) };
+}
+
+export function setClientStatus(
+  user: AuthUser,
+  params: { client_id: string; status: string },
+) {
+  const client = db.query("SELECT * FROM clients WHERE id = ?").get(String(params.client_id ?? "")) as any;
+  if (!client) return fail("CLIENT_NOT_FOUND", "client not found", 404);
+  const status = String(params.status ?? "");
+  if (!['ACTIVE', 'PROSPECT'].includes(status)) return fail("BAD_STATUS", "status must be ACTIVE or PROSPECT", 422);
+  if (client.status === status) return fail("NO_CHANGE", `client is already ${status}`, 409);
+  db.run("UPDATE clients SET status = ? WHERE id = ?", [status, client.id]);
+  console.log(`[corporate] client '${client.name}' ${client.status} -> ${status} (by ${user.email})`);
+  return { ok: true as const, client: clientView(client.id) };
+}
+
+/** The client 360 aggregate for the console drawer: profile + stats + their
+ * invoices + the relationship notes — one read, staff-gated. */
+export function clientDetail(clientId: string) {
+  const client = clientView(String(clientId ?? ""));
+  if (!client) return null;
+  return {
+    client,
+    orders: (listCorporateOrders(200, client.id) as { orders: unknown[] }).orders,
+    ...clientNotes(client.id),
+  };
+}
+
+/* ---------------- demo fixture (idempotent, fresh-boot only) ---------------- */
+
+/** A starter book of corporate clients + invoices in every AR state so the
+ * console has something honest to show on a fresh boot. EVERY row goes
+ * through the REAL paths (createClient → createCorporateOrder → settle /
+ * cancel / addClientNote) so the ledger, holds, passes, claims and recon
+ * rows are exactly what production traffic produces. ONE fixture liberty,
+ * documented: the overdue row's corporate_orders.due_date/created_at are
+ * backdated so the AR aging surface is demonstrable — its hold keeps the
+ * REAL clock and the standing TTL sweep owns the actual seat release; the
+ * ledger is never touched. */
+export function ensureCorporateDemoData() {
+  const existing = db.query("SELECT COUNT(*) AS n FROM clients").get() as { n: number };
+  if (existing.n > 0) return;
+  const admin = db.query("SELECT id, email, name, role FROM users WHERE id = 'u_admin'").get() as AuthUser | undefined;
+  if (!admin) return; // RBAC cast not seeded yet — next boot picks it up
+  const staff = db.query("SELECT id, email, name, role FROM users WHERE id = 'u_staff'").get() as AuthUser | undefined;
+
+  // one ZW + one ZA live tier with room for the demo blocks (earliest first)
+  const pick = (market: string) =>
+    db.query(
+      `SELECT e.slug, t.id AS tier_id FROM events e JOIN tiers t ON t.event_id = e.id
+       WHERE e.status != 'DRILL' AND e.market = ? AND t.remaining >= 60
+       ORDER BY e.starts_at ASC LIMIT 1`,
+    ).get(market) as { slug: string; tier_id: string } | undefined;
+  const zw = pick("ZW");
+  const za = pick("ZA") ?? pick("ZW");
+  if (!zw) return; // no live ZW inventory — skip (the console still works empty)
+
+  const mk = (name: string, contact: string, email: string, phone: string, market: string, segment: string, am: string) => {
+    const res = createClient(admin, { name, contact_name: contact, contact_email: email, contact_phone: phone, market, segment, account_manager: am });
+    if (!res.ok) throw new Error(`corporate demo seed: client ${name} — ${res.message}`);
+    return res.client!.id as string;
+  };
+
+  const kudzi = mk("Kudzi Logistics Group", "Tendai Moyo", "tendai@kudzilogistics.co.zw", "+263 77 210 4455", "ZW", "CORPORATE", "Farai Chirwa");
+  const eagle = mk("Eagle Academy Harare", "Chipo Dube", "accounts@eagleacademy.ac.zw", "+263 71 664 8820", "ZW", "SCHOOL", "Rutendo Moyo");
+  const grace = mk("Grace Cathedral Ministries", "Blessing Ngwenya", "office@gracecathedral.org.zw", "+263 78 330 7712", "ZW", "FAITH", "Farai Chirwa");
+  const cape = mk("Cape Tech Summit (Pty) Ltd", "Anika van Wyk", "finance@capetechsummit.co.za", "+27 82 551 9034", "ZA", "CORPORATE", "Sipho Dlamini");
+
+  const invoice = (clientId: string, slug: string, tierId: string, qty: number, terms: number, po?: string) => {
+    const res = createCorporateOrder(admin, { client_id: clientId, slug, tier_id: tierId, qty, terms_days: terms, po_number: po });
+    if (!res.ok) throw new Error(`corporate demo seed: invoice for ${clientId} — ${res.message}`);
+    return res.order!;
+  };
+
+  // 1. settled through the real wall (capture + splits + passes + claim)
+  const settled = invoice(kudzi, zw.slug, zw.tier_id, 10, 14, "PO-2027-014");
+  settleCorporateInvoice(admin, settled.id, { bank_reference: "EFT-882133-HBZ-CONFIRMED" });
+  // 2. open + OVERDUE (the fixture backdate — see the doc comment above)
+  const overdue = invoice(eagle, zw.slug, zw.tier_id, 12, 7, "EAG-EDU-221");
+  db.run(
+    "UPDATE corporate_orders SET created_at = ?, due_date = ? WHERE id = ?",
+    [new Date(Date.now() - 26 * 24 * 3600 * 1000).toISOString(), new Date(Date.now() - 12 * 24 * 3600 * 1000).toISOString(), overdue.id],
+  );
+  // 3. open, current, longer terms
+  invoice(cape, za.slug, za.tier_id, 20, 30, "CTS-INV-0088");
+  // 4. cancelled — seats returned with a recorded reason
+  const cancelled = invoice(grace, zw.slug, zw.tier_id, 8, 7);
+  cancelCorporateInvoice(admin, cancelled.id, { reason: "conference weekend moved — rebooking at the new date" });
+
+  if (staff) {
+    void addClientNote(staff, { client_id: kudzi, body: "Renewal conversation for the Africa Day concert block — they want 20 seats + 2 comps for VIP guests." });
+    void addClientNote(admin, { client_id: kudzi, body: "EFT-882133 settled INV-2026-0001. Payment discipline good — approve NET-30 terms going forward." });
+    void addClientNote(staff, { client_id: eagle, body: "School term billing cycle: bursar only processes EFTs on the 5th. Chase before month-end." });
+  }
+  console.log("[corporate] demo book seeded: 4 clients · settled + overdue + open + cancelled invoices (all through the real paths)");
 }

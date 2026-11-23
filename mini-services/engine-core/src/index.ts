@@ -70,8 +70,9 @@ import {
   toggleWebhookSubscription, verifyDelivery,
 } from "./partners";
 import {
-  cancelCorporateInvoice, corporateMetrics, createClient, createCorporateOrder,
-  listClients, listCorporateOrders, settleCorporateInvoice, sweepCorporateInvoiceStatuses,
+  addClientNote, cancelCorporateInvoice, clientDetail, clientNotes, corporateMetrics,
+  createClient, createCorporateOrder, ensureCorporateDemoData, listClients, listCorporateOrders,
+  setClientStatus, settleCorporateInvoice, sweepCorporateInvoiceStatuses,
 } from "./clients";
 import type { AuthUser } from "./auth";
 
@@ -1747,17 +1748,34 @@ route("GET", "/api/ledger/journal", ({ url }) => {
   // GA-scale (2026-11-22): ?limit=N returns the LAST N events (tail view —
   // the ops console's journal strip). At 104k+ events the unfiltered call
   // is an unbounded read; consumers that want the tail must ask for it.
+  // v2.4 (2026-11-23): ?order_id= slices ONE order's economic history
+  // (hold → commit → capture → accrual) — the corporate invoice's audit
+  // trail, capped at the last 60 events for that order.
   const intentId = url.searchParams.get("intent_id");
   const paymentId = url.searchParams.get("payment_id");
+  const orderId = url.searchParams.get("order_id");
   const limit = Number(url.searchParams.get("limit") ?? 0);
   const events = (
     intentId
       ? db.query("SELECT * FROM ledger_events WHERE json_extract(payload_json, '$.intent_id') = ? ORDER BY seq").all(intentId)
       : paymentId
         ? db.query("SELECT * FROM ledger_events WHERE json_extract(payload_json, '$.payment_id') = ? ORDER BY seq").all(paymentId)
-        : limit > 0
-          ? db.query("SELECT * FROM ledger_events ORDER BY seq DESC LIMIT ?").all(limit).reverse()
-          : db.query("SELECT * FROM ledger_events ORDER BY seq").all()
+        : orderId
+          ? db.query(
+              `SELECT * FROM ledger_events
+               WHERE json_extract(payload_json, '$.order_id') = ?
+                  OR json_extract(payload_json, '$.intent_id') IN (SELECT id FROM intents WHERE order_id = ?)
+                  OR json_extract(payload_json, '$.payment_id') IN (
+                       SELECT json_extract(payload_json, '$.payment_id') FROM ledger_events
+                       WHERE json_extract(payload_json, '$.intent_id') IN (SELECT id FROM intents WHERE order_id = ?)
+                     )
+               ORDER BY seq DESC LIMIT 80`,
+            )
+              .all(orderId, orderId, orderId)
+              .reverse()
+          : limit > 0
+            ? db.query("SELECT * FROM ledger_events ORDER BY seq DESC LIMIT ?").all(limit).reverse()
+            : db.query("SELECT * FROM ledger_events ORDER BY seq").all()
   ) as any[];
   const out = events.map((e) => ({
     seq: e.seq,
@@ -2083,7 +2101,15 @@ route("GET", "/api/mcp", () =>
  * — client accounts + NET-terms invoice orders. Read = staff; create,
  * settle (the written bank-reference attestation) and cancel = admin. -- */
 
-route("GET", "/api/clients", () => json(listClients()));
+route("GET", "/api/clients", ({ url }) => {
+  const id = url.searchParams.get("id");
+  if (id) {
+    const detail = clientDetail(id);
+    if (!detail) return err("NOT_FOUND", "client not found", 404);
+    return json(detail);
+  }
+  return json(listClients());
+});
 
 route("POST", "/api/clients", ({ body, user }) => {
   const res = createClient(user ?? anonUser, {
@@ -2099,7 +2125,7 @@ route("POST", "/api/clients", ({ body, user }) => {
   return json({ client: res.client }, 201);
 });
 
-route("GET", "/api/clients/orders", () => json(listCorporateOrders()));
+route("GET", "/api/clients/orders", ({ url }) => json(listCorporateOrders(60, url.searchParams.get("client_id") ?? undefined)));
 
 route("POST", "/api/clients/orders", ({ body, user }) => {
   const res = createCorporateOrder(user ?? anonUser, {
@@ -2127,6 +2153,24 @@ route("POST", "/api/clients/orders/:id/cancel", ({ params, body, user }) => {
 });
 
 route("GET", "/api/clients/metrics", () => json(corporateMetrics()));
+
+/* v2.4 corporate AR depth: the relationship record + account lifecycle.
+ * Notes are the account-management surface (staff+ — the working console);
+ * the status toggle gates invoicing eligibility (admin — the same authority
+ * that creates clients). */
+route("GET", "/api/clients/notes", ({ url }) => json(clientNotes(url.searchParams.get("client_id") ?? "")));
+
+route("POST", "/api/clients/notes", ({ body, user }) => {
+  const res = addClientNote(user ?? anonUser, { client_id: body?.client_id, body: body?.body });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ notes: res.notes }, 201);
+});
+
+route("POST", "/api/clients/status", ({ body, user }) => {
+  const res = setClientStatus(user ?? anonUser, { client_id: body?.client_id, status: body?.status });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ client: res.client });
+});
 
 /* ---------------- server ---------------- */
 
@@ -2224,6 +2268,8 @@ function normalizePath(path: string): string {
   // Unguarded BY DESIGN: /api/partners/webhooks/sink (a partner receiver),
   // /api/partners/status (the public status page) and /api/mcp (auth inside).
   if (path.startsWith("/api/clients/metrics")) return "/api/clients/metrics";
+  if (path.startsWith("/api/clients/notes")) return "/api/clients/notes";
+  if (path.startsWith("/api/clients/status")) return "/api/clients/status";
   if (path.startsWith("/api/clients/orders")) {
     if (path.endsWith("/settle")) return "/api/clients/orders/settle";
     if (path.endsWith("/cancel")) return "/api/clients/orders/cancel";
@@ -2242,6 +2288,9 @@ seedIfEmpty();
 // P2-S7: the demo codes land idempotently on the LIVE events (no destructive
 // reseed — INSERT OR IGNORE on the UNIQUE code; fresh DBs get them here too)
 ensureDemoPromoCodes();
+// v2.4: the corporate demo book (idempotent — real paths only; the fresh-boot
+// wipe that followed the failed platform deploy left the console empty)
+ensureCorporateDemoData();
 // THE v2.2 battery catch (D1/CD1 at-rest, 2026-11-24): the group hold path
 // shipped without its hold_placed inventory posting for a few hours — the
 // journal is healed by appending the FACTS (each hold really moved its seats;

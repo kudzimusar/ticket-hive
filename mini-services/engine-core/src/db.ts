@@ -1504,6 +1504,15 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
     );
     CREATE INDEX IF NOT EXISTS idx_corders_client ON corporate_orders (client_id);
     CREATE INDEX IF NOT EXISTS idx_corders_status ON corporate_orders (status);
+    CREATE TABLE IF NOT EXISTS client_notes (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id),
+      author_id TEXT NOT NULL,
+      author_name TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_cnotes_client ON client_notes (client_id);
   `);
   // 1. orders.kind gains 'CORPORATE' (the v2.2 GROUP rebuild discipline)
   {
@@ -1570,7 +1579,18 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
       console.log("[migrate] pass_claims.channel gains 'corporate' (schema v2.3 — amendment 02)");
     }
   }
-  console.log("[migrate] schema v2.3 live: partner keys + usage log · webhook subscriptions + deliveries + sink · clients + corporate_orders (amendments 01 + 02, founder sign-off pending)");
+  // 3. v2.4 (corporate AR depth): the itemized all-in quote is PERSISTED on
+  //    the invoice row at issue — the breakdown is evidence (an invoice
+  //    document must never be recomputed from a possibly-moved tier price).
+  //    client_notes is the relationship record (CREATE IF NOT EXISTS above).
+  {
+    const cols = db.query("PRAGMA table_info(corporate_orders)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "quote_json")) {
+      db.run("ALTER TABLE corporate_orders ADD COLUMN quote_json TEXT");
+      console.log("[migrate] corporate_orders gains quote_json (schema v2.4 — the itemized all-in breakdown persisted at issue)");
+    }
+  }
+  console.log("[migrate] schema v2.4 live: partner keys + usage log · webhook subscriptions + deliveries + sink · clients + corporate_orders (quote_json) + client_notes (amendments 01 + 02, founder sign-off pending)");
 }
 
 /** Standing inventory-conservation invariant (S3, extended S7): for every
