@@ -69,10 +69,10 @@ const ALLOCATION_KINDS: Array<{ value: AllocationKind; label: string }> = [
 ];
 
 const ALLOCATION_KIND_BADGE: Record<AllocationKind, string> = {
-  COMP: "bg-th-surface border border-[#F6C453]/40 text-th-gold hover:bg-th-surface text-[10px]",
-  ARTIST: "bg-th-surface border border-[#2E9C83]/40 text-th-ok hover:bg-th-surface text-[10px]",
+  COMP: "bg-th-surface border border-th-gold-fill/40 text-th-ink hover:bg-th-surface text-[10px]",
+  ARTIST: "bg-th-surface border border-th-ok/40 text-th-ok hover:bg-th-surface text-[10px]",
   PROMO: "bg-th-surface border border-th-line text-th-soft hover:bg-th-surface text-[10px]",
-  HOLDBACK: "bg-th-surface border border-[#E8821E]/40 text-th-warn hover:bg-th-surface text-[10px]",
+  HOLDBACK: "bg-th-surface border border-th-warn/40 text-th-warn hover:bg-th-surface text-[10px]",
 };
 
 export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) => void }) {
@@ -347,13 +347,13 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
       </section>
 
       {error && (
-        <Card className="border-[#E8505A]/40 bg-th-surface">
+        <Card className="border-th-danger/40 bg-th-surface">
           <CardContent className="p-4 text-sm text-th-danger-soft">{error}</CardContent>
         </Card>
       )}
 
       {created && (
-        <Card className="border-[#2E9C83]/50 bg-[#1E2A22]">
+        <Card className="border-th-ok/50 bg-th-ok/10">
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
             <CheckCircle2 className="h-5 w-5 text-th-ok shrink-0" aria-hidden />
             <div className="flex-1">
@@ -367,7 +367,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             </div>
             <Button
               size="sm"
-              className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold"
               onClick={() => onOpenEvent(created.slug)}
             >
               <Ticket className="h-4 w-4 mr-1.5" aria-hidden /> View event page
@@ -448,7 +448,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                     onClick={() => setVenueKind(k)}
                     aria-pressed={venueKind === k}
                     className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                      venueKind === k ? "border-th-gold-fill text-th-gold bg-[#F6C453]/10" : "border-th-line text-th-faint"
+                      venueKind === k ? "border-th-gold-fill text-th-ink bg-th-gold-fill/10" : "border-th-line text-th-faint"
                     }`}
                   >
                     {k === "ga" ? "General admission" : "Seated (rows × seats)"}
@@ -473,7 +473,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                 <label className="text-xs text-th-soft">Price tiers</label>
                 <Button
                   variant="ghost" size="sm"
-                  className="h-7 text-xs text-th-soft hover:text-th-gold"
+                  className="h-7 text-xs text-th-soft hover:text-th-ink"
                   onClick={() => setTiers((ts) => [...ts, { name: "", zone: zoneNames[0] ?? "", price: "", qty: "" }])}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1" aria-hidden /> Add tier
@@ -530,7 +530,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             </div>
 
             <Button
-              className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11"
+              className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
               disabled={busy || title.trim().length < 3}
               onClick={() => void submit()}
             >
@@ -546,7 +546,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             <h2 className="font-outfit text-base font-semibold text-th-ink">
               Your catalog {events ? `· ${events.length}` : ""}
             </h2>
-            <Button variant="ghost" size="sm" className="text-th-soft hover:text-th-gold" onClick={() => void load()} aria-label="Refresh catalog">
+            <Button variant="ghost" size="sm" className="text-th-soft hover:text-th-ink" onClick={() => void load()} aria-label="Refresh catalog">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
             </Button>
           </div>
@@ -560,7 +560,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                 <button
                   key={e.id}
                   onClick={() => onOpenEvent(e.slug)}
-                  className="w-full text-left rounded-xl border border-th-line bg-th-surface p-3.5 hover:border-[#F6C453]/50 transition-colors"
+                  className="w-full text-left rounded-xl border border-th-line bg-th-surface p-3.5 hover:border-th-gold-fill/50 transition-colors"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -570,7 +570,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="font-outfit text-sm font-bold text-th-gold">
+                      <p className="font-outfit text-sm font-bold text-th-ink tabular-nums">
                         {e.from_price_minor !== null ? fmtMinor(e.from_price_minor, e.currency) : "—"}
                       </p>
                       <p className="text-[11px] text-th-faint">
@@ -580,7 +580,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                   </div>
                   <div className="mt-2 flex items-center gap-1.5">
                     <Badge className="bg-th-surface border border-th-line text-th-soft hover:bg-th-surface capitalize text-[10px]">{e.category}</Badge>
-                    <Badge className="bg-th-surface border border-[#2E9C83]/40 text-th-ok hover:bg-th-surface text-[10px]">
+                    <Badge className="bg-th-surface border border-th-ok/40 text-th-ok hover:bg-th-surface text-[10px]">
                       {e.status === "ON_SALE" ? "ON SALE" : e.status}
                     </Badge>
                     <span className="text-[10px] text-th-ghost font-mono ml-auto">{e.slug}</span>
@@ -612,7 +612,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-th-soft hover:text-th-gold shrink-0"
+                className="text-th-soft hover:text-th-ink shrink-0"
                 onClick={() => void loadAllocations()}
                 aria-label="Refresh allocations"
                 disabled={allocLoading}
@@ -622,7 +622,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             </div>
 
             {allocError && (
-              <div role="alert" className="rounded-xl border border-[#E8505A]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
+              <div role="alert" className="rounded-xl border border-th-danger/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
                 {allocError}
               </div>
             )}
@@ -642,7 +642,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       <p className="text-sm font-medium text-th-ink truncate">{s.event?.title ?? "Event"}</p>
                       <div className="flex flex-wrap items-center gap-2">
                         {s.house.allocated_pct > 10 && (
-                          <Badge className="bg-th-surface border border-[#E8821E]/50 text-th-warn hover:bg-th-surface text-[10px]">
+                          <Badge className="bg-th-surface border border-th-warn/50 text-th-warn hover:bg-th-surface text-[10px]">
                             <AlertTriangle className="h-3 w-3 mr-1" aria-hidden /> Above the 5–10% parity band
                           </Badge>
                         )}
@@ -655,7 +655,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       <table className="w-full text-xs">
                         <caption className="sr-only">Tier pool for {s.event?.title ?? "event"}</caption>
                         <thead>
-                          <tr className="text-left text-th-faint border-b border-th-line">
+                          <tr className="text-left text-th-faint uppercase border-b border-th-line">
                             <th scope="col" className="py-1.5 pr-2 font-medium whitespace-nowrap">Tier</th>
                             <th scope="col" className="py-1.5 px-2 font-medium text-right whitespace-nowrap">Saleable</th>
                             <th scope="col" className="py-1.5 px-2 font-medium text-right whitespace-nowrap">Allocated</th>
@@ -665,10 +665,10 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                         </thead>
                         <tbody>
                           {s.tiers.filter((t): t is TierPool => t !== null).map((t) => (
-                            <tr key={t.tier_id} className="border-b border-[#3A2E1E]/50 last:border-0">
+                            <tr key={t.tier_id} className="border-b border-th-line last:border-0">
                               <td className="py-1.5 pr-2 text-th-ink whitespace-nowrap">{t.name}</td>
                               <td className="py-1.5 px-2 text-right font-mono text-th-soft whitespace-nowrap">{t.saleable.toLocaleString()}</td>
-                              <td className="py-1.5 px-2 text-right font-mono text-th-gold whitespace-nowrap">{t.allocated.toLocaleString()}</td>
+                              <td className="py-1.5 px-2 text-right font-mono text-th-ink tabular-nums whitespace-nowrap">{t.allocated.toLocaleString()}</td>
                               <td className="py-1.5 px-2 text-right font-mono text-th-soft whitespace-nowrap">{t.sold.toLocaleString()}</td>
                               <td className="py-1.5 pl-2 text-right font-mono text-th-faint whitespace-nowrap">{t.capacity.toLocaleString()}</td>
                             </tr>
@@ -762,7 +762,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
               </div>
               <div className="space-y-2">
                 <Button
-                  className="w-full sm:w-auto bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-10"
+                  className="w-full sm:w-auto bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-10"
                   disabled={blockBusy || blockEventId === "" || blockTierId === "" || !blockQtyValid}
                   onClick={() => void submitBlock()}
                 >
@@ -789,7 +789,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                       <div
                         key={a.id}
                         className={`flex items-center gap-3 rounded-xl border p-3 transition-opacity ${
-                          dead ? "border-[#3A2E1E]/60 bg-[#2A2117]/50 opacity-50" : "border-th-line bg-th-surface"
+                          dead ? "border-th-line bg-th-sunken opacity-50" : "border-th-line bg-th-surface"
                         }`}
                       >
                         <Badge className={ALLOCATION_KIND_BADGE[a.kind]}>{a.kind}</Badge>
@@ -806,7 +806,7 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-th-soft hover:text-th-gold shrink-0"
+                            className="text-th-soft hover:text-th-ink shrink-0"
                             disabled={releaseBusyId !== null}
                             onClick={() => void releaseAllocation(a)}
                           >

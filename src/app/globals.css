@@ -42,7 +42,8 @@
 
   /* ── TicketHive semantic palette ────────────────────────────────────────
    * Three-way theme system (founder directive, 2026-11-25):
-   *   Light  = the corporate business theme (white, warm neutrals, deep gold)
+   *   Light  = the corporate business theme (white, cool neutrals,
+   *             disciplined gold)
    *   Dark   = the original launch palette, kept verbatim
    *   System = follows the OS via next-themes
    * Raw values live in :root (light) and .dark/.th-photo below; these
@@ -87,57 +88,78 @@
   --font-geist-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --radius: 0.625rem;
 
-  /* ── Light: the corporate theme (white, business, warm-neutral) ─────── */
+  /* ── Light: the corporate register — redesigned (task 2-a) ─────────────
+   * The system, in four lines:
+   * 1. Canvas & surfaces — pure white canvas and white cards; depth comes
+   *    from a cool slate ramp (deep / sunken / pill) plus a slate-300
+   *    hairline that actually separates cards on the canvas. No beige
+   *    anywhere; every neutral sits on the slate axis (hue ≈ 215°).
+   * 2. Ink ramp — one 10-step cool-gray ladder, white → deep → sunken →
+   *    pill → line → ghost → faint → muted → soft → ink. Text contrast on
+   *    white: ink 17.9:1, soft 10.4:1, muted 7.6:1, faint 4.8:1; every
+   *    step used for real text clears WCAG AA, ghost (3.2:1) is reserved
+   *    for decorative / placeholder marks only.
+   * 3. Gold discipline — gold signals CTA and brand, never body content.
+   *    Gold-as-text is deep bronze #8a6110 (5.5:1 AA); bright #f6c453 is
+   *    reserved for fills, paired with near-black on-gold text (11:1 on
+   *    the fill, 10:1 on the hover fill); eyebrow is a quieter bronze
+   *    (6.2:1) for tiny uppercase labels; the focus ring is a
+   *    dark-goldenrod gold (3.25:1, clears the WCAG focus minimum).
+   * 4. Status set — ok #047857 (5.5:1), warn #9a5300 (5.8:1), danger
+   *    #b42318 (6.6:1), all AA on white; fills are tuned for ink text
+   *    (ok 4.7:1, warn 6.5:1, danger 4.9:1) per the documented on-fill
+   *    usage; soft variants stay AA for text (≥ 4.6:1).
+   * Dark theme preserved verbatim per founder directive. */
   --th-bg: #ffffff;
-  --th-deep: #f8f6f1;
+  --th-deep: #f6f7f9;
   --th-surface: #ffffff;
-  --th-sunken: #f4f1e9;
-  --th-pill: #f1ede2;
-  --th-ink: #211a10;
-  --th-soft: #57503f;
-  --th-muted: #6e6754;
-  --th-faint: #867c60;
-  --th-ghost: #a29a85;
-  --th-line: #e7e2d4;
-  --th-gold: #8a6d00;
+  --th-sunken: #f2f4f7;
+  --th-pill: #e9edf2;
+  --th-ink: #0f172a;
+  --th-soft: #334155;
+  --th-muted: #475569;
+  --th-faint: #64748b;
+  --th-ghost: #8290a4;          /* decorative / placeholder only (3.2:1) */
+  --th-line: #cbd5e1;
+  --th-gold: #8a6110;           /* gold as text / icons — 5.5:1 AA */
   --th-gold-fill: #f6c453;
   --th-gold-strong: #e9bc3f;
-  --th-on-gold: #221a12;
-  --th-eyebrow: #8f7414;
-  --th-ok: #0e7a5e;
-  --th-ok-fill: #2e9c83;
-  --th-ok-soft: #3e8570;
+  --th-on-gold: #0f172a;        /* 11:1 on the gold fill */
+  --th-eyebrow: #7a5c17;        /* quiet bronze labels — 6.2:1 AA */
+  --th-ok: #047857;
+  --th-ok-fill: #059669;        /* ink text 4.7:1; white text large-only */
+  --th-ok-soft: #4d7d6b;
   --th-warn: #9a5300;
   --th-warn-fill: #e8821e;
-  --th-warn-soft: #9a5300;
-  --th-danger: #b9323a;
+  --th-warn-soft: #a6650e;
+  --th-danger: #b42318;
   --th-danger-fill: #e8505a;
-  --th-danger-soft: #a3363e;
+  --th-danger-soft: #d92d20;
   --th-chrome: rgba(255, 255, 255, 0.94);
   --th-chrome-soft: rgba(255, 255, 255, 0.85);
   --th-panel: rgba(255, 255, 255, 0.97);
-  --th-tile: rgba(34, 26, 18, 0.04);
-  --th-tile-soft: rgba(34, 26, 18, 0.025);
+  --th-tile: rgba(15, 23, 42, 0.04);
+  --th-tile-soft: rgba(15, 23, 42, 0.025);
 
   /* shadcn tokens — light */
   --background: #ffffff;
-  --foreground: #211a10;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: #211a10;
+  --card-foreground: #0f172a;
   --popover: #ffffff;
-  --popover-foreground: #211a10;
-  --primary: #211a10;
+  --popover-foreground: #0f172a;
+  --primary: #0f172a;
   --primary-foreground: #ffffff;
-  --secondary: #f4f1e9;
-  --secondary-foreground: #211a10;
-  --muted: #f4f1e9;
-  --muted-foreground: #6e6754;
-  --accent: #f1ede2;
-  --accent-foreground: #241b08;
-  --destructive: #d2444c;
-  --border: #e7e2d4;
-  --input: #e7e2d4;
-  --ring: #d9ae3e;
+  --secondary: #f2f4f7;
+  --secondary-foreground: #0f172a;
+  --muted: #f2f4f7;
+  --muted-foreground: #475569;
+  --accent: #e9edf2;
+  --accent-foreground: #0f172a;
+  --destructive: #b42318;
+  --border: #cbd5e1;
+  --input: #cbd5e1;
+  --ring: #b8860b;
 }
 
 /* ── Dark: the original launch palette, kept verbatim ────────────────────
@@ -220,7 +242,7 @@
 }
 
 /* TicketHive ops console — thin amber scrollbars for ticker strips and
-   evidence panels (subtle on dark chrome, sand on light). */
+   evidence panels (subtle on dark chrome, cool gray on light). */
 .thin-scrollbar::-webkit-scrollbar {
   height: 6px;
   width: 6px;

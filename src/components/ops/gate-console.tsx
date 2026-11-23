@@ -55,10 +55,10 @@ interface CloseoutReport {
 }
 
 function resultTone(result: string) {
-  if (result === "ADMITTED") return { ring: "border-[#2E9C83]/70 bg-[#2E9C83]/10", text: "text-th-ok", icon: <BadgeCheck className="h-10 w-10" aria-hidden /> };
-  if (result.startsWith("DUPLICATE")) return { ring: "border-[#E8821E]/70 bg-[#E8821E]/10", text: "text-th-warn", icon: <Copy className="h-10 w-10" aria-hidden /> };
-  if (result === "REJECTED_DEVICE_WINDOW_EXPIRED") return { ring: "border-[#C9A96A]/70 bg-[#C9A96A]/10", text: "text-th-eyebrow", icon: <BookCheck className="h-10 w-10" aria-hidden /> };
-  return { ring: "border-[#E8505A]/70 bg-[#E8505A]/10", text: "text-th-danger", icon: <Ban className="h-10 w-10" aria-hidden /> };
+  if (result === "ADMITTED") return { ring: "border-th-ok/70 bg-th-ok/10", text: "text-th-ok", icon: <BadgeCheck className="h-10 w-10" aria-hidden /> };
+  if (result.startsWith("DUPLICATE")) return { ring: "border-th-warn/70 bg-th-warn/10", text: "text-th-warn", icon: <Copy className="h-10 w-10" aria-hidden /> };
+  if (result === "REJECTED_DEVICE_WINDOW_EXPIRED") return { ring: "border-th-eyebrow/70 bg-th-eyebrow/10", text: "text-th-soft", icon: <BookCheck className="h-10 w-10" aria-hidden /> };
+  return { ring: "border-th-danger/70 bg-th-danger/10", text: "text-th-danger", icon: <Ban className="h-10 w-10" aria-hidden /> };
 }
 
 const fmtMinor = (minor: number, ccy: string) => `${ccy === "ZAR" ? "R" : "$"}${(minor / 100).toFixed(2)}`;
@@ -311,7 +311,7 @@ export function GateConsole() {
             </div>
             {error && <p className="text-sm text-th-danger-soft" role="alert">{error}</p>}
             <Button
-              className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11"
+              className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
               disabled={bootBusy || !lane.trim() || !steward.trim()} onClick={() => void bootstrap()}
             >
               {bootBusy ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> : <ScanLine className="h-4 w-4" aria-hidden />}
@@ -344,7 +344,7 @@ export function GateConsole() {
               onClick={() => setAirplane(!airplane)}
               aria-pressed={airplane}
               className={`shrink-0 rounded-full border px-3 py-1.5 text-xs flex items-center gap-1.5 transition-colors ${
-                airplane ? "border-th-warn text-th-warn bg-[#E8821E]/10" : "border-[#2E9C83]/60 text-th-ok bg-[#2E9C83]/10"
+                airplane ? "border-th-warn text-th-warn bg-th-warn/10" : "border-th-ok/60 text-th-ok bg-th-ok/10"
               }`}
               title="Airplane mode: scans verify locally (Web Crypto, zero network). Toggle to allow sync."
             >
@@ -355,7 +355,7 @@ export function GateConsole() {
           <div className="grid grid-cols-3 gap-2 text-center" aria-label="Device state">
             <div className="rounded-lg border border-th-line bg-th-bg px-2 py-1.5">
               <p className="text-[10px] text-th-faint">code rotates in</p>
-              <p className="font-mono text-sm text-th-gold">{windowRemaining}s</p>
+              <p className="font-mono text-sm text-th-ink">{windowRemaining}s</p>
             </div>
             <div className="rounded-lg border border-th-line bg-th-bg px-2 py-1.5">
               <p className="text-[10px] text-th-faint">key set valid</p>
@@ -386,7 +386,7 @@ export function GateConsole() {
               className="bg-th-bg border-th-line text-th-ink font-mono tracking-[0.2em] text-lg h-12 min-w-0 flex-1"
             />
             <Button
-              className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-12 px-5"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-12 px-5"
               disabled={scanBusy || !code.trim()} onClick={() => void doScan()} aria-label="Scan code"
             >
               {scanBusy ? <RefreshCw className="h-5 w-5 animate-spin" aria-hidden /> : <ScanLine className="h-5 w-5" aria-hidden />}
@@ -432,7 +432,7 @@ export function GateConsole() {
               </p>
               <Button
                 variant="outline" size="sm" disabled={airplane || fanBusy} onClick={() => void grabFanCode()}
-                className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-8"
+                className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-8"
                 title={airplane ? "Go online to fetch a fan code (the fan's phone has its own connection)" : "Fetch the current rotating code of an ACTIVE right"}
               >
                 {fanBusy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> : "Grab live code"}
@@ -441,10 +441,10 @@ export function GateConsole() {
             {fanCode && (
               <button
                 onClick={() => void doScan(fanCode.code)}
-                className="mt-2 w-full rounded-lg border border-[#F6C453]/40 bg-[#F6C453]/5 px-3 py-2 text-left hover:bg-[#F6C453]/10 transition-colors"
+                className="mt-2 w-full rounded-lg border border-th-gold-fill/40 bg-th-gold-fill/5 px-3 py-2 text-left hover:bg-th-gold-fill/10 transition-colors"
                 aria-label={`Scan fan code for ${fanCode.holder}`}
               >
-                <p className="font-mono text-lg tracking-[0.25em] text-th-gold">{fanCode.code}</p>
+                <p className="font-mono text-lg tracking-[0.25em] text-th-ink">{fanCode.code}</p>
                 <p className="text-[10px] text-th-faint">{fanCode.holder} — tap to scan it at this lane</p>
               </button>
             )}
@@ -475,7 +475,7 @@ export function GateConsole() {
             </select>
             <Button
               variant="outline" disabled={!posTier} onClick={() => void doPosSale()}
-              className="border-[#F6C453]/50 text-th-gold hover:bg-[#F6C453]/10 h-10"
+              className="border-th-gold-fill bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong h-10"
             >
               Sell
             </Button>
@@ -487,7 +487,7 @@ export function GateConsole() {
               </p>
               {lastSale.receipt_code && (
                 <p className="text-xs text-th-soft font-mono">
-                  receipt code <span className="text-th-gold tracking-[0.2em]">{lastSale.receipt_code}</span> — printed on the ESC/POS receipt; the engine verifies it at sync (a forged code 422s)
+                  receipt code <span className="text-th-ink tracking-[0.2em]">{lastSale.receipt_code}</span> — printed on the ESC/POS receipt; the engine verifies it at sync (a forged code 422s)
                 </p>
               )}
               {typeof lastSale.seats_left === "number" && lastSale.seats_left >= 0 && (
@@ -499,7 +499,7 @@ export function GateConsole() {
           )}
           <Button
             variant="outline" onClick={() => void doPaperEntry()}
-            className="w-full border-th-line text-th-soft hover:bg-[#F6C453]/10 h-10"
+            className="w-full border-th-line text-th-soft hover:bg-th-gold-fill/10 h-10"
           >
             <BookCheck className="h-4 w-4 mr-1.5" aria-hidden /> Assisted / paper entry (WCAG 2.1 AA)
           </Button>
@@ -520,7 +520,7 @@ export function GateConsole() {
             disabled={airplane || syncBusy || (pendingCount === 0 && !unsyncedBatch)}
             onClick={() => void doSync()}
             title={airplane ? "Airplane mode — reconnect to upload" : "Drain the pending queue into a signed, hash-chained batch"}
-            className={airplane ? "w-full font-semibold h-11 border-th-line text-th-ghost" : "w-full font-semibold h-11 bg-th-ok-fill text-[#12241D] hover:bg-[#25806B]"}
+            className={airplane ? "w-full font-semibold h-11 border-th-line text-th-ghost" : "w-full font-semibold h-11 bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90"}
           >
             {syncBusy ? <RefreshCw className="h-4 w-4 animate-spin mr-1.5" aria-hidden /> : <Upload className="h-4 w-4 mr-1.5" aria-hidden />}
             {unsyncedBatch ? "Retry upload (kept batch)" : "Upload signed batch"}
@@ -561,7 +561,7 @@ export function GateConsole() {
           <p className="text-[11px] text-th-faint mb-3">
             Every local action, never rewritten — the tamper-evident input to the signed batch chain.
           </p>
-          <div className="max-h-64 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+          <div className="max-h-64 overflow-y-auto pr-1 space-y-1.5 thin-scrollbar">
             {logRows.length === 0 && <p className="text-sm text-th-ghost py-4 text-center">No records yet — scan a code or sell at the cash gate.</p>}
             {logRows.map((r, i) => {
               const stamp = r.type === "scan" ? r.scanned_at : r.type === "pos_sale" ? r.sold_at : r.recorded_at;
@@ -575,10 +575,10 @@ export function GateConsole() {
                   <Badge
                     variant="outline"
                     className={`shrink-0 ${
-                      result === "ADMITTED" ? "border-[#2E9C83]/50 text-th-ok"
-                        : result.startsWith("DUPLICATE") ? "border-[#E8821E]/50 text-th-warn"
-                        : result.startsWith("CASH") || result === "PAPER" ? "border-[#C9A96A]/50 text-th-eyebrow"
-                        : "border-[#E8505A]/50 text-th-danger"
+                      result === "ADMITTED" ? "border-th-ok/50 text-th-ok"
+                        : result.startsWith("DUPLICATE") ? "border-th-warn/50 text-th-warn"
+                        : result.startsWith("CASH") || result === "PAPER" ? "border-th-eyebrow/50 text-th-soft"
+                        : "border-th-danger/50 text-th-danger"
                     }`}
                   >
                     {result.replace(/_/g, " ")}
@@ -597,7 +597,7 @@ export function GateConsole() {
             <p className="text-xs font-semibold text-th-ink">Exceptions &amp; closeout</p>
             <Button
               variant="outline" size="sm" disabled={airplane || houseBusy} onClick={() => void loadHousekeeping()}
-              className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-8"
+              className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-8"
             >
               {houseBusy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> : "Load"}
             </Button>
@@ -609,7 +609,7 @@ export function GateConsole() {
                 <div key={ex.id} className="rounded-lg border border-th-line bg-th-bg p-3 text-[11px]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-th-soft">exception #{ex.id} · {ex.lane_a} ↔ {ex.lane_b}</span>
-                    <Badge variant="outline" className={ex.status === "OPEN" ? "border-[#E8821E]/50 text-th-warn" : "border-[#2E9C83]/50 text-th-ok"}>
+                    <Badge variant="outline" className={ex.status === "OPEN" ? "border-th-warn/50 text-th-warn" : "border-th-ok/50 text-th-ok"}>
                       {ex.status}
                     </Badge>
                   </div>
@@ -617,7 +617,7 @@ export function GateConsole() {
                   {ex.status === "OPEN" ? (
                     <Button
                       variant="outline" size="sm" onClick={() => void adjudicate(ex.id)}
-                      className="mt-2 border-[#E8821E]/50 text-th-warn hover:bg-[#E8821E]/10 h-7 text-[11px]"
+                      className="mt-2 border-th-warn/50 text-th-warn hover:bg-th-warn/10 h-7 text-[11px]"
                     >
                       Adjudicate in writing (view 13)
                     </Button>
@@ -629,7 +629,7 @@ export function GateConsole() {
             </div>
           )}
           {closeout && (
-            <div className={`rounded-lg border p-3 text-[11px] ${closeout.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/5" : "border-[#E8505A]/50 bg-[#E8505A]/5"}`}>
+            <div className={`rounded-lg border p-3 text-[11px] ${closeout.ok ? "border-th-ok/50 bg-th-ok/5" : "border-th-danger/50 bg-th-danger/5"}`}>
               <p className={`font-semibold ${closeout.ok ? "text-th-ok" : "text-th-danger"}`}>
                 Closeout {closeout.ok ? "GREEN" : "RED"} — admitted {closeout.totals.admitted} + {closeout.totals.assisted_paper} assisted ≤ {closeout.totals.expected} expected
               </p>
@@ -649,7 +649,7 @@ export function GateConsole() {
       </Card>
 
       {error && (
-        <div className="rounded-lg border border-[#E8505A]/40 bg-[#E8505A]/10 p-3 flex items-start justify-between gap-2" role="alert">
+        <div className="rounded-lg border border-th-danger/40 bg-th-danger/10 p-3 flex items-start justify-between gap-2" role="alert">
           <p className="text-xs text-th-danger-soft">{error}</p>
           <button onClick={() => setError(null)} aria-label="Dismiss error" className="text-th-danger-soft shrink-0">
             <XCircle className="h-4 w-4" aria-hidden />

@@ -121,9 +121,9 @@ const USSD_GATEWAY_KEY = "ussd-sandbox-gateway-key";
 const DEFAULT_SERVICE_CODE = "*848#";
 
 const DARK_SCROLLBAR =
-  "[scrollbar-width:thin] [scrollbar-color:#3A2E1E_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-th-pill";
+  "thin-scrollbar";
 const GREEN_SCROLLBAR =
-  "[scrollbar-width:thin] [scrollbar-color:#2E9C83_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#2E9C83]/60";
+  "[scrollbar-width:thin] [scrollbar-color:var(--th-ok)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-th-ok/60";
 
 /** The ONE call engineFetch cannot make: the USSD gateway needs the sandbox
  * carrier key header. Same-origin proxy path as engineFetch (the route
@@ -165,30 +165,30 @@ function orderStateTone(state: string): string {
 
 function ChannelBadge({ channel }: { channel: "whatsapp" | "ussd" }) {
   return channel === "whatsapp" ? (
-    <Badge variant="outline" className="bg-[#2E9C83]/10 text-th-ok border-[#2E9C83]/50">WhatsApp</Badge>
+    <Badge variant="outline" className="bg-th-ok/10 text-th-ok border-th-ok/50">WhatsApp</Badge>
   ) : (
-    <Badge variant="outline" className="bg-[#E8821E]/10 text-th-warn border-[#E8821E]/50">USSD</Badge>
+    <Badge variant="outline" className="bg-th-warn/10 text-th-warn border-th-warn/50">USSD</Badge>
   );
 }
 
 function OutboundKindBadge({ kind, template, sms }: { kind: string; template: string | null; sms: boolean }) {
   if (kind === "template") {
     return (
-      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-[#F6C453]/10 text-th-eyebrow border-[#F6C453]/40 mb-1">
+      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-th-gold-fill/10 text-th-eyebrow border-th-gold-fill/40 mb-1">
         template{template ? ` · ${template}` : ""}
       </Badge>
     );
   }
   if (kind === "system") {
     return sms ? (
-      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-[#E8821E]/10 text-th-warn border-[#E8821E]/40 mb-1">SMS</Badge>
+      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-th-warn/10 text-th-warn border-th-warn/40 mb-1">SMS</Badge>
     ) : (
-      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-[#C9B896]/10 text-th-soft border-[#C9B896]/30 mb-1">system</Badge>
+      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-th-sunken text-th-soft border-th-line mb-1">system</Badge>
     );
   }
   if (kind === "menu") {
     return (
-      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-[#2E9C83]/10 text-th-ok border-[#2E9C83]/40 mb-1">menu</Badge>
+      <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-th-ok/10 text-th-ok border-th-ok/40 mb-1">menu</Badge>
     );
   }
   return null;
@@ -215,7 +215,7 @@ function StatCard({ label, value, sub, icon, children }: {
 
 function ErrorBanner({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-[#E8505A]/50 bg-[#E8505A]/10 px-3 py-2" role="alert">
+    <div className="rounded-lg border border-th-danger/50 bg-th-danger/10 px-3 py-2" role="alert">
       <p className="text-xs text-th-danger-soft leading-relaxed">{children}</p>
     </div>
   );
@@ -491,7 +491,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
           variant="outline"
           onClick={() => void loadOps()}
           disabled={opsBusy}
-          className="border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold h-11 shrink-0 self-start"
+          className="border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink h-11 shrink-0 self-start"
           aria-label="Refresh channel metrics"
         >
           {opsBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
@@ -551,11 +551,11 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               sub={<p>max menu screen {metrics.ussd.max_menu_chars}/{metrics.ussd.menu_limit}</p>}
             >
               {metrics.ussd.within_limit ? (
-                <Badge variant="outline" className="mt-2 bg-[#2E9C83]/10 text-th-ok border-[#2E9C83]/50">
+                <Badge variant="outline" className="mt-2 bg-th-ok/10 text-th-ok border-th-ok/50">
                   within limit
                 </Badge>
               ) : (
-                <Badge variant="outline" className="mt-2 bg-[#E8505A]/10 text-th-danger border-[#E8505A]/60">
+                <Badge variant="outline" className="mt-2 bg-th-danger/10 text-th-danger border-th-danger/60">
                   OVER {metrics.ussd.menu_limit}
                 </Badge>
               )}
@@ -593,7 +593,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <p className="text-sm font-semibold text-th-ink flex items-center gap-1.5">
                 <MessageCircle className="h-4 w-4 text-th-ok" aria-hidden /> WhatsApp — the fan&rsquo;s phone
               </p>
-              <Badge variant="outline" className="font-mono text-[9px] bg-[#F6C453]/10 text-th-eyebrow border-[#F6C453]/40">
+              <Badge variant="outline" className="font-mono text-[9px] bg-th-gold-fill/10 text-th-eyebrow border-th-gold-fill/40">
                 signed webhook
               </Badge>
             </div>
@@ -612,7 +612,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <Button
                 onClick={() => void newWaChat()}
                 disabled={waBusy}
-                className="bg-th-ok-fill text-[#12241D] hover:bg-[#25806B] font-semibold h-11 px-4 shrink-0"
+                className="bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold h-11 px-4 shrink-0"
                 aria-label="Start a new WhatsApp chat (sends hi)"
               >
                 {waBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MessageCircle className="h-4 w-4" aria-hidden />}
@@ -643,7 +643,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
                 {waSession?.claim_code && (
                   <button
                     onClick={() => claimFromSession(waSession.claim_code as string, waSession.phone)}
-                    className="text-th-gold hover:text-th-warn underline underline-offset-2 transition-colors"
+                    className="text-th-soft hover:text-th-ink underline underline-offset-2 transition-colors"
                     aria-label="Copy this claim code and phone into the claim widget"
                   >
                     claim {waSession.claim_code} — fill the claim widget
@@ -657,7 +657,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               ref={waScrollRef}
               role="log"
               aria-label="WhatsApp transcript"
-              className={`max-h-[380px] sm:max-h-[430px] overflow-y-auto ${DARK_SCROLLBAR} space-y-2.5 pr-1 rounded-lg border border-th-line bg-[#1A140D]/60 p-3`}
+              className={`th-photo max-h-[380px] sm:max-h-[430px] overflow-y-auto ${DARK_SCROLLBAR} space-y-2.5 pr-1 rounded-lg border border-th-line bg-th-deep/60 p-3`}
             >
               {waTranscript.length === 0 ? (
                 <p className="text-[11px] text-th-ghost font-mono text-center py-8 leading-relaxed">
@@ -669,7 +669,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
                     <div
                       className={`max-w-[88%] rounded-xl border px-3 py-2 ${
                         m.direction === "inbound"
-                          ? "bg-[#F6C453]/15 border-[#F6C453]/30 rounded-br-sm"
+                          ? "bg-th-gold-fill/15 border-th-gold-fill/30 rounded-br-sm"
                           : "bg-th-bg border-th-line rounded-bl-sm"
                       }`}
                     >
@@ -704,7 +704,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <Button
                 type="submit"
                 disabled={waBusy || !waInput.trim()}
-                className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11 px-4 shrink-0"
+                className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11 px-4 shrink-0"
                 aria-label="Send WhatsApp message"
               >
                 {waBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
@@ -718,7 +718,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
                   type="button"
                   onClick={() => void sendWa(chip)}
                   disabled={waBusy}
-                  className="h-11 rounded-full border border-th-line bg-th-bg px-4 text-xs font-mono text-th-soft hover:border-[#F6C453]/50 hover:text-th-gold disabled:opacity-50 transition-colors"
+                  className="h-11 rounded-full border border-th-line bg-th-bg px-4 text-xs font-mono text-th-soft hover:border-th-gold-fill/50 hover:text-th-ink disabled:opacity-50 transition-colors"
                   aria-label={`Send ${chip}`}
                 >
                   {chip}
@@ -736,7 +736,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <p className="text-sm font-semibold text-th-ink flex items-center gap-1.5">
                 <Smartphone className="h-4 w-4 text-th-warn" aria-hidden /> USSD — the feature phone
               </p>
-              <Badge variant="outline" className="font-mono text-[9px] bg-[#E8821E]/10 text-th-warn border-[#E8821E]/40">
+              <Badge variant="outline" className="font-mono text-[9px] bg-th-warn/10 text-th-warn border-th-warn/40">
                 {serviceCode}
               </Badge>
             </div>
@@ -755,7 +755,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <Button
                 onClick={() => void dialUssd()}
                 disabled={ussdBusy}
-                className="bg-th-ok-fill text-[#12241D] hover:bg-[#25806B] font-semibold h-11 px-4 shrink-0"
+                className="bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold h-11 px-4 shrink-0"
                 aria-label={`Dial ${serviceCode}`}
               >
                 {ussdBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Smartphone className="h-4 w-4" aria-hidden />}
@@ -764,18 +764,18 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
             </div>
 
             {/* the screen */}
-            <div className="rounded-lg bg-black/80 border border-[#2E9C83]/40 p-4" role="status" aria-label="USSD screen">
+            <div className="th-photo rounded-lg bg-black/80 border border-th-ok/40 p-4" role="status" aria-label="USSD screen">
               <div ref={ussdScreenRef} className={`max-h-56 overflow-y-auto ${GREEN_SCROLLBAR} pr-1`}>
                 <p className="font-mono text-sm text-th-ok whitespace-pre-wrap leading-relaxed">
                   {ussdScreen ?? `— dial ${serviceCode} to reach TicketHive —`}
                 </p>
               </div>
-              <div className="mt-3 pt-2 border-t border-[#2E9C83]/25 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[10px]">
-                <span className={(ussdChars ?? 0) > (metrics?.ussd.menu_limit ?? 160) ? "text-th-danger" : "text-[#2E9C83]/70"}>
+              <div className="mt-3 pt-2 border-t border-th-ok/25 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[10px]">
+                <span className={(ussdChars ?? 0) > (metrics?.ussd.menu_limit ?? 160) ? "text-th-danger" : "text-th-ok/70"}>
                   chars: {ussdChars ?? "—"}/{metrics?.ussd.menu_limit ?? 160}
                 </span>
-                <span className="text-[#2E9C83]/70">resp_type: {ussdRespType ?? "—"}</span>
-                <span className="text-[#2E9C83]/70">svc: {serviceCode}</span>
+                <span className="text-th-ok/70">resp_type: {ussdRespType ?? "—"}</span>
+                <span className="text-th-ok/70">svc: {serviceCode}</span>
               </div>
             </div>
 
@@ -806,7 +806,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <Button
                 type="submit"
                 disabled={ussdBusy || !ussdSessionId || ussdEnded || !ussdInput.trim()}
-                className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11 px-4 shrink-0"
+                className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11 px-4 shrink-0"
                 aria-label="Send USSD reply"
               >
                 {ussdBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
@@ -826,7 +826,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
                 ) : (
                   ussdLog.map((entry, i) => (
                     <div key={`${i}-${entry.dial}`} className="rounded-md border border-th-line bg-th-bg px-2.5 py-1.5">
-                      <p className="font-mono text-[10px] text-th-eyebrow">
+                      <p className="font-mono text-[10px] text-th-soft">
                         {entry.dial} · {entry.resp_type} · {entry.chars}/{metrics?.ussd.menu_limit ?? 160}
                       </p>
                       <p className="font-mono text-[11px] text-th-faint whitespace-pre-wrap leading-snug mt-0.5">{entry.resp}</p>
@@ -879,7 +879,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
             <Button
               type="submit"
               disabled={claimBusy || !claimCode.trim() || !claimPhone.trim()}
-              className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11 px-5 shrink-0"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11 px-5 shrink-0"
               aria-label="Claim passes"
             >
               {claimBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <TicketCheck className="h-4 w-4" aria-hidden />}
@@ -888,14 +888,14 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
           </form>
 
           {claimError && (
-            <div className="rounded-lg border border-[#E8505A]/50 bg-[#E8505A]/10 px-3 py-2" role="alert">
+            <div className="rounded-lg border border-th-danger/50 bg-th-danger/10 px-3 py-2" role="alert">
               <p className="text-xs text-th-danger-soft font-semibold">Claim failed — {claimError.code}</p>
-              <p className="text-xs text-[#F0A8AC]/80 mt-0.5">{claimError.message}</p>
+              <p className="text-xs text-th-danger-soft/80 mt-0.5">{claimError.message}</p>
             </div>
           )}
 
           {claimResult && (
-            <div className="rounded-xl border border-[#2E9C83]/60 bg-[#2E9C83]/10 p-4 space-y-3" role="status" aria-live="polite">
+            <div className="rounded-xl border border-th-ok/60 bg-th-ok/10 p-4 space-y-3" role="status" aria-live="polite">
               <p className="text-sm text-th-ok font-semibold flex items-center gap-2">
                 <TicketCheck className="h-4 w-4 shrink-0" aria-hidden /> {claimResult.message}
               </p>
@@ -906,7 +906,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               <div className="grid gap-2 sm:grid-cols-2">
                 {claimResult.passes.map((p) => (
                   <div key={p.right_id} className="rounded-lg border border-th-line bg-th-bg p-3">
-                    <p className="font-mono text-lg tracking-[0.3em] text-th-gold">{p.display?.code}</p>
+                    <p className="font-mono text-lg tracking-[0.3em] text-th-ink">{p.display?.code}</p>
                     <p className="text-[10px] font-mono text-th-faint mt-1">{p.holder_label} · {p.status}</p>
                     <p className="text-[10px] font-mono text-th-ghost mt-0.5">
                       rotation snapshot at claim: {p.display?.window_remaining}s of the 30s window — the live code re-derives in My passes
@@ -917,7 +917,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
               {onViewPasses && (
                 <Button
                   onClick={onViewPasses}
-                  className="bg-th-ok-fill text-[#12241D] hover:bg-[#25806B] font-semibold h-11"
+                  className="bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold h-11"
                   aria-label="View the claimed passes in My passes"
                 >
                   <TicketCheck className="h-4 w-4" aria-hidden /> View in My passes
@@ -956,7 +956,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
                 {s.order_id && (
                   <span className="font-mono text-[10px] text-th-faint">order {s.order_id.slice(0, 14)}…</span>
                 )}
-                {s.claim_code && <span className="font-mono text-[10px] text-th-gold">claim {s.claim_code}</span>}
+                {s.claim_code && <span className="font-mono text-[10px] text-th-ink">claim {s.claim_code}</span>}
                 <span className="font-mono text-[10px] text-th-ghost">
                   {s.messages} msg · {fmtTime(s.updated_at)}
                 </span>
@@ -966,7 +966,7 @@ export function ChannelsConsole({ initialClaimCode, onViewPasses }: {
                     size="sm"
                     onClick={() => void openWaSession(s)}
                     disabled={waBusy}
-                    className="ml-auto border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold h-8"
+                    className="ml-auto border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink h-8"
                     aria-label={`Open transcript for WhatsApp session ${s.id}`}
                   >
                     Open transcript

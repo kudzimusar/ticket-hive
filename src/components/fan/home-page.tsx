@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 
 import {
-  engineFetch, fmtMinor,
+  engineFetch, fmtMinorRetail,
   type EventSummary,
 } from "@/lib/engine";
 
@@ -179,7 +179,7 @@ function CountdownChip({ iso }: { iso: string }) {
   const days = daysUntil(iso);
   if (days <= 0) return null;
   return (
-    <span suppressHydrationWarning className="rounded-full border border-[#FAF5EC]/30 bg-[#1A140D]/80 backdrop-blur px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-ink">
+    <span suppressHydrationWarning className="inline-flex items-center rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-soft">
       In {days} day{days === 1 ? "" : "s"}
     </span>
   );
@@ -191,13 +191,13 @@ function AvailabilityBadge({ e }: { e: EventSummary }) {
   const min = minRemaining(e);
   if (min < 20)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[#E8505A] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1A140D]">
+      <span className="inline-flex items-center gap-1 rounded-full bg-th-danger-fill px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-th-on-gold">
         <Zap className="h-3 w-3" aria-hidden /> Last chance
       </span>
     );
   if (min < 100)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-th-warn-fill px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1A140D]">
+      <span className="inline-flex items-center gap-1 rounded-full bg-th-warn-fill px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-th-on-gold">
         <TrendingUp className="h-3 w-3" aria-hidden /> Selling fast
       </span>
     );
@@ -219,13 +219,13 @@ function EventCard({
   return (
     <button
       onClick={() => onOpen(e.slug)}
-      className={`group relative text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface
-        hover:border-[#F6C453]/70 hover:-translate-y-1 hover:shadow-[0_16px_40px_-16px_rgba(246,196,83,0.25)]
+      className={`group relative text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface shadow-sm
+        hover:shadow-md hover:-translate-y-0.5
         transition-all duration-300 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none
         ${wide ? "w-[280px] sm:w-[320px]" : ""}`}
     >
       {/* image area — cinematic treatment in both themes (th-photo) */}
-      <div className="th-photo relative aspect-[16/9] overflow-hidden bg-[#1A140D]">
+      <div className="th-photo relative aspect-[16/9] overflow-hidden bg-th-deep">
         {lowData ? (
           <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_center,#3A2E1E_0%,#241B12_70%)]">
             <span className="font-outfit text-2xl font-bold text-th-faint">{cat.label}</span>
@@ -242,10 +242,10 @@ function EventCard({
         <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#100C07]/80 to-transparent" aria-hidden />
         {/* eyebrow + country on the image (TM poster style) */}
         <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#F6C453]/40 bg-[#1A140D]/85 backdrop-blur px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-gold">
+          <span className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-soft">
             {cat.icon} {cat.label}
           </span>
-          <span className="rounded-full border border-[#FAF5EC]/25 bg-[#1A140D]/85 backdrop-blur px-2 py-1 text-[10px] font-bold tracking-widest text-th-ink">
+          <span className="rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2 py-1 text-[10px] font-bold tracking-widest text-th-ink">
             {e.country}
           </span>
         </div>
@@ -257,9 +257,9 @@ function EventCard({
       <div className="p-4">
         <div className="flex items-start gap-3">
           {/* TM calendar chip */}
-          <div className="shrink-0 rounded-xl border border-th-line bg-th-deep px-2.5 py-1.5 text-center leading-none">
-            <p className="text-[9px] font-bold tracking-widest text-th-eyebrow">{dp.mon}</p>
-            <p className="font-outfit text-xl font-bold text-th-ink mt-0.5">{dp.day}</p>
+          <div className="shrink-0 rounded-xl border border-th-line bg-th-sunken px-2.5 py-1.5 text-center leading-none">
+            <p className="text-[9px] font-bold tracking-widest text-th-faint">{dp.mon}</p>
+            <p className="font-outfit text-xl font-bold text-th-ink tabular-nums mt-0.5">{dp.day}</p>
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="font-outfit text-base sm:text-lg font-semibold text-th-ink leading-snug line-clamp-2">
@@ -275,12 +275,11 @@ function EventCard({
         <div className="mt-3 flex items-end justify-between gap-2">
           <div>
             <p className="text-[9px] uppercase tracking-[0.14em] text-th-faint">All-in from</p>
-            <p className="font-outfit text-lg font-bold text-th-gold">
-              {fmtMinor(e.from_price?.total_minor ?? null, e.currency)}
+            <p className="font-outfit text-lg font-semibold text-th-ink tabular-nums">
+              {fmtMinorRetail(e.from_price?.total_minor ?? null, e.currency)}
             </p>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-th-pill px-3 py-1.5 text-xs font-semibold text-th-ink
-            transition-all duration-300 group-hover:bg-th-gold-fill group-hover:text-th-on-gold">
+          <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-th-pill px-3 py-1.5 text-xs font-semibold text-th-ink">
             <Ticket className="h-3.5 w-3.5" aria-hidden />
             <span className="hidden sm:inline">Find tickets</span>
             <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
@@ -300,40 +299,66 @@ function Carousel({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  /* overflow-aware affordances (VLM re-audit 2026-11-25): arrows + the mobile
+   * fade only render when the track actually overflows — a 1-card rail must
+   * never show dead scroll controls. Re-measured on children identity change
+   * (filters) and on scroll/resize. */
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setOverflowing(el.scrollWidth > el.clientWidth + 8);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [children]);
   const scroll = (dir: 1 | -1) => {
     const el = ref.current;
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
   };
   return (
-    <div className="relative">
+    <div className="relative -mx-4 sm:-mx-6 md:mx-0">
       <div
         ref={ref}
         aria-label={label}
-        className="flex gap-4 overflow-x-auto pb-2 scroll-smooth snap-x snap-mandatory thin-scrollbar"
+        className="flex gap-4 overflow-x-auto px-4 sm:px-6 md:px-0 scroll-px-4 sm:scroll-px-6 md:scroll-px-0
+          pb-2 pt-1 scroll-smooth snap-x snap-mandatory thin-scrollbar"
       >
         {children}
       </div>
+      {/* mobile scroll affordance: soft fade over the right cut edge with the
+          next card peeking past it — snap points keep resting views aligned.
+          Hidden when the rail fits (no fake affordance on short rails). */}
+      {overflowing && <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-th-bg to-transparent md:hidden" aria-hidden />}
       {/* arrows float over the track's side edges at mid-height — never over
           the section header's "See all" control (collision found in browser
-          review, 2026-11-25) */}
-      <div className="hidden md:flex absolute -left-3 top-1/2 -translate-y-1/2 z-10">
-        <button
-          onClick={() => scroll(-1)}
-          aria-label={`Scroll ${label} left`}
-          className="h-9 w-9 rounded-full border border-th-line bg-th-panel text-th-soft shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] hover:border-[#F6C453]/60 hover:text-th-gold transition-colors flex items-center justify-center"
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
-      <div className="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10">
-        <button
-          onClick={() => scroll(1)}
-          aria-label={`Scroll ${label} right`}
-          className="h-9 w-9 rounded-full border border-th-line bg-th-panel text-th-soft shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] hover:border-[#F6C453]/60 hover:text-th-gold transition-colors flex items-center justify-center"
-        >
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
+          review, 2026-11-25). Rendered only while the track overflows. */}
+      {overflowing && (
+        <div className="hidden md:flex absolute -left-3 top-1/2 -translate-y-1/2 z-10">
+          <button
+            onClick={() => scroll(-1)}
+            aria-label={`Scroll ${label} left`}
+            className="h-10 w-10 rounded-full border border-th-line bg-th-panel text-th-soft shadow-md hover:border-th-faint hover:text-th-ink transition-colors flex items-center justify-center"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      )}
+      {overflowing && (
+        <div className="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10">
+          <button
+            onClick={() => scroll(1)}
+            aria-label={`Scroll ${label} right`}
+            className="h-10 w-10 rounded-full border border-th-line bg-th-panel text-th-soft shadow-md hover:border-th-faint hover:text-th-ink transition-colors flex items-center justify-center"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -352,7 +377,7 @@ function SectionHeader({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
       <div className="min-w-0">
-        <h2 className="font-outfit text-xl sm:text-2xl font-bold text-th-ink flex items-center gap-2">
+        <h2 className="font-outfit text-xl sm:text-2xl font-semibold text-th-ink flex items-center gap-2">
           {icon} {title}
         </h2>
         {sub && <p className="mt-0.5 text-xs text-th-faint">{sub}</p>}
@@ -360,8 +385,7 @@ function SectionHeader({
       {onSeeAll && (
         <button
           onClick={onSeeAll}
-          className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-th-line bg-th-surface px-3.5 py-2 text-xs font-semibold text-th-soft
-            hover:border-[#F6C453]/60 hover:text-th-gold transition-colors"
+          className="shrink-0 inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-th-soft hover:text-th-ink transition-colors"
         >
           See all{seeAllLabel ? ` ${seeAllLabel}` : ""}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden />
@@ -388,8 +412,8 @@ function GuideTile({
   return (
     <button
       onClick={onAction}
-      className="th-photo group relative text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:border-[#F6C453]/60 hover:-translate-y-0.5
-        transition-all duration-300 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none min-h-[168px] flex"
+      className="th-photo group relative text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:shadow-lg hover:-translate-y-0.5
+        transition-all duration-300 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none min-h-[168px] min-w-0 flex"
     >
       {cover && !lowData && (
         <img src={cover} alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-35 group-hover:opacity-45 transition-opacity" />
@@ -399,7 +423,7 @@ function GuideTile({
         <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-th-eyebrow">{eyebrow}</p>
         <h3 className="mt-1 font-outfit text-base font-semibold text-th-ink leading-snug">{title}</h3>
         <p className="mt-1 text-[11px] leading-relaxed text-th-muted">{copy}</p>
-        <span className="mt-auto pt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-th-gold group-hover:text-[#FFD97A]">
+        <span className="mt-auto pt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-th-soft group-hover:text-th-ink transition-colors">
           {iconAction} {actionLabel}
           <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
         </span>
@@ -522,13 +546,20 @@ export function HomePage({
     return [...orgs, ...cities];
   }, [list]);
 
-  const weekend = useMemo(() => nextWeekendLive(list), [list]);
+  const weekend = useMemo(() => {
+    /* the hero spotlight already owns the feature event — the weekend rail
+     * dedupes it (VLM re-audit 2026-11-25: hero ↔ first-card duplication) */
+    const w = nextWeekendLive(list.filter((e) => e.id !== heroFeature?.id));
+    return w && w.events.length > 0 ? w : null;
+  }, [list, heroFeature]);
 
   const popularCities = useMemo(() => {
-    // when unfiltered: the top 3 cities by catalog count (co-anchors first on ties)
+    // when unfiltered: the top 3 cities by catalog count (co-anchors first on
+    // ties) — only cities with a real row (>= 2 events: a single-card "Popular
+    // in …" section reads as unfinished, VLM re-audit 2026-11-25)
     return topCities(list, 3)
       .map((c) => ({ city: c, events: soonest(list.filter((e) => e.city === c)).slice(0, 10) }))
-      .filter((r) => r.events.length > 0);
+      .filter((r) => r.events.length >= 2);
   }, [list]);
 
   const guides = useMemo(() => {
@@ -559,7 +590,7 @@ export function HomePage({
         title: "Sports fixtures",
         copy: `${count("sports")} fixtures across both markets — from league nights to stadium days, cash POS at every gate.`,
       },
-    ].map((g) => ({ ...g, cover: firstCover(g.id) }));
+    ].filter((g) => count(g.id) > 0).map((g) => ({ ...g, cover: firstCover(g.id) }));
   }, [list]);
 
   const cityLabel = city || "Zimbabwe + South Africa";
@@ -610,7 +641,7 @@ export function HomePage({
               Where Africa gathers.
               <span className="text-th-gold"> All-in, from the first tap.</span>
             </motion.h1>
-            <p className="mt-2.5 max-w-2xl text-sm sm:text-base text-th-soft">
+            <p className="mt-2.5 max-w-2xl text-sm sm:text-base text-th-ink/85">
               Discovery to rotating pass in one honest flow — itemized all-in pricing, server-authoritative
               holds, mobile money to cards, and gates that keep admitting when the network drops.
             </p>
@@ -618,10 +649,10 @@ export function HomePage({
 
           {/* ============ mega-search band (TM signature, ours: 3 segments) —
            * a themed control panel (white card in Light, deep panel in Dark) */}
-          <div className="mt-5 rounded-2xl border border-th-line bg-th-panel backdrop-blur p-2 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.35)]">
+          <div className="mt-5 rounded-2xl border border-th-line bg-th-surface p-2 shadow-sm">
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1.4fr_auto] divide-y sm:divide-y-0 sm:divide-x divide-th-line">
-              <label className="flex items-center gap-2.5 px-3 py-2.5">
-                <MapPin className="h-4 w-4 shrink-0 text-th-gold" aria-hidden />
+              <label className="flex min-h-11 items-center gap-2.5 px-3 py-2.5">
+                <MapPin className="h-4 w-4 shrink-0 text-th-soft" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-th-faint">Location</span>
                   <select
@@ -636,8 +667,8 @@ export function HomePage({
                   </select>
                 </span>
               </label>
-              <label className="flex items-center gap-2.5 px-3 py-2.5">
-                <CalendarDays className="h-4 w-4 shrink-0 text-th-gold" aria-hidden />
+              <label className="flex min-h-11 items-center gap-2.5 px-3 py-2.5">
+                <CalendarDays className="h-4 w-4 shrink-0 text-th-soft" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-th-faint">Dates</span>
                   <select
@@ -653,8 +684,8 @@ export function HomePage({
                   </select>
                 </span>
               </label>
-              <label className="flex items-center gap-2.5 px-3 py-2.5">
-                <Search className="h-4 w-4 shrink-0 text-th-gold" aria-hidden />
+              <label className="flex min-h-11 items-center gap-2.5 px-3 py-2.5">
+                <Search className="h-4 w-4 shrink-0 text-th-soft" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-th-faint">Search</span>
                   <input
@@ -684,31 +715,37 @@ export function HomePage({
           {/* ============ trending searches — derived from the live catalog
            * (over the hero photo → dark pills in both themes) ============ */}
           {trendingSearches.length > 0 && (
-            <div className="th-photo mt-3.5 flex items-center gap-2 overflow-x-auto pb-0.5 thin-scrollbar">
-              <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.16em] text-th-faint">
-                <TrendingUp className="h-3.5 w-3.5 text-th-eyebrow" aria-hidden /> Trending
-              </span>
-              {trendingSearches.map((t) => {
-                const active = t.kind === "city" ? city === t.value : q.trim().toLowerCase() === t.value.toLowerCase();
-                return (
-                  <button
-                    key={t.kind + t.value}
-                    onClick={() => {
-                      if (t.kind === "city") setCity(active ? "" : t.value);
-                      else setQ(active ? "" : t.value);
-                    }}
-                    aria-pressed={active}
-                    className={`shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                      active
-                        ? "border-th-gold-fill bg-th-gold-fill font-bold text-th-on-gold"
-                        : "border-[#3A2E1E]/80 bg-[#1A140D]/70 backdrop-blur text-th-soft hover:border-[#F6C453]/50 hover:text-th-ink"
-                    }`}
-                  >
-                    {t.kind === "city" && <MapPin className="mr-1 inline h-3 w-3" aria-hidden />}
-                    {t.value}
-                  </button>
-                );
-              })}
+            <div className="relative -mx-4 sm:-mx-6 mt-3.5">
+              <div className="th-photo flex items-center gap-2 overflow-x-auto px-4 sm:px-6 scroll-px-4 sm:scroll-px-6 pb-0.5 thin-scrollbar snap-x snap-proximity">
+                <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.16em] text-th-soft">
+                  <TrendingUp className="h-3.5 w-3.5" aria-hidden /> Trending
+                </span>
+                {trendingSearches.map((t) => {
+                  const active = t.kind === "city" ? city === t.value : q.trim().toLowerCase() === t.value.toLowerCase();
+                  return (
+                    <button
+                      key={t.kind + t.value}
+                      onClick={() => {
+                        if (t.kind === "city") setCity(active ? "" : t.value);
+                        else setQ(active ? "" : t.value);
+                      }}
+                      aria-pressed={active}
+                      className={`shrink-0 snap-start rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                        active
+                          ? "border-th-gold-fill bg-th-gold-fill font-bold text-th-on-gold"
+                          : "border-th-line bg-th-deep/70 backdrop-blur text-th-soft hover:text-th-ink"
+                      }`}
+                    >
+                      {t.kind === "city" && <MapPin className="mr-1 inline h-3 w-3" aria-hidden />}
+                      {t.value}
+                    </button>
+                  );
+                })}
+              </div>
+              {/* scroll affordance over the cinematic hero band — strong enough
+                  to read against the photo (VLM audit: last chip "touches the
+                  edge with no cue visible") */}
+              <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-black/90 to-transparent" aria-hidden />
             </div>
           )}
 
@@ -722,8 +759,9 @@ export function HomePage({
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.55, delay: 0.1 }}
                 onClick={() => onOpenEvent(heroFeature.slug)}
-                className="lg:col-span-3 group relative text-left rounded-2xl overflow-hidden border border-[#F6C453]/25
-                  hover:border-[#F6C453]/70 transition-colors min-h-[260px] sm:min-h-[340px] focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+                className="lg:col-span-3 group relative text-left rounded-2xl overflow-hidden border border-th-line
+                  hover:shadow-lg transition-shadow duration-300 min-h-[280px] sm:min-h-[340px] flex flex-col
+                  focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
               >
                 {!lowData ? (
                   <img
@@ -735,28 +773,35 @@ export function HomePage({
                   <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#4a3a22_0%,#241B12_75%)]" />
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-[#100C07] via-[#100C07]/35 to-transparent" aria-hidden />
-                <div className="absolute top-3 left-3 flex flex-wrap gap-2">
-                  <span className="rounded-full bg-th-gold-fill px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-th-on-gold">
+                {/* status pills sit in the flow at the top — never floating
+                    over the title (founder bug: title/meta overlap at 375px) */}
+                <div className="relative flex flex-wrap gap-2 p-3 sm:p-4">
+                  <span className="rounded-full bg-th-ok-fill px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-th-on-gold">
                     On sale now
                   </span>
                   <CountdownChip iso={heroFeature.starts_at} />
                 </div>
-                <div className="absolute bottom-0 inset-x-0 p-4 sm:p-6">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-gold">
+                {/* content pinned to the bottom in flow (mt-auto): the card
+                    grows with its text instead of layering it — wrap, never clip */}
+                <div className="relative mt-auto p-4 sm:p-6 min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-soft">
                     {CATEGORY_META[heroFeature.category]?.label ?? heroFeature.category} · {heroFeature.city}
                   </p>
-                  <h2 className="mt-1 font-outfit text-2xl sm:text-4xl font-bold text-th-ink leading-tight">
+                  <h2 className="mt-1 font-outfit text-2xl sm:text-4xl font-bold text-th-ink leading-tight min-w-0 break-words">
                     {heroFeature.title}
                   </h2>
-                  <p className="mt-1 text-xs sm:text-sm text-th-soft">
+                  <p className="mt-1.5 text-xs sm:text-sm text-th-soft min-w-0 break-words">
                     {new Date(heroFeature.starts_at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
                     {" · "}{heroFeature.venue}
                   </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <span className="font-outfit text-xl font-bold text-th-gold">
-                      All-in from {fmtMinor(heroFeature.from_price?.total_minor ?? null, heroFeature.currency)}
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3 min-w-0">
+                    <span className="min-w-0">
+                      <span className="block text-[9px] uppercase tracking-[0.14em] text-th-soft">All-in from</span>
+                      <span className="font-outfit text-xl font-semibold text-th-ink tabular-nums">
+                        {fmtMinorRetail(heroFeature.from_price?.total_minor ?? null, heroFeature.currency)}
+                      </span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-th-gold-fill px-4 py-2 text-xs font-bold text-th-on-gold
+                    <span className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-th-gold-fill px-4 text-xs font-bold text-th-on-gold
                       group-hover:bg-th-gold-strong transition-colors">
                       <Ticket className="h-3.5 w-3.5" aria-hidden /> Find tickets
                       <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
@@ -765,8 +810,9 @@ export function HomePage({
                 </div>
               </motion.button>
 
-              {/* 2x2 grid of secondary picks */}
-              <div className="lg:col-span-2 grid grid-cols-2 gap-3 sm:gap-4">
+              {/* 2x2 grid of secondary picks — min-w-0 cells so long venue
+                  strings ellipsize instead of blowing past the container edge */}
+              <div className="lg:col-span-2 grid grid-cols-2 gap-2.5 sm:gap-4 min-w-0">
                 {heroGrid.map((e, i) => (
                   <motion.button
                     key={e.id}
@@ -774,8 +820,9 @@ export function HomePage({
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.18 + i * 0.06 }}
                     onClick={() => onOpenEvent(e.slug)}
-                    className="group relative text-left rounded-xl overflow-hidden border border-th-line hover:border-[#F6C453]/60
-                      transition-colors min-h-[130px] sm:min-h-[164px] focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+                    className="group relative text-left rounded-xl overflow-hidden border border-th-line hover:shadow-lg
+                      transition-shadow duration-300 min-h-[130px] sm:min-h-[164px] min-w-0 flex flex-col
+                      focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
                   >
                     {!lowData ? (
                       <img
@@ -789,12 +836,12 @@ export function HomePage({
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#100C07] via-[#100C07]/55 to-transparent" aria-hidden />
                     {i === 1 && (
-                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-[#FAF5EC] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-th-on-gold">
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-th-ink px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-th-bg">
                         <Megaphone className="h-3 w-3" aria-hidden /> Promoted
                       </span>
                     )}
-                    <div className="absolute bottom-0 inset-x-0 p-2.5 sm:p-3">
-                      <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-th-gold">
+                    <div className="relative mt-auto p-2.5 sm:p-3 min-w-0">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-th-soft">
                         {CATEGORY_META[e.category]?.label ?? e.category}
                       </p>
                       <h3 className="font-outfit text-xs sm:text-sm font-semibold text-th-ink leading-snug line-clamp-2">
@@ -816,15 +863,15 @@ export function HomePage({
        * rendered without an outer width wrapper by the app shell) ============ */}
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
       {/* ============ category chips rail ============ */}
-      <section aria-label="Browse by category" className="mt-6">
-        <div className="flex gap-2 overflow-x-auto pb-1 thin-scrollbar">
+      <section aria-label="Browse by category" className="relative mt-6">
+        <div className="flex gap-2 overflow-x-auto snap-x snap-proximity pb-1 thin-scrollbar">
           <button
             onClick={() => setCategory("")}
             aria-pressed={category === ""}
-            className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm transition-colors ${
+            className={`shrink-0 snap-start inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm transition-colors ${
               category === ""
-                ? "border-th-gold-fill bg-th-gold-fill text-th-on-gold font-bold"
-                : "border-th-line text-th-soft hover:border-[#F6C453]/50 hover:text-th-ink"
+                ? "border-th-ink bg-th-ink text-th-bg font-semibold"
+                : "border-th-line text-th-soft hover:border-th-faint hover:text-th-ink"
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden /> All
@@ -833,30 +880,36 @@ export function HomePage({
             const meta = CATEGORY_META[id];
             const n = list.filter((e) => e.category === id).length;
             const active = category === id;
+            /* zero-count categories stay hidden (the empty chip is noise —
+             * VLM re-audit 2026-11-25) unless the user actively filtered to
+             * it, in which case the active state must remain reachable */
+            if (n === 0 && !active) return null;
             return (
               <button
                 key={id}
                 onClick={() => setCategory(active ? "" : id)}
                 aria-pressed={active}
-                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm transition-colors ${
+                className={`shrink-0 snap-start inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm transition-colors ${
                   active
-                    ? "border-th-gold-fill bg-th-gold-fill text-th-on-gold font-bold"
-                    : "border-th-line text-th-soft hover:border-[#F6C453]/50 hover:text-th-ink"
+                    ? "border-th-ink bg-th-ink text-th-bg font-semibold"
+                    : "border-th-line text-th-soft hover:border-th-faint hover:text-th-ink"
                 }`}
               >
                 {meta.icon} {meta.label}
-                <span className={`text-[10px] ${active ? "text-[#5a4a22]" : "text-th-ghost"}`}>{n}</span>
+                <span className={`text-[10px] ${active ? "text-th-bg/70" : "text-th-ghost"}`}>{n}</span>
               </button>
             );
           })}
         </div>
+        {/* right-edge scroll affordance */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-th-bg to-transparent" aria-hidden />
       </section>
 
       {/* ============ weekend live (TM "happening this weekend", ours: real) ============ */}
       {!isFiltered && weekend && weekend.events.length > 0 && (
         <section aria-label="Weekend events" className="mt-8">
           <SectionHeader
-            icon={<Clock className="h-5 w-5 text-th-gold" aria-hidden />}
+            icon={<Clock className="h-5 w-5 text-th-faint" aria-hidden />}
             title={weekend.label}
             sub={weekend.sub}
             onSeeAll={() => seeAll({})}
@@ -876,7 +929,7 @@ export function HomePage({
       {!isFiltered && justAnnounced.length > 0 && (
         <section aria-label="Just announced" className="mt-8">
           <SectionHeader
-            icon={<Sparkles className="h-5 w-5 text-th-gold" aria-hidden />}
+            icon={<Sparkles className="h-5 w-5 text-th-faint" aria-hidden />}
             title="Just announced"
             sub="Fresh on the platform"
             onSeeAll={() => seeAll({})}
@@ -896,7 +949,7 @@ export function HomePage({
       {!isFiltered && trending.length > 0 && (
         <section aria-label="Trending events" className="mt-8">
           <SectionHeader
-            icon={<TrendingUp className="h-5 w-5 text-th-gold" aria-hidden />}
+            icon={<TrendingUp className="h-5 w-5 text-th-faint" aria-hidden />}
             title={`Trending in ${cityLabel}`}
             sub="Live inventory, honest scarcity"
             onSeeAll={() => seeAll({})}
@@ -917,7 +970,7 @@ export function HomePage({
         popularCities.map((row) => (
           <section aria-label={`Popular in ${row.city}`} className="mt-8" key={row.city}>
             <SectionHeader
-              icon={<MapPin className="h-5 w-5 text-th-gold" aria-hidden />}
+              icon={<MapPin className="h-5 w-5 text-th-faint" aria-hidden />}
               title={`Popular in ${row.city}`}
               sub={`${list.filter((e) => e.city === row.city).length} events on sale — the city's full calendar`}
               onSeeAll={() => seeAll({ city: row.city })}
@@ -937,7 +990,7 @@ export function HomePage({
       {!isFiltered && (
         <section aria-label="Event guides" className="mt-10">
           <SectionHeader
-            icon={<Compass className="h-5 w-5 text-th-gold" aria-hidden />}
+            icon={<Compass className="h-5 w-5 text-th-faint" aria-hidden />}
             title="Guides"
             sub="Every tile is a real, filtered view of the live catalog — no dead links"
           />
@@ -980,13 +1033,13 @@ export function HomePage({
       {/* ============ all events grid ============ */}
       <section aria-label="All events" className="mt-9" ref={gridRef} id="all-events" style={{ scrollMarginTop: "5rem" }}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h2 className="font-outfit text-xl sm:text-2xl font-bold text-th-ink">
+          <h2 className="font-outfit text-xl sm:text-2xl font-semibold text-th-ink">
             {isFiltered ? `${filtered.length} event${filtered.length === 1 ? "" : "s"} match` : `All events · ${filtered.length} on sale`}
           </h2>
           <button
             onClick={toggleLowData}
-            className={`text-xs rounded-full border px-3 py-1.5 transition-colors ${
-              lowData ? "border-th-ok text-th-ok" : "border-th-line text-th-faint hover:text-th-soft"
+            className={`inline-flex min-h-11 items-center text-xs rounded-full border px-4 transition-colors ${
+              lowData ? "border-th-ok text-th-ok font-semibold" : "border-th-line text-th-faint hover:text-th-soft"
             }`}
             title="Low-data mode: strip imagery (view 12)"
           >
@@ -1013,8 +1066,8 @@ export function HomePage({
         )}
 
         {events !== null && error && (
-          <div className="rounded-2xl border border-[#E8505A]/40 bg-th-surface p-8 text-center max-w-xl mx-auto">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E8505A]/10">
+          <div className="rounded-2xl border border-th-danger/40 bg-th-surface p-8 text-center max-w-xl mx-auto">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-th-danger/10">
               <WifiOff className="h-6 w-6 text-th-danger-soft" aria-hidden />
             </div>
             <p className="text-th-ink font-semibold">Live catalog unreachable</p>
@@ -1078,7 +1131,7 @@ export function HomePage({
             },
           ].map((f) => (
             <div key={f.t} className="flex gap-3">
-              <div className="shrink-0 h-10 w-10 rounded-xl bg-[#F6C453]/12 border border-[#F6C453]/30 flex items-center justify-center text-th-gold">
+              <div className="shrink-0 h-10 w-10 rounded-xl bg-th-surface border border-th-line shadow-sm flex items-center justify-center text-th-soft">
                 {f.icon}
               </div>
               <div>

@@ -577,6 +577,24 @@ export function fmtMinor(minor: number | null | undefined, ccy?: string): string
   return `${symbol}${(minor / 100).toFixed(2)}`;
 }
 
+/** Retail display variant (theme hardening 2026-11-25): discovery surfaces
+ * ("all-in from …" on cards) print whole-currency amounts with thousands
+ * separators — "KSh 2,804", never "KSh 2803.55". KES/NGN/GHS quote whole
+ * amounts in practice; the round is a ceil so a card never advertises below
+ * the true all-in. USD/ZAR keep cents. Ledger-exact totals (checkout, recon)
+ * still use fmtMinor. */
+export function fmtMinorRetail(minor: number | null | undefined, ccy?: string): string {
+  if (minor === null || minor === undefined) return "—";
+  const currency = ccy ?? "USD";
+  const symbol = currency === "ZAR" ? "R" : currency === "KES" ? "KSh " : currency === "NGN" ? "₦" : currency === "GHS" ? "GH₵" : "$";
+  const whole = currency === "KES" || currency === "NGN" || currency === "GHS";
+  const amount = whole ? Math.ceil(minor / 100) : minor / 100;
+  return `${symbol}${amount.toLocaleString("en-US", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  })}`;
+}
+
 export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", {
     weekday: "short",

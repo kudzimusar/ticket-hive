@@ -281,7 +281,7 @@ function BuyDialog({
               <div className="rounded-xl border border-th-line bg-th-bg p-4">
                 <p className="text-[11px] uppercase tracking-wider text-th-faint mb-2">Confirm you are a fan (same gate as checkout)</p>
                 <div className="flex items-center gap-3">
-                  <span className="font-mono text-th-gold text-lg">{captcha.question}</span>
+                  <span className="font-mono text-th-ink text-lg">{captcha.question}</span>
                   <Input
                     value={answer}
                     onChange={(e) => setAnswer(e.target.value)}
@@ -300,7 +300,7 @@ function BuyDialog({
             <DialogFooter>
               <Button variant="outline" onClick={onClose} className="border-th-line text-th-soft hover:bg-th-surface">Cancel</Button>
               <Button
-                className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
+                className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold"
                 disabled={busy || !answer || !captcha}
                 onClick={() => void reserve()}
               >
@@ -313,7 +313,7 @@ function BuyDialog({
 
         {phase === "reserved" && order && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-[#2E9C83]/40 bg-th-bg p-4 text-sm text-th-soft">
+            <div className="rounded-xl border border-th-ok/40 bg-th-bg p-4 text-sm text-th-soft">
               <p className="flex items-center gap-1.5 text-th-ok font-semibold">
                 <Timer className="h-4 w-4" aria-hidden /> Listing reserved — complete payment to reissue the pass
               </p>
@@ -325,7 +325,7 @@ function BuyDialog({
             {error && <p className="text-xs text-th-danger-soft">{error.code}: {error.message}</p>}
             <DialogFooter>
               <Button variant="outline" onClick={onClose} className="border-th-line text-th-soft hover:bg-th-surface">Come back later</Button>
-              <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={busy || !rail} onClick={() => void openPayment()}>
+              <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" disabled={busy || !rail} onClick={() => void openPayment()}>
                 Open payment <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden />
               </Button>
             </DialogFooter>
@@ -336,7 +336,7 @@ function BuyDialog({
           <div className="space-y-4">
             <div className="rounded-xl border border-th-line bg-th-bg p-4">
               <p className="text-sm text-th-soft">
-                Paying <span className="font-mono text-th-gold">{fmtMinor(order.total_minor, ccy)}</span> all-in on <span className="font-mono text-th-gold">{order.intent?.rail}</span>.
+                Paying <span className="font-mono text-th-ink">{fmtMinor(order.total_minor, ccy)}</span> all-in on <span className="font-mono text-th-ink">{order.intent?.rail}</span>.
               </p>
               <p className="mt-1 text-xs text-th-faint">The capture rides the same signed-webhook wall as every primary order — on confirm, the pass reissues to you with a fresh rotating code.</p>
               <Progress value={40} className="h-1.5 mt-3 bg-th-deep" />
@@ -346,10 +346,10 @@ function BuyDialog({
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void sandboxPay("delayed")} className="border-th-line text-th-soft hover:bg-th-surface">
                 Simulate delayed mobile money
               </Button>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => void sandboxPay("decline")} className="border-[#E8505A]/50 text-th-danger-soft hover:bg-th-surface">
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void sandboxPay("decline")} className="border-th-danger/50 text-th-danger hover:bg-th-danger/10">
                 Simulate decline
               </Button>
-              <Button size="sm" className="bg-th-ok-fill text-th-ink hover:bg-[#237A66] font-semibold" disabled={busy} onClick={() => void sandboxPay("approve")}>
+              <Button size="sm" className="bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold" disabled={busy} onClick={() => void sandboxPay("approve")}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null} Approve payment
               </Button>
             </DialogFooter>
@@ -358,7 +358,7 @@ function BuyDialog({
 
         {phase === "done" && order && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-[#2E9C83]/40 bg-th-bg p-4 text-sm">
+            <div className="rounded-xl border border-th-ok/40 bg-th-bg p-4 text-sm">
               <p className="text-th-ok font-semibold flex items-center gap-1.5"><ShieldCheck className="h-4 w-4" aria-hidden /> Sale complete — ledger-exact</p>
               <ul className="mt-2 space-y-1 text-xs text-th-soft list-disc list-inside">
                 <li>The seller&apos;s pass moved to TRANSFERRED — its rotating code is dead (fail-closed at the gate)</li>
@@ -368,7 +368,7 @@ function BuyDialog({
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={onClose} className="border-th-line text-th-soft hover:bg-th-surface">Browse more</Button>
-              <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" onClick={onViewPasses}>
+              <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" onClick={onViewPasses}>
                 View my passes <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden />
               </Button>
             </DialogFooter>
@@ -397,7 +397,7 @@ function RailPicker({ market, slug, rail, onRail }: { market: MarketCode; slug: 
             key={r.id}
             onClick={() => onRail(r.id)}
             className={`text-left rounded-lg border px-3 py-2.5 text-sm transition-colors ${
-              rail === r.id ? "border-th-gold-fill bg-[#F6C453]/10 text-th-ink" : "border-th-line text-th-soft hover:border-[#F6C453]/50"
+              rail === r.id ? "border-th-gold-fill bg-th-gold-fill/10 text-th-ink" : "border-th-line text-th-soft hover:border-th-gold-fill/50"
             }`}
           >
             <span className="font-medium">{r.label}</span>
@@ -474,7 +474,7 @@ export function SellPassDialog({
               />
             </div>
             <p className="text-xs text-th-soft">
-              Face value {fmtMinor(faceMinor, ccy)} — the cap. You may ask less (sell at a discount), never more: <span className="text-th-gold">recover, never profit</span>.
+              Face value {fmtMinor(faceMinor, ccy)} — the cap. You may ask less (sell at a discount), never more: <span className="text-th-ink font-medium">recover, never profit</span>.
             </p>
             <p className="text-[11px] text-th-faint">
               A 5% resale fee is deducted from your proceeds when the pass sells. While listed, your pass cannot admit at the gate (fail-closed — a live code and an open sale cannot coexist); cancel any time and it re-admits.
@@ -484,7 +484,7 @@ export function SellPassDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} className="border-th-line text-th-soft hover:bg-th-surface">Not now</Button>
-          <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={busy || !ask} onClick={() => void list()}>
+          <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" disabled={busy || !ask} onClick={() => void list()}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Tag className="h-4 w-4 mr-1.5" aria-hidden />}
             List at {fmtMinor(Math.round(parseFloat(ask || "0") * 100), ccy)}
           </Button>
@@ -566,14 +566,14 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
       </div>
 
       {error && (
-        <Card className="border-[#E8505A]/40 bg-th-surface">
+        <Card className="border-th-danger/40 bg-th-surface">
           <CardContent className="p-4 text-sm text-th-danger-soft">{error}</CardContent>
         </Card>
       )}
 
       {/* your open listings */}
       {openMine.length > 0 && (
-        <section aria-label="Your open listings" className="rounded-2xl border border-[#F6C453]/40 bg-th-surface p-4">
+        <section aria-label="Your open listings" className="rounded-2xl border border-th-line bg-th-surface p-4">
           <p className="text-[11px] uppercase tracking-wider text-th-eyebrow mb-3">Your open listings</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {openMine.map((l) => (
@@ -591,7 +591,7 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
                     variant="outline"
                     disabled={cancelling === l.listing_id}
                     onClick={() => void cancelListing(l.listing_id)}
-                    className="border-th-line text-th-soft hover:bg-[#F6C453]/10 shrink-0"
+                    className="border-th-line text-th-soft hover:bg-th-gold-fill/10 shrink-0"
                   >
                     {cancelling === l.listing_id ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null} Delist
                   </Button>
@@ -611,7 +611,7 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
             aria-selected={marketFilter === f.id}
             onClick={() => setMarketFilter(f.id)}
             className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm transition-colors ${
-              marketFilter === f.id ? "bg-th-gold-fill text-th-on-gold font-semibold" : "text-th-soft hover:text-th-ink hover:bg-th-surface border border-th-line"
+              marketFilter === f.id ? "border-th-gold-fill bg-th-gold-fill/10 text-th-ink font-semibold" : "text-th-soft hover:text-th-ink hover:bg-th-surface border border-th-line"
             }`}
           >
             {f.id ? `${f.label} · ${MARKET_LABELS[f.id]}` : "All markets"}
@@ -631,7 +631,7 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
           <p className="text-sm text-th-faint mt-1 max-w-md mx-auto">
             Listings appear the moment a fan lists a pass. Holding tickets you can&apos;t use? Open My passes and list them — capped at what you paid.
           </p>
-          <Button variant="outline" className="mt-5 border-th-line text-th-soft hover:bg-[#F6C453]/10" onClick={onViewPasses}>
+          <Button variant="outline" className="mt-5 border-th-line text-th-soft hover:bg-th-gold-fill/10" onClick={onViewPasses}>
             Go to My passes <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden />
           </Button>
         </div>
@@ -643,16 +643,16 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: Math.min(i * 0.04, 0.3) }}
-              className="rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:border-[#F6C453]/60 hover:-translate-y-0.5 transition-all duration-200 flex flex-col"
+              className="rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:border-th-gold-fill/60 hover:-translate-y-0.5 transition-all duration-200 flex flex-col"
             >
               <div className="th-photo relative aspect-[16/9] overflow-hidden bg-th-deep">
                 <img src={l.event.cover} alt={`${l.event.title} — resale listing in ${l.event.city}`} loading="lazy" className="h-full w-full object-cover" />
                 <div className="absolute top-2 left-2 flex gap-1.5">
-                  <Badge className="bg-[#221A12]/90 text-th-gold border border-[#F6C453]/50 font-mono">{l.event.market}</Badge>
+                  <Badge className="bg-th-bg/90 text-th-gold border border-th-gold-fill/50 font-mono">{l.event.market}</Badge>
                   {l.discount_pct > 0 && (
-                    <Badge className="bg-[#221A12]/90 text-th-ok border border-[#2E9C83]/50">−{l.discount_pct}%</Badge>
+                    <Badge className="bg-th-bg/90 text-th-ok border border-th-ok/50">−{l.discount_pct}%</Badge>
                   )}
-                  {l.mine && <Badge className="bg-th-gold-fill text-th-on-gold font-semibold">Yours</Badge>}
+                  {l.mine && <Badge className="bg-th-ink text-th-bg font-semibold">Yours</Badge>}
                 </div>
               </div>
               <div className="p-4 flex-1 flex flex-col gap-2">
@@ -662,7 +662,7 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
                 </div>
                 <div className="flex items-baseline justify-between mt-auto pt-1">
                   <div>
-                    <p className="font-outfit font-bold text-xl text-th-ink">
+                    <p className="font-outfit font-bold text-xl text-th-ink tabular-nums">
                       {fmtMinor(l.ask_minor, l.event.currency)}
                       <span className="ml-1.5 text-xs font-normal text-th-ghost line-through">{fmtMinor(l.face_minor, l.event.currency)}</span>
                     </p>
@@ -676,7 +676,7 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
                   </div>
                 </div>
                 <Button
-                  className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
+                  className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold"
                   onClick={() => setBuying(l)}
                 >
                   Buy on resale

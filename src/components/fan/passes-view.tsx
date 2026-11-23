@@ -91,7 +91,7 @@ function PassCard({
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="th-photo rounded-2xl border border-th-line bg-gradient-to-b from-[#2A2117] to-[#241B12] overflow-hidden"
+      className="th-photo rounded-2xl border border-th-line bg-gradient-to-b from-th-surface to-th-sunken overflow-hidden"
     >
       <div className="p-4 flex items-center justify-between border-b border-dashed border-th-line">
         <div className="flex items-center gap-3">
@@ -105,8 +105,8 @@ function PassCard({
           variant="outline"
           className={
             display.status === "ACTIVE"
-              ? "border-[#2E9C83]/60 text-th-ok"
-              : "border-[#E8505A]/60 text-th-danger"
+              ? "border-th-ok/60 text-th-ok"
+              : "border-th-danger/60 text-th-danger"
           }
         >
           {display.status}
@@ -114,7 +114,7 @@ function PassCard({
       </div>
 
       <div className="p-5 flex flex-col sm:flex-row items-center gap-5">
-        <div className="relative shrink-0 rounded-xl bg-[#FAF5EC] p-2.5">
+        <div className="relative shrink-0 rounded-xl bg-th-ink p-2.5">
           {qr ? (
              
             <img src={qr} alt={`Rotating admission QR code ${display.code}`} className="w-40 h-40" />
@@ -123,7 +123,7 @@ function PassCard({
               <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
             </div>
           )}
-          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-th-bg border border-[#F6C453]/50 rounded-full px-3 py-0.5 text-[11px] font-mono text-th-gold">
+          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-th-bg border border-th-gold-fill/50 rounded-full px-3 py-0.5 text-[11px] font-mono text-th-gold">
             {display.code}
           </div>
         </div>
@@ -155,7 +155,7 @@ function PassCard({
             <Button
               size="sm"
               variant="outline"
-              className="border-th-line text-th-soft hover:bg-[#F6C453]/10"
+              className="border-th-line text-th-soft hover:bg-th-gold-fill/10"
               onClick={() => void refresh()}
             >
               <RefreshCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Refresh code
@@ -174,7 +174,7 @@ function PassCard({
  *              list at ≤ face (the anti-scalper cap) */}
             {listing && (listing.state === "LISTED" || listing.state === "RESERVED") ? (
               <>
-                <Badge variant="outline" className="border-[#F6C453]/50 text-th-gold font-mono self-center">
+                <Badge variant="outline" className="border-th-gold-fill/50 text-th-ink font-mono self-center">
                   <Tag className="h-3 w-3 mr-1" aria-hidden />
                   {listing.state === "LISTED" ? `Listed — ${fmtMinor(listing.ask_minor, event.currency)}` : "Reserved — buyer paying"}
                 </Badge>
@@ -183,7 +183,7 @@ function PassCard({
                     size="sm"
                     variant="outline"
                     disabled={cancelling === listing.listing_id}
-                    className="border-th-line text-th-soft hover:bg-[#F6C453]/10"
+                    className="border-th-line text-th-soft hover:bg-th-gold-fill/10"
                     onClick={() => onCancelListing(listing)}
                   >
                     Delist (pass re-admits)
@@ -194,7 +194,7 @@ function PassCard({
               <Button
                 size="sm"
                 variant="outline"
-                className="border-[#F6C453]/50 text-th-gold hover:bg-[#F6C453]/10"
+                className="border-th-gold-fill/50 text-th-gold hover:bg-th-gold-fill/10"
                 onClick={() => onSell(display.tier_id)}
                 title="Capped at face value — recover, never profit"
               >
@@ -286,7 +286,7 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       {error && (
-        <Card className="border-[#E8505A]/40 bg-th-surface">
+        <Card className="border-th-danger/40 bg-th-surface">
           <CardContent className="p-4 text-sm text-th-danger-soft">{error}</CardContent>
         </Card>
       )}
@@ -334,7 +334,13 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
             {other.map((o) => (
               <div key={o.order_id} className="rounded-xl border border-th-line bg-th-surface px-4 py-3 flex items-center justify-between text-sm">
                 <span className="text-th-soft">{o.event.title}</span>
-                <Badge variant="outline" className="border-[#C9A96A]/50 text-th-eyebrow font-mono">{o.state}</Badge>
+                <Badge variant="outline" className={`font-mono ${
+                  o.state === "REVERSED"
+                    ? "border-th-danger/50 text-th-danger"
+                    : o.state === "HELD" || o.state === "PAYMENT_PENDING"
+                      ? "border-th-warn/50 text-th-warn"
+                      : "border-th-line bg-th-sunken text-th-muted"
+                }`}>{o.state}</Badge>
               </div>
             ))}
           </div>

@@ -73,7 +73,7 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
   return (
     <button
       onClick={onOpen}
-      className="group text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:border-[#F6C453]/60 hover:-translate-y-0.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+      className="group text-left rounded-2xl overflow-hidden border border-th-line bg-th-surface hover:border-th-gold-fill/60 hover:-translate-y-0.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
     >
       <div className="th-photo relative aspect-[16/9] overflow-hidden bg-th-deep">
         <img
@@ -83,10 +83,10 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
         <div className="absolute top-3 left-3 flex gap-2">
-          <span className="capitalize inline-flex items-center rounded-full border border-[#F6C453]/40 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-th-gold">
+          <span className="capitalize inline-flex items-center rounded-full border border-th-gold-fill/40 bg-th-bg/85 px-2.5 py-0.5 text-xs font-semibold text-th-gold">
             {event.category}
           </span>
-          <span className="inline-flex items-center rounded-full border border-[#FAF5EC]/25 bg-[#221A12]/85 px-2.5 py-0.5 text-xs font-semibold text-th-ink">
+          <span className="inline-flex items-center rounded-full border border-th-ink/25 bg-th-bg/85 px-2.5 py-0.5 text-xs font-semibold text-th-ink">
             {event.country}
           </span>
         </div>
@@ -102,7 +102,7 @@ function EventCard({ event, onOpen }: { event: EventSummary; onOpen: () => void 
         <div className="mt-3 flex items-end justify-between">
           <div>
             <p className="text-[10px] uppercase tracking-wider text-th-faint">All-in from</p>
-            <p className="font-outfit text-xl font-bold text-th-gold">
+            <p className="font-outfit text-xl font-bold text-th-ink tabular-nums">
               {fmtMinor(event.from_price?.total_minor ?? null, event.currency)}
             </p>
           </div>
@@ -160,8 +160,8 @@ export function Discover({
             aria-pressed={city === c}
             className={`rounded-full px-3.5 py-1.5 text-sm border transition-colors ${
               city === c
-                ? "bg-th-gold-fill text-th-on-gold border-th-gold-fill font-semibold"
-                : "border-th-line text-th-soft hover:border-[#F6C453]/50"
+                ? "border-th-gold-fill bg-th-gold-fill/10 text-th-ink font-semibold"
+                : "border-th-line text-th-soft hover:border-th-gold-fill/50"
             }`}
           >
             {c}
@@ -175,8 +175,8 @@ export function Discover({
             aria-pressed={category === c.id}
             className={`rounded-full px-3.5 py-1.5 text-sm border transition-colors ${
               category === c.id
-                ? "bg-th-warn-fill text-th-on-gold border-th-warn font-semibold"
-                : "border-th-line text-th-soft hover:border-[#E8821E]/50"
+                ? "border-th-gold-fill bg-th-gold-fill/10 text-th-ink font-semibold"
+                : "border-th-line text-th-soft hover:border-th-gold-fill/50"
             }`}
           >
             {c.label}
@@ -200,7 +200,7 @@ export function Discover({
       )}
 
       {error && (
-        <Card className="border-[#E8505A]/40 bg-th-surface">
+        <Card className="border-th-danger/40 bg-th-surface">
           <CardContent className="p-4 text-sm text-th-danger-soft">
             {error} — <button className="underline" onClick={() => void load()}>retry</button>
           </CardContent>
@@ -339,7 +339,7 @@ export function EventScreen({
     <div>
       <button
         onClick={onBack}
-        className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4"
+        className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-ink mb-4"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden /> All events
       </button>
@@ -347,12 +347,12 @@ export function EventScreen({
       <div className="rounded-2xl overflow-hidden border border-th-line">
         <div className="th-photo relative aspect-[21/9] max-h-72 bg-th-deep">
             <img src={event.cover} alt={`${event.title} cover art`} className="h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#221A12] via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-th-bg via-transparent to-transparent" />
           <div className="absolute bottom-4 left-5 right-5">
             <div className="flex flex-wrap gap-2 mb-2">
               <Badge className="bg-th-gold-fill text-th-on-gold border-0 hover:bg-th-gold-fill capitalize">{event.category}</Badge>
-              <Badge variant="outline" className="border-[#FAF5EC]/30 text-th-ink bg-[#221A12]/60">{event.market === "ZW" ? "Zimbabwe" : "South Africa"}</Badge>
-              <Badge variant="outline" className="border-[#2E9C83]/60 text-th-ok bg-[#221A12]/60">ON SALE</Badge>
+              <Badge variant="outline" className="border-th-ink/30 text-th-ink bg-th-bg/60">{event.market === "ZW" ? "Zimbabwe" : "South Africa"}</Badge>
+              <Badge variant="outline" className="border-th-ok/60 text-th-ok bg-th-bg/60">ON SALE</Badge>
             </div>
             <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-th-ink">{event.title}</h1>
           </div>
@@ -375,7 +375,7 @@ export function EventScreen({
           <div className="rounded-xl border border-th-line bg-th-surface p-4">
             <div className="flex flex-wrap gap-2 mb-3">
               {event.zones.map((z) => (
-                <span key={z.id} className="rounded-full border border-[#F6C453]/40 bg-[#F6C453]/10 px-3 py-1 text-xs text-th-gold">
+                <span key={z.id} className="rounded-full border border-th-line bg-th-pill px-3 py-1 text-xs text-th-soft">
                   {z.name}
                 </span>
               ))}
@@ -414,8 +414,8 @@ export function EventScreen({
                 disabled={t.remaining <= 0}
                 className={`w-full text-left rounded-xl border p-4 transition-colors disabled:opacity-40 ${
                   tierId === t.id
-                    ? "border-th-gold-fill bg-[#F6C453]/10"
-                    : "border-th-line bg-th-surface hover:border-[#F6C453]/50"
+                    ? "border-th-gold-fill bg-th-gold-fill/10"
+                    : "border-th-line bg-th-surface hover:border-th-gold-fill/50"
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -425,7 +425,7 @@ export function EventScreen({
                       {t.remaining > 0 ? `${t.remaining} available · max ${t.per_order_limit} per order` : "Sold out"}
                     </p>
                   </div>
-                  <p className="font-outfit text-lg font-bold text-th-gold">{fmtMinor(t.price_minor, event.currency)}</p>
+                  <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinor(t.price_minor, event.currency)}</p>
                 </div>
               </button>
             ))}
@@ -447,7 +447,7 @@ export function EventScreen({
                     onClick={() => setRailId(r.id)}
                     aria-pressed={railId === r.id}
                     className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                      railId === r.id ? "border-th-gold-fill text-th-gold bg-[#F6C453]/10" : "border-th-line text-th-faint"
+                      railId === r.id ? "border-th-gold-fill text-th-ink bg-th-gold-fill/10" : "border-th-line text-th-faint"
                     }`}
                   >
                     {r.id}
@@ -459,12 +459,12 @@ export function EventScreen({
                 <span className="text-sm text-th-soft">Tickets</span>
                 <div className="flex items-center gap-3">
                   <Button
-                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-[#F6C453]/10"
+                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10"
                     onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity"
                   >–</Button>
                   <span className="font-outfit text-lg font-bold w-6 text-center text-th-ink">{qty}</span>
                   <Button
-                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-[#F6C453]/10"
+                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10"
                     onClick={() => setQty(Math.min(tier?.per_order_limit ?? 4, qty + 1))} aria-label="Increase quantity"
                   >+</Button>
                 </div>
@@ -474,7 +474,7 @@ export function EventScreen({
                 <div className="rounded-xl bg-th-bg border border-th-line p-4 space-y-1.5">
                   {preview.lines.map((l) => (
                     <div key={l.label} className="flex justify-between text-sm">
-                      <span className={l.label === "promo_discount" ? "text-th-gold" : "text-th-muted"}>
+                      <span className={l.label === "promo_discount" ? "text-th-ok" : "text-th-muted"}>
                         {LINE_LABELS[l.label] ?? l.label}{l.label === "face" ? ` × ${preview.qty}` : ""}
                       </span>
                       <span className={`${l.label === "promo_discount" ? "text-th-ok" : "text-th-ink"} font-mono`}>{fmtMinor(l.amount, preview.ccy)}</span>
@@ -483,7 +483,7 @@ export function EventScreen({
                   <Separator className="bg-th-pill my-2" />
                   <div className="flex justify-between items-baseline">
                     <span className="text-sm font-semibold text-th-ink">Total, all-in</span>
-                    <span className="font-outfit text-2xl font-bold text-th-gold">{fmtMinor(preview.total, preview.ccy)}</span>
+                    <span className="font-outfit text-2xl font-bold text-th-ink tabular-nums">{fmtMinor(preview.total, preview.ccy)}</span>
                   </div>
                 </div>
               )}
@@ -491,7 +491,7 @@ export function EventScreen({
               {/* P2-S7 (floor row 54): the promo entry — validate + apply, honest refusals */}
               <div className="mt-3">
                 {promoCode ? (
-                  <div className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${promoMsg?.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10 text-th-ok" : ""}`}>
+                  <div className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${promoMsg?.ok ? "border-th-ok/50 bg-th-ok/10 text-th-ok" : ""}`}>
                     <span className="font-mono">{promoCode} applied</span>
                     <button className="underline underline-offset-2 hover:text-th-danger" onClick={() => { setPromoCode(""); setPromoInput(""); setPromoMsg(null); }}>
                       remove
@@ -507,7 +507,7 @@ export function EventScreen({
                         className="bg-th-bg border-th-line text-th-ink font-mono flex-1 h-9"
                         aria-label="Promo code"
                       />
-                      <Button variant="outline" className="border-th-line text-th-soft hover:text-th-gold h-9" disabled={promoBusy || !promoInput.trim()} onClick={() => void applyPromo()}>
+                      <Button variant="outline" className="border-th-line text-th-soft hover:text-th-ink h-9" disabled={promoBusy || !promoInput.trim()} onClick={() => void applyPromo()}>
                         {promoBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : "Apply"}
                       </Button>
                     </div>
@@ -519,7 +519,7 @@ export function EventScreen({
               </div>
 
               <Button
-                className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11"
+                className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
                 disabled={soldOut || !tier}
                 onClick={() => event && tier && onStartCheckout(event, tier, qty, promoCode || undefined)}
               >
@@ -529,7 +529,7 @@ export function EventScreen({
               {/* P2-S7 (floor row 23): the group entry — split the payment */}
               <Button
                 variant="outline"
-                className="w-full mt-2 border-th-line text-th-soft hover:text-th-gold hover:border-[#F6C453]/50 h-11"
+                className="w-full mt-2 border-th-line text-th-soft hover:text-th-ink hover:border-th-gold-fill/50 h-11"
                 disabled={soldOut || !tier}
                 onClick={() => event && tier && onStartGroupCheckout(event, tier, Math.max(4, qty), promoCode || undefined)}
               >
@@ -769,7 +769,7 @@ export function Checkout({
       if (queueStatus?.state === "CANCELLED") {
         return (
           <div className="max-w-xl mx-auto">
-            <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4">
+            <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-ink mb-4">
               <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
             </button>
             <Card className="border-th-line bg-th-surface">
@@ -783,7 +783,7 @@ export function Checkout({
                 <p className="text-[11px] font-mono text-th-ghost mt-3">
                   entry #{queue.entryNumber} · queue closed by the sold-out sweep (Smart Queue, view 28)
                 </p>
-                <Button className="mt-5 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={onCancel}>
+                <Button className="mt-5 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" onClick={onCancel}>
                   Back to event
                 </Button>
               </CardContent>
@@ -804,20 +804,20 @@ export function Checkout({
       return (
         <div className="max-w-xl mx-auto">
           <Card className="border-th-line bg-th-surface overflow-hidden">
-            <div className="h-1 bg-gradient-to-r from-[#E8821E] via-[#F6C453] to-[#E8821E]" aria-hidden />
+            <div className="h-1 bg-gradient-to-r from-th-warn-fill via-th-gold-fill to-th-warn-fill" aria-hidden />
             <CardContent className="p-8 text-center">
               <p className="text-[11px] uppercase tracking-widest text-th-faint mb-1">Virtual waiting room</p>
               <h2 className="font-outfit text-xl font-bold text-th-ink mb-6">{event.title}</h2>
               <div className="relative mx-auto mb-4 h-28 w-28" aria-hidden>
                 <motion.span
-                  className="absolute inset-0 rounded-full border-2 border-[#F6C453]/40"
+                  className="absolute inset-0 rounded-full border-2 border-th-gold-fill/40"
                   animate={{ scale: [1, 1.15, 1], opacity: [0.7, 0.15, 0.7] }}
                   transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
                   style={{ display: "block" }}
                 />
                 <span className="absolute inset-3 rounded-full bg-th-bg border border-th-line flex items-center justify-center">
                   {queueStatus ? (
-                    <span className="font-outfit text-4xl font-bold text-th-gold">{position}</span>
+                    <span className="font-outfit text-4xl font-bold text-th-ink tabular-nums">{position}</span>
                   ) : (
                     <Loader2 className="h-6 w-6 animate-spin text-th-faint" />
                   )}
@@ -833,7 +833,7 @@ export function Checkout({
                   )}
                 </p>
               </div>
-              <div className="mt-5 rounded-xl border border-[#E8821E]/30 bg-[#E8821E]/10 p-3.5 text-sm text-th-warn-soft flex items-start gap-2.5 text-left">
+              <div className="mt-5 rounded-xl border border-th-warn/30 bg-th-warn/10 p-3.5 text-sm text-th-warn-soft flex items-start gap-2.5 text-left">
                 <Hourglass className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
                 <span>{inventoryLine}</span>
               </div>
@@ -868,7 +868,7 @@ export function Checkout({
 
   return (
     <div className="max-w-xl mx-auto">
-      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4">
+      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-ink mb-4">
         <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
       </button>
 
@@ -879,7 +879,18 @@ export function Checkout({
               <h2 className="font-outfit text-xl font-bold text-th-ink">{event.title}</h2>
               <p className="text-sm text-th-faint">{tier.name} × {order.qty} · {event.city}</p>
             </div>
-            <Badge variant="outline" className="border-[#F6C453]/50 text-th-gold font-mono">
+            <Badge
+              variant="outline"
+              className={`font-mono ${
+                order.state === "PAID_ISSUED"
+                  ? "border-th-ok/50 text-th-ok"
+                  : order.state === "EXPIRED" || order.state === "REVERSED"
+                    ? "border-th-danger/50 text-th-danger"
+                    : order.state === "HELD" || order.state === "PAYMENT_PENDING"
+                      ? "border-th-warn/50 text-th-warn"
+                      : "border-th-line text-th-soft"
+              }`}
+            >
               {order.state}
             </Badge>
           </div>
@@ -888,8 +899,8 @@ export function Checkout({
           {error && (
             <div className={`rounded-lg border p-3 mb-4 text-sm ${
               error.code === "QUEUED"
-                ? "border-[#E8821E]/50 bg-[#E8821E]/10 text-th-warn-soft"
-                : "border-[#E8505A]/50 bg-[#E8505A]/10 text-th-danger-soft"
+                ? "border-th-warn/50 bg-th-warn/10 text-th-warn-soft"
+                : "border-th-danger/50 bg-th-danger/10 text-th-danger-soft"
             }`} role="alert">
               {error.message}
             </div>
@@ -913,7 +924,7 @@ export function Checkout({
                   />
                 </div>
               </div>
-              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
+              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Timer className="h-4 w-4 mr-2" aria-hidden />}
                 Place server-authoritative hold
               </Button>
@@ -922,17 +933,17 @@ export function Checkout({
 
           {order.state === "HELD" && (
             <div>
-              <div className="rounded-xl border border-[#E8821E]/40 bg-[#E8821E]/10 p-4 mb-4">
+              <div className="rounded-xl border border-th-warn/40 bg-th-warn/10 p-4 mb-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-sm font-semibold text-th-warn-soft flex items-center gap-2">
                     <Clock className="h-4 w-4" aria-hidden /> Seats held — complete payment in
                   </span>
-                  <span className={`font-mono text-2xl font-bold ${holdRemaining < 60 ? "text-th-danger" : "text-th-gold"}`}>
+                  <span className={`font-mono text-2xl font-bold ${holdRemaining < 60 ? "text-th-danger" : "text-th-warn"}`}>
                     {Math.floor(holdRemaining / 60)}:{String(holdRemaining % 60).padStart(2, "0")}
                   </span>
                 </div>
                 <Progress value={(holdRemaining / 480) * 100} className="h-1.5 bg-th-bg" />
-                <p className="text-[11px] text-th-eyebrow mt-2">TTL expiry reclaims inventory automatically — zero oversell (view 12).</p>
+                <p className="text-[11px] text-th-muted mt-2">TTL expiry reclaims inventory automatically — zero oversell (view 12).</p>
               </div>
 
               <div>
@@ -944,7 +955,7 @@ export function Checkout({
                       onClick={() => setRail(r.id)}
                       aria-pressed={rail === r.id}
                       className={`w-full text-left rounded-xl border p-3 transition-colors ${
-                        rail === r.id ? "border-th-gold-fill bg-[#F6C453]/10" : "border-th-line hover:border-[#F6C453]/50"
+                        rail === r.id ? "border-th-gold-fill bg-th-gold-fill/10" : "border-th-line hover:border-th-gold-fill/50"
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -958,7 +969,7 @@ export function Checkout({
                 </div>
               </div>
 
-              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy} onClick={() => void createIntent()}>
+              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" disabled={busy} onClick={() => void createIntent()}>
                 <Wallet className="h-4 w-4 mr-2" aria-hidden /> Pay {quote ? fmtMinor(quote.total, quote.ccy) : ""} via {rail}
               </Button>
             </div>
@@ -966,50 +977,50 @@ export function Checkout({
 
           {order.state === "PAYMENT_PENDING" && (
             <div>
-              <div className="rounded-xl border border-[#F6C453]/40 bg-[#F6C453]/10 p-4 mb-4">
-                <p className="text-sm font-semibold text-th-gold flex items-center gap-2 mb-1">
+              <div className="rounded-xl border border-th-warn/40 bg-th-warn/10 p-4 mb-4">
+                <p className="text-sm font-semibold text-th-warn flex items-center gap-2 mb-1">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Awaiting PSP confirmation via {order.intent?.rail}
                 </p>
-                <p className="text-[11px] text-th-eyebrow">
+                <p className="text-[11px] text-th-muted">
                   provider txn <span className="font-mono">{order.intent?.provider_txn_id}</span> · admission is valid only after a signed webhook + atomic ledger commit (view 28).
                 </p>
               </div>
               <p className="text-xs text-th-faint mb-2">Sandbox PSP console — simulate provider outcomes:</p>
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" className="border-[#2E9C83]/60 text-th-ok hover:bg-[#2E9C83]/10" disabled={busy} onClick={() => void sandboxPay("approve")}>
+                <Button variant="outline" className="border-th-ok/60 text-th-ok hover:bg-th-ok/10" disabled={busy} onClick={() => void sandboxPay("approve")}>
                   <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden /> Approve
                 </Button>
-                <Button variant="outline" className="border-[#E8505A]/60 text-th-danger hover:bg-[#E8505A]/10" disabled={busy} onClick={() => void sandboxPay("decline")}>
+                <Button variant="outline" className="border-th-danger/60 text-th-danger hover:bg-th-danger/10" disabled={busy} onClick={() => void sandboxPay("decline")}>
                   <XCircle className="h-4 w-4 mr-1.5" aria-hidden /> Decline
                 </Button>
-                <Button variant="outline" className="border-[#E8821E]/60 text-th-warn hover:bg-[#E8821E]/10" disabled={busy} onClick={() => void sandboxPay("delayed")}>
+                <Button variant="outline" className="border-th-warn/60 text-th-warn hover:bg-th-warn/10" disabled={busy} onClick={() => void sandboxPay("delayed")}>
                   <Zap className="h-4 w-4 mr-1.5" aria-hidden /> Delayed (EcoCash)
                 </Button>
-                <Button variant="outline" className="border-[#C9A96A]/60 text-th-soft hover:bg-[#C9A96A]/10" disabled={busy} onClick={() => void sandboxPay("duplicate")}>
+                <Button variant="outline" className="border-th-eyebrow/60 text-th-soft hover:bg-th-eyebrow/10" disabled={busy} onClick={() => void sandboxPay("duplicate")}>
                   <RefreshCcw className="h-4 w-4 mr-1.5" aria-hidden /> Duplicate replay
                 </Button>
               </div>
-              {sandboxMsg && <p className="mt-3 text-xs text-th-eyebrow bg-th-bg border border-th-line rounded-lg p-3">{sandboxMsg}</p>}
+              {sandboxMsg && <p className="mt-3 text-xs text-th-soft bg-th-bg border border-th-line rounded-lg p-3">{sandboxMsg}</p>}
             </div>
           )}
 
           {order.state === "PAID_ISSUED" && (
             <div>
-              <div className="rounded-xl border border-[#2E9C83]/50 bg-[#2E9C83]/10 p-4 mb-4 text-center">
+              <div className="rounded-xl border border-th-ok/50 bg-th-ok/10 p-4 mb-4 text-center">
                 <CheckCircle2 className="h-10 w-10 text-th-ok mx-auto mb-2" aria-hidden />
                 <p className="font-outfit text-lg font-bold text-th-ok">PAID / ISSUED</p>
                 <p className="text-xs text-th-soft mt-1">
                   Signed webhook verified → ledger committed atomically → {order.passes.length} pass{order.passes.length > 1 ? "es" : ""} issued.
                 </p>
               </div>
-              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={() => onDone(order)}>
+              <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" onClick={() => onDone(order)}>
                 <QrCode className="h-4 w-4 mr-2" aria-hidden /> View my pass{order.passes.length > 1 ? "es" : ""}
               </Button>
             </div>
           )}
 
           {(order.state === "EXPIRED" || order.state === "REVERSED") && (
-            <div className="rounded-xl border border-[#E8505A]/50 bg-[#E8505A]/10 p-4 mb-4 text-center">
+            <div className="rounded-xl border border-th-danger/50 bg-th-danger/10 p-4 mb-4 text-center">
               <XCircle className="h-10 w-10 text-th-danger mx-auto mb-2" aria-hidden />
               <p className="font-outfit text-lg font-bold text-th-danger">{order.state}</p>
               <p className="text-xs text-th-soft mt-1">Release policy is explicit — no duplicate consumption. Start a new order if you still want tickets.</p>
@@ -1029,7 +1040,7 @@ export function Checkout({
               <Separator className="bg-th-pill my-2" />
               <div className="flex justify-between items-baseline">
                 <span className="text-sm font-semibold text-th-ink">Total, all-in</span>
-                <span className="font-outfit text-xl font-bold text-th-gold">{fmtMinor(quote.total, quote.ccy)}</span>
+                <span className="font-outfit text-xl font-bold text-th-ink tabular-nums">{fmtMinor(quote.total, quote.ccy)}</span>
               </div>
             </div>
           )}
@@ -1044,14 +1055,14 @@ export function Checkout({
 export function Confirmation({ order, onViewPasses }: { order: OrderView; onViewPasses: () => void }) {
   return (
     <div className="max-w-xl mx-auto text-center">
-      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-[#2E9C83]/50 bg-th-surface p-8">
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl border border-th-ok/50 bg-th-surface p-8">
         <CheckCircle2 className="h-14 w-14 text-th-ok mx-auto mb-3" aria-hidden />
         <h2 className="font-outfit text-2xl font-bold text-th-ink">You&apos;re going!</h2>
         <p className="text-sm text-th-muted mt-1">{order.event.title} · {order.event.city}</p>
-        <div className="mt-4 inline-block rounded-lg bg-th-bg border border-th-line px-4 py-2 text-xs font-mono text-th-eyebrow">
+        <div className="mt-4 inline-block rounded-lg bg-th-bg border border-th-line px-4 py-2 text-xs font-mono text-th-muted">
           order {order.order_id} · corr {order.correlation_id}
         </div>
-        <Button className="w-full mt-6 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={onViewPasses}>
+        <Button className="w-full mt-6 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" onClick={onViewPasses}>
           <QrCode className="h-4 w-4 mr-2" aria-hidden /> Open my passes <ArrowRight className="h-4 w-4 ml-2" aria-hidden />
         </Button>
       </motion.div>

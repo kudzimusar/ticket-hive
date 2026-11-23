@@ -37,23 +37,23 @@ export interface S7Event {
 }
 
 const KIND_BADGE: Record<AllocationKind, string> = {
-  COMP: "border-[#F6C453]/40 text-th-gold",
-  ARTIST: "border-[#2E9C83]/40 text-th-ok",
+  COMP: "border-th-gold-fill/40 text-th-ink",
+  ARTIST: "border-th-ok/40 text-th-ok",
   PROMO: "border-th-line text-th-soft",
-  HOLDBACK: "border-[#E8821E]/40 text-th-warn",
+  HOLDBACK: "border-th-warn/40 text-th-warn",
 };
 
 const STATUS_BADGE: Record<string, string> = {
-  PENDING: "border-[#F6C453]/50 text-th-gold",
-  ISSUED: "border-[#2E9C83]/50 text-th-ok",
-  DENIED: "border-[#E8505A]/50 text-th-danger-soft",
-  CANCELLED: "border-[#6E6148]/60 text-th-faint",
+  PENDING: "border-th-warn/50 text-th-warn",
+  ISSUED: "border-th-ok/50 text-th-ok",
+  DENIED: "border-th-danger/50 text-th-danger",
+  CANCELLED: "border-th-line text-th-faint",
 };
 
 const DOOR_STATUS_BADGE: Record<string, string> = {
-  EXPECTED: "border-[#6E6148]/60 text-th-soft",
-  CHECKED_IN: "border-[#2E9C83]/50 text-th-ok",
-  REVOKED: "border-[#E8505A]/50 text-th-danger-soft",
+  EXPECTED: "border-th-line text-th-soft",
+  CHECKED_IN: "border-th-ok/50 text-th-ok",
+  REVOKED: "border-th-danger/50 text-th-danger",
 };
 
 const FEED_ICON: Record<PromoterPulse["recent"][number]["kind"], typeof Zap> = {
@@ -67,7 +67,7 @@ function Tile({ label, value, sub, accent }: { label: string; value: string; sub
   return (
     <div className="rounded-xl border border-th-line bg-th-tile px-3.5 py-3">
       <p className="text-[10px] uppercase tracking-[0.14em] text-th-faint">{label}</p>
-      <p className={`font-outfit text-xl font-bold mt-1 ${accent ? "text-th-gold" : "text-th-ink"}`}>{value}</p>
+      <p className={`font-outfit text-xl font-bold mt-1 ${accent ? "text-th-ink" : "text-th-soft"}`}>{value}</p>
       {sub ? <p className="text-[10px] text-th-ghost mt-0.5">{sub}</p> : null}
     </div>
   );
@@ -228,19 +228,19 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
             <div className="flex items-center gap-2">
               <div
                 className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-mono ${
-                  live && eventId ? "border-[#2E9C83]/50 text-th-ok" : "border-[#6E6148]/60 text-th-faint"
+                  live && eventId ? "border-th-ok/50 text-th-ok" : "border-th-line text-th-faint"
                 }`}
                 role="status"
                 aria-label="Live tick status"
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${live && eventId ? "bg-th-ok-fill animate-pulse" : "bg-[#6E6148]"}`} aria-hidden />
+                <span className={`h-1.5 w-1.5 rounded-full ${live && eventId ? "bg-th-ok-fill animate-pulse" : "bg-th-faint"}`} aria-hidden />
                 {live && eventId
                   ? `LIVE · tick ${tickAge !== null ? (tickAge / 1000).toFixed(1) : "—"}s ago · poll 3s · budget ${TICK_BUDGET_MS / 1000}s`
                   : eventId ? "PAUSED" : "SELECT EVENT"}
               </div>
               <Button
                 variant="ghost" size="sm"
-                className="text-th-soft hover:text-th-gold"
+                className="text-th-soft hover:text-th-ink"
                 disabled={!eventId}
                 onClick={() => setLive((v) => !v)}
                 aria-label={live ? "Pause live tick" : "Resume live tick"}
@@ -272,7 +272,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
             </div>
             <Button
               variant="ghost" size="sm"
-              className="text-th-soft hover:text-th-gold"
+              className="text-th-soft hover:text-th-ink"
               disabled={!eventId}
               onClick={() => eventId && void refresh(eventId)}
               aria-label="Refresh now"
@@ -282,12 +282,12 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
           </div>
 
           {error && (
-            <div role="alert" className="rounded-xl border border-[#E8505A]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
+            <div role="alert" className="rounded-xl border border-th-danger/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
               {error}
             </div>
           )}
           {notice && (
-            <div role="status" className="rounded-xl border border-[#2E9C83]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-ok-soft">
+            <div role="status" className="rounded-xl border border-th-ok/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-ok-soft">
               {notice}
             </div>
           )}
@@ -363,7 +363,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
               {/* authorizer A: request form */}
               <div className="rounded-xl border border-th-line bg-th-tile-soft p-4 space-y-3">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-th-gold font-mono">Authorizer A — request (Kudzai)</p>
+                <p className="text-[11px] uppercase tracking-[0.14em] text-th-eyebrow font-mono">Authorizer A — request (Kudzai)</p>
                 <div>
                   <label htmlFor="s7-pool" className="text-xs text-th-soft mb-1 block">Pool (allocation)</label>
                   <select
@@ -410,7 +410,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                   </div>
                 </div>
                 <Button
-                  className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-10"
+                  className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-10"
                   disabled={requestBusy || poolId === "" || guests.length === 0 || reason.trim().length < 8}
                   onClick={() => void submitRequest()}
                 >
@@ -427,7 +427,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                 ) : (
                   <div className="space-y-2">
                     {pending.map((r) => (
-                      <div key={r.id} className="rounded-lg border border-[#F6C453]/30 bg-th-surface p-3">
+                      <div key={r.id} className="rounded-lg border border-th-warn/30 bg-th-surface p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-sm text-th-ink">
@@ -442,7 +442,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                         <div className="flex flex-wrap items-center gap-2 mt-2.5">
                           <Button
                             size="sm"
-                            className="h-8 bg-th-ok-fill text-[#0F1A14] hover:bg-[#3DBA9C] font-semibold"
+                            className="h-8 bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold"
                             disabled={decideBusyId !== null}
                             onClick={() => void decide(r, "authorize")}
                           >
@@ -451,7 +451,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                           </Button>
                           <Button
                             size="sm" variant="outline"
-                            className="h-8 border-[#E8505A]/40 text-th-danger-soft hover:bg-[#E8505A]/10"
+                            className="h-8 border-th-danger/40 text-th-danger hover:bg-th-danger/10"
                             disabled={decideBusyId !== null}
                             onClick={() => void decide(r, "deny")}
                           >
@@ -506,7 +506,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                   </p>
                 </div>
                 {door && (
-                  <Badge className={`bg-th-surface border shrink-0 text-[10px] ${door.reconciliation.tie_out ? "border-[#2E9C83]/50 text-th-ok" : "border-[#E8505A]/50 text-th-danger-soft"}`}>
+                  <Badge className={`bg-th-surface border shrink-0 text-[10px] ${door.reconciliation.tie_out ? "border-th-ok/50 text-th-ok" : "border-th-danger/50 text-th-danger"}`}>
                     {door.reconciliation.tie_out ? <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden /> : <XCircle className="h-3 w-3 mr-1" aria-hidden />}
                     {door.reconciliation.tie_out ? "TIE-OUT" : "DRIFT"}
                   </Badge>
@@ -541,7 +541,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                   <table className="w-full text-xs">
                     <caption className="sr-only">Door list for {door.event.title}</caption>
                     <thead className="sticky top-0 bg-th-bg">
-                      <tr className="text-left text-th-faint border-b border-th-line">
+                      <tr className="text-left text-th-faint uppercase border-b border-th-line">
                         <th scope="col" className="py-2 px-3 font-medium">Guest</th>
                         <th scope="col" className="py-2 px-2 font-medium">Source</th>
                         <th scope="col" className="py-2 px-2 font-medium">Tier</th>
@@ -598,7 +598,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                 </p>
               </div>
               {check && (
-                <Badge className={`bg-th-surface border text-[10px] ${check.equals_ledger_to_cent ? "border-[#2E9C83]/50 text-th-ok" : "border-[#E8505A]/50 text-th-danger-soft"}`}>
+                <Badge className={`bg-th-surface border text-[10px] ${check.equals_ledger_to_cent ? "border-th-ok/50 text-th-ok" : "border-th-danger/50 text-th-danger"}`}>
                   {check.equals_ledger_to_cent ? <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden /> : <XCircle className="h-3 w-3 mr-1" aria-hidden />}
                   {check.equals_ledger_to_cent ? "SHEET = LEDGER · TO THE CENT" : `DRIFT ${check.diff_minor}`}
                 </Badge>
@@ -611,7 +611,7 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                   <table className="w-full text-xs">
                     <caption className="sr-only">Live settlement sheet</caption>
                     <thead>
-                      <tr className="text-left text-th-faint border-b border-th-line">
+                      <tr className="text-left text-th-faint uppercase border-b border-th-line">
                         <th scope="col" className="py-2 px-3 font-medium">Line</th>
                         <th scope="col" className="py-2 px-3 font-medium text-right">Amount</th>
                       </tr>
@@ -635,9 +635,9 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
                           </td>
                         </tr>
                       ))}
-                      <tr className="bg-[#F6C453]/10">
-                        <td className="py-2.5 px-3 text-th-gold font-semibold">Promoter payable (net)</td>
-                        <td className="py-2.5 px-3 text-right font-mono text-th-gold font-semibold">
+                      <tr className="bg-th-gold-fill/10">
+                        <td className="py-2.5 px-3 text-th-ink font-semibold">Promoter payable (net)</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-th-ink font-semibold tabular-nums">
                           {fmtMinor(sheet.promoter_payable_minor, ccy)}
                         </td>
                       </tr>

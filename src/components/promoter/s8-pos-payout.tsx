@@ -45,10 +45,10 @@ export interface S8Event {
 const LANE = "box-office";
 
 const STATUS_BADGE: Record<string, string> = {
-  DRAFT: "border-[#C9A96A]/50 text-th-eyebrow",
-  APPROVED_A: "border-[#E8821E]/50 text-th-warn",
-  DRY_RUN: "border-[#C9B896]/50 text-th-soft",
-  EXECUTED: "border-[#2E9C83]/50 text-th-ok",
+  DRAFT: "border-th-line text-th-soft",
+  APPROVED_A: "border-th-warn/50 text-th-warn",
+  DRY_RUN: "border-th-line text-th-soft",
+  EXECUTED: "border-th-ok/50 text-th-ok",
 };
 
 export function S8PosPayout({ events }: { events: S8Event[] | null }) {
@@ -290,7 +290,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
 
   return (
     <section aria-labelledby="s8-ops-title" className="space-y-5">
-      <Card className="border-[#F6C453]/40 bg-th-surface">
+      <Card className="border-th-line bg-th-surface">
         <CardContent className="p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -319,19 +319,19 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                 ))}
               </select>
               {eventId && (
-                <Button variant="ghost" size="sm" className="text-th-soft hover:text-th-gold" onClick={() => { void refreshShift(eventId); void refreshPayouts(eventId); void refreshFraud(); }} aria-label="Refresh S8 data">
+                <Button variant="ghost" size="sm" className="text-th-soft hover:text-th-ink" onClick={() => { void refreshShift(eventId); void refreshPayouts(eventId); void refreshFraud(); }} aria-label="Refresh S8 data">
                   <RefreshCw className="h-4 w-4" aria-hidden />
                 </Button>
               )}
             </div>
           </div>
           {error && (
-            <p role="alert" className="rounded-xl border border-[#E8505A]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
+            <p role="alert" className="rounded-xl border border-th-danger/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-danger-soft">
               {error}
             </p>
           )}
           {notice && (
-            <p role="status" className="rounded-xl border border-[#2E9C83]/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-ok-soft">
+            <p role="status" className="rounded-xl border border-th-ok/40 bg-th-surface px-3.5 py-2.5 text-sm text-th-ok-soft">
               {notice}
             </p>
           )}
@@ -348,11 +348,11 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                   <Store className="h-4 w-4 text-th-gold" aria-hidden /> Box office (staff)
                 </h3>
                 {shift ? (
-                  <Badge className="bg-th-bg border border-[#2E9C83]/50 text-th-ok text-[10px]">
+                  <Badge className="bg-th-bg border border-th-ok/50 text-th-ok text-[10px]">
                     SHIFT OPEN · float #{shift.serial_start}– · {shift.tally.sales} sales
                   </Badge>
                 ) : (
-                  <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-8" disabled={busy !== null} onClick={() => void openShift()}>
+                  <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-8" disabled={busy !== null} onClick={() => void openShift()}>
                     {busy === "shift" ? <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden /> : <Zap className="h-3 w-3 mr-1" aria-hidden />} Open shift
                   </Button>
                 )}
@@ -371,7 +371,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                     </div>
                     <div className="rounded-xl border border-th-line bg-th-tile px-3 py-2.5">
                       <p className="text-[10px] uppercase tracking-[0.14em] text-th-faint">Drawer</p>
-                      <p className="font-outfit text-lg font-bold text-th-gold">{fmtMinor(shift.tally.total_minor, shift.tally.ccy)}</p>
+                      <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinor(shift.tally.total_minor, shift.tally.ccy)}</p>
                     </div>
                   </div>
 
@@ -414,18 +414,18 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                     {tender === "CASH" && tendered && ` · change due ${fmtMinor(Math.max(0, Math.round(Number(tendered) * 100) - faceMinor), event?.currency ?? "USD")}`} · no fan fee, no payment line
                   </p>
                   <div className="flex gap-2">
-                    <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-10" disabled={busy !== null || !tierId} onClick={() => void sell()}>
+                    <Button className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-10" disabled={busy !== null || !tierId} onClick={() => void sell()}>
                       {busy === "sell" ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden /> : <Printer className="h-4 w-4 mr-1" aria-hidden />}
                       Sell + print receipt
                     </Button>
-                    <Button variant="outline" className="h-10 border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold" disabled={busy !== null} onClick={() => void closeShift()}>
+                    <Button variant="outline" className="h-10 border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink" disabled={busy !== null} onClick={() => void closeShift()}>
                       {busy === "close" ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden /> : <Wallet className="h-4 w-4 mr-1" aria-hidden />} Close shift
                     </Button>
                   </div>
 
                   {closeout && (
-                    <div className={`rounded-xl border px-3.5 py-3 space-y-1.5 ${closeout.ok ? "border-[#2E9C83]/50 bg-th-tile" : "border-[#E8505A]/50 bg-th-tile"}`}>
-                      <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: closeout.ok ? "#2E9C83" : "#E8505A" }}>
+                    <div className={`rounded-xl border px-3.5 py-3 space-y-1.5 ${closeout.ok ? "border-th-ok/50 bg-th-tile" : "border-th-danger/50 bg-th-tile"}`}>
+                      <p className={`text-xs font-semibold flex items-center gap-1.5 ${closeout.ok ? "text-th-ok" : "text-th-danger"}`}>
                         {closeout.ok ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> : <XCircle className="h-3.5 w-3.5" aria-hidden />}
                         {closeout.ok ? "SHIFT = LEDGER · TO THE CENT" : "DRIFT — INVESTIGATE"}
                       </p>
@@ -447,7 +447,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                   <Printer className="h-4 w-4 text-th-gold" aria-hidden /> ESC/POS receipt
                 </h3>
                 {reprint && (
-                  <Badge className={`bg-th-bg border text-[10px] ${reprint.byte_identical ? "border-[#2E9C83]/50 text-th-ok" : "border-[#E8505A]/50 text-th-danger-soft"}`}>
+                  <Badge className={`bg-th-bg border text-[10px] ${reprint.byte_identical ? "border-th-ok/50 text-th-ok" : "border-th-danger/50 text-th-danger"}`}>
                     {reprint.byte_identical ? "REPRINT BYTE-IDENTICAL" : "DRIFT"}
                   </Badge>
                 )}
@@ -468,7 +468,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                     <span>receipt code {lastSale.sale.receipt_code}</span>
                     <span>float #{lastSale.sale.float_serial}</span>
                     {lastSale.rights.length > 0 && <span>pass {lastSale.rights.map((r) => r.code).join(" · ")}</span>}
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-[10px] text-th-soft hover:text-th-gold" onClick={downloadReceipt}>
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-[10px] text-th-soft hover:text-th-ink" onClick={downloadReceipt}>
                       <Upload className="h-3 w-3 mr-1" aria-hidden /> .bin
                     </Button>
                   </div>
@@ -507,20 +507,20 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                   </div>
                   <div className="rounded-xl border border-th-line bg-th-tile px-3 py-2.5">
                     <p className="text-[10px] uppercase tracking-[0.14em] text-th-faint">Outstanding</p>
-                    <p className="font-outfit text-lg font-bold text-th-gold">{fmtMinor(sheet.sheet.promoter_payable_minor, sheet.event.currency)}</p>
+                    <p className="font-outfit text-lg font-bold text-th-warn tabular-nums">{fmtMinor(sheet.sheet.promoter_payable_minor, sheet.event.currency)}</p>
                   </div>
                 </div>
               )}
 
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" className="h-8 border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold" disabled={busy !== null} onClick={() => void preparePayout(true)}>
+                <Button size="sm" variant="outline" className="h-8 border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink" disabled={busy !== null} onClick={() => void preparePayout(true)}>
                   {busy === "payout-dry" ? <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden /> : null} Prepare DRY RUN
                 </Button>
-                <Button size="sm" variant="outline" className="h-8 border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold" disabled={busy !== null} onClick={() => void preparePayout(false)}>
+                <Button size="sm" variant="outline" className="h-8 border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink" disabled={busy !== null} onClick={() => void preparePayout(false)}>
                   {busy === "payout-real" ? <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden /> : null} Prepare payout (real)
                 </Button>
                 {payout && payout.status === "DRAFT" && (
-                  <Button size="sm" className="h-8 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={busy !== null} onClick={() => void approvePayout(false)}>
+                  <Button size="sm" className="h-8 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" disabled={busy !== null} onClick={() => void approvePayout(false)}>
                     Approver A (Thandi)
                   </Button>
                 )}
@@ -529,7 +529,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                     <button className="text-[10px] text-th-ghost underline underline-offset-2 hover:text-th-faint" disabled={busy !== null} onClick={() => void approvePayout(false)}>
                       probe: self-approve again (engine 409s)
                     </button>
-                    <Button size="sm" className="h-8 bg-th-ok-fill text-[#0F1A14] hover:bg-[#3DBA9C] font-semibold" disabled={busy !== null} onClick={() => void approvePayout(true)}>
+                    <Button size="sm" className="h-8 bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold" disabled={busy !== null} onClick={() => void approvePayout(true)}>
                       {busy === "payout-approve" ? <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden /> : null} Distinct approver B releases
                     </Button>
                   </>
@@ -569,7 +569,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                   <ShieldAlert className="h-4 w-4 text-th-gold" aria-hidden /> Fraud v1 — the bot wall
                 </h3>
                 {fraud && (
-                  <Badge className={`bg-th-bg border text-[10px] ${fraud.bot_blocked.verdict === "BOTS BLOCKED" ? "border-[#2E9C83]/50 text-th-ok" : "border-th-line text-th-faint"}`}>
+                  <Badge className={`bg-th-bg border text-[10px] ${fraud.bot_blocked.verdict === "BOTS BLOCKED" ? "border-th-ok/50 text-th-ok" : "border-th-line text-th-faint"}`}>
                     {fraud.bot_blocked.verdict}
                   </Badge>
                 )}
@@ -581,7 +581,7 @@ export function S8PosPayout({ events }: { events: S8Event[] | null }) {
                 supervised staff channel — a busy box office is not a bot.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" className="h-8 bg-[#E8505A] text-th-ink hover:bg-[#C7434C] font-semibold" disabled={busy !== null || !shift} onClick={() => void fireBot()}>
+                <Button size="sm" className="h-8 bg-th-danger-fill text-th-on-gold hover:bg-th-danger/90 font-semibold" disabled={busy !== null || !shift} onClick={() => void fireBot()}>
                   {busy === "bot" ? <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden /> : <Ban className="h-3 w-3 mr-1" aria-hidden />} Simulate bot attack (12 rapid orders)
                 </Button>
               </div>

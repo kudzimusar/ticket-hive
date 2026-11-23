@@ -53,11 +53,11 @@ function useCountdown(target: string | null | undefined): number {
 const fmtClock = (secs: number) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 
 const SHARE_STATE_BADGE: Record<GroupShareView["state"], { label: string; className: string }> = {
-  PENDING: { label: "Waiting for payment", className: "border-[#C9A96A]/50 text-th-eyebrow" },
-  PAYING: { label: "Paying now", className: "border-[#F6C453]/60 text-th-gold" },
-  CAPTURED: { label: "Paid", className: "border-[#2E9C83]/60 text-th-ok" },
-  RELEASED: { label: "Released (window lapsed)", className: "border-[#8A7A5C]/50 text-th-faint" },
-  REFUNDED: { label: "Refunded", className: "border-[#E8505A]/50 text-th-danger" },
+  PENDING: { label: "Waiting for payment", className: "border-th-line text-th-muted" },
+  PAYING: { label: "Paying now", className: "border-th-warn/60 text-th-warn" },
+  CAPTURED: { label: "Paid", className: "border-th-ok/60 text-th-ok" },
+  RELEASED: { label: "Released (window lapsed)", className: "border-th-line text-th-faint" },
+  REFUNDED: { label: "Refunded", className: "border-th-danger/50 text-th-danger" },
 };
 
 /* ================================================================== */
@@ -180,7 +180,7 @@ export function GroupCheckout({
     const canCreate = qty >= GROUP_MIN && qty <= GROUP_MAX && sharesSum === qty && shares.length >= 2 && shares.every((s) => (s.tickets || 0) >= 1);
     return (
       <div className="max-w-2xl mx-auto">
-        <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4">
+        <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-ink mb-4">
           <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
         </button>
         <Card className="border-th-line bg-th-surface">
@@ -196,9 +196,9 @@ export function GroupCheckout({
               <div className="flex items-center justify-between mb-3">
                 <span className="text-sm text-th-soft">Group size (tickets)</span>
                 <div className="flex items-center gap-3">
-                  <Button variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-[#F6C453]/10" onClick={() => setQty(Math.max(GROUP_MIN, qty - 1))} aria-label="Fewer tickets">–</Button>
+                  <Button variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10" onClick={() => setQty(Math.max(GROUP_MIN, qty - 1))} aria-label="Fewer tickets">–</Button>
                   <span className="font-outfit text-lg font-bold w-6 text-center text-th-ink">{qty}</span>
-                  <Button variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-[#F6C453]/10" onClick={() => setQty(Math.min(GROUP_MAX, qty + 1))} aria-label="More tickets">+</Button>
+                  <Button variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10" onClick={() => setQty(Math.min(GROUP_MAX, qty + 1))} aria-label="More tickets">+</Button>
                 </div>
               </div>
               <p className="text-[11px] text-th-faint">Group checkout is for {GROUP_MIN}–{GROUP_MAX} tickets (floor row 23). Use the normal checkout for fewer.</p>
@@ -231,7 +231,7 @@ export function GroupCheckout({
                 </div>
               ))}
               {shares.length < 10 && (
-                <Button variant="outline" className="border-th-line text-th-soft hover:text-th-gold" onClick={() => setShares((prev) => [...prev, { payer_label: "", tickets: 1 }])}>
+                <Button variant="outline" className="border-th-line text-th-soft hover:text-th-ink" onClick={() => setShares((prev) => [...prev, { payer_label: "", tickets: 1 }])}>
                   <Plus className="h-4 w-4 mr-1.5" aria-hidden /> Add a payer
                 </Button>
               )}
@@ -255,10 +255,10 @@ export function GroupCheckout({
             </div>
 
             {error && (
-              <div className="mt-4 rounded-lg border border-[#E8505A]/50 bg-[#E8505A]/10 p-3 text-sm text-th-danger-soft" role="alert">{error.message}</div>
+              <div className="mt-4 rounded-lg border border-th-danger/50 bg-th-danger/10 p-3 text-sm text-th-danger-soft" role="alert">{error.message}</div>
             )}
 
-            <Button className="w-full mt-5 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy || !canCreate} onClick={() => void createGroup()}>
+            <Button className="w-full mt-5 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" disabled={busy || !canCreate} onClick={() => void createGroup()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Ticket className="h-4 w-4 mr-2" aria-hidden />}
               {busy ? "Creating the group…" : `Create the group — ${qty} tickets, ${shares.length} payers`}
             </Button>
@@ -276,7 +276,7 @@ export function GroupCheckout({
           <CardContent className="p-5 sm:p-6">
             <h2 className="font-outfit text-lg font-bold text-th-ink mb-1">Hold the {group.qty} seats for the group</h2>
             <p className="text-sm text-th-faint mb-4">One hold for the whole group — every friend then pays their own share within the one-hour window.</p>
-            {error && <div className="rounded-lg border border-[#E8505A]/50 bg-[#E8505A]/10 p-3 mb-4 text-sm text-th-danger-soft" role="alert">{error.message}</div>}
+            {error && <div className="rounded-lg border border-th-danger/50 bg-th-danger/10 p-3 mb-4 text-sm text-th-danger-soft" role="alert">{error.message}</div>}
             <div className="rounded-xl border border-th-line bg-th-bg p-4 mb-4">
               <p className="text-sm text-th-soft mb-3 flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-th-ok" aria-hidden /> Captcha gate — prove you are human
@@ -286,7 +286,7 @@ export function GroupCheckout({
                 <Input value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Answer" className="bg-th-surface border-th-line text-th-ink w-28 font-mono" aria-label="Captcha answer" inputMode="numeric" />
               </div>
             </div>
-            <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
+            <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" disabled={busy || !answer} onClick={() => void placeHold()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Timer className="h-4 w-4 mr-2" aria-hidden />} Hold {group.qty} seats — 1 hour to collect
             </Button>
           </CardContent>
@@ -300,7 +300,7 @@ export function GroupCheckout({
   const complete = group.state === "PAID_ISSUED";
   return (
     <div className="max-w-2xl mx-auto">
-      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-gold mb-4">
+      <button onClick={onCancel} className="inline-flex items-center gap-1.5 text-sm text-th-soft hover:text-th-ink mb-4">
         <ArrowLeft className="h-4 w-4" aria-hidden /> Back to event
       </button>
       <Card className="border-th-line bg-th-surface">
@@ -312,24 +312,24 @@ export function GroupCheckout({
               </h2>
               <p className="text-sm text-th-faint">{group.event.title} · {group.event.city}</p>
             </div>
-            <Badge variant="outline" className={`font-mono ${complete ? "border-[#2E9C83]/60 text-th-ok" : expired ? "border-[#E8505A]/60 text-th-danger" : "border-[#F6C453]/60 text-th-gold"}`}>
+            <Badge variant="outline" className={`font-mono ${complete ? "border-th-ok/60 text-th-ok" : expired ? "border-th-danger/60 text-th-danger" : "border-th-warn/60 text-th-warn"}`}>
               {group.state}
             </Badge>
           </div>
 
           {complete && (
-            <div className="rounded-xl border border-[#2E9C83]/50 bg-[#2E9C83]/10 p-4 mb-4 text-center">
+            <div className="rounded-xl border border-th-ok/50 bg-th-ok/10 p-4 mb-4 text-center">
               <CheckCircle2 className="h-10 w-10 text-th-ok mx-auto mb-2" aria-hidden />
               <p className="font-outfit text-lg font-bold text-th-ok">The whole group has paid</p>
               <p className="text-xs text-th-soft mt-1">Every payer&apos;s rotating-code pass is issued to their own name — scan the QR at the gate like any TicketHive pass.</p>
-              <Button className="mt-3 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={onViewPasses}>
+              <Button className="mt-3 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" onClick={onViewPasses}>
                 <QrCode className="h-4 w-4 mr-2" aria-hidden /> View our passes
               </Button>
             </div>
           )}
 
           {expired && (
-            <div className="rounded-xl border border-[#E8505A]/50 bg-[#E8505A]/10 p-4 mb-4 text-center">
+            <div className="rounded-xl border border-th-danger/50 bg-th-danger/10 p-4 mb-4 text-center">
               <XCircle className="h-10 w-10 text-th-danger mx-auto mb-2" aria-hidden />
               <p className="font-outfit text-lg font-bold text-th-danger">The collection window lapsed</p>
               <p className="text-xs text-th-soft mt-1">Captured shares were auto-refunded to the cent, unpaid shares released, and every seat returned. Nothing was lost — start a fresh group when the friends are ready.</p>
@@ -337,15 +337,15 @@ export function GroupCheckout({
           )}
 
           {!complete && !expired && (
-            <div className="rounded-xl border border-[#E8821E]/40 bg-[#E8821E]/10 p-4 mb-4">
+            <div className="rounded-xl border border-th-warn/40 bg-th-warn/10 p-4 mb-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-th-warn-soft flex items-center gap-2">
                   <Hourglass className="h-4 w-4" aria-hidden /> Collect the payments in
                 </span>
-                <span className={`font-mono text-2xl font-bold ${windowRemaining < 300 ? "text-th-danger" : "text-th-gold"}`}>{fmtClock(windowRemaining)}</span>
+                <span className={`font-mono text-2xl font-bold ${windowRemaining < 300 ? "text-th-danger" : "text-th-warn"}`}>{fmtClock(windowRemaining)}</span>
               </div>
               <Progress value={(windowRemaining / 3600) * 100} className="h-1.5 bg-th-bg" />
-              <p className="text-[11px] text-th-eyebrow mt-2">
+              <p className="text-[11px] text-th-muted mt-2">
                 {group.captured_shares}/{group.shares_total} shares paid. Passes issue only when the whole group has paid (fail-closed) — if the window lapses, captured shares auto-refund and the seats return exactly.
               </p>
             </div>
@@ -358,7 +358,7 @@ export function GroupCheckout({
             {group.shares.map((s) => {
               const badge = SHARE_STATE_BADGE[s.state];
               return (
-                <div key={s.share_id} className={`rounded-xl border p-3 ${s.state === "CAPTURED" ? "border-[#2E9C83]/40 bg-[#2E9C83]/5" : "border-th-line bg-th-bg"}`}>
+                <div key={s.share_id} className={`rounded-xl border p-3 ${s.state === "CAPTURED" ? "border-th-ok/40 bg-th-ok/5" : "border-th-line bg-th-bg"}`}>
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-th-ink truncate">
@@ -371,7 +371,7 @@ export function GroupCheckout({
                     <div className="flex items-center gap-2 shrink-0">
                       <Badge variant="outline" className={`text-[10px] ${badge.className}`}>{badge.label}</Badge>
                       {s.claim_url && (
-                        <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:text-th-gold h-8" onClick={() => void copyLink(s.claim_url!, s.share_id)}>
+                        <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:text-th-ink h-8" onClick={() => void copyLink(s.claim_url!, s.share_id)}>
                           {copied === s.share_id ? <CheckCircle2 className="h-3.5 w-3.5 mr-1 text-th-ok" aria-hidden /> : <Copy className="h-3.5 w-3.5 mr-1" aria-hidden />}
                           {copied === s.share_id ? "Copied" : "Copy link"}
                         </Button>
@@ -384,8 +384,8 @@ export function GroupCheckout({
           </div>
 
           {group.promo_code && (
-            <p className="mt-3 text-xs text-th-eyebrow">
-              Promo <span className="font-mono text-th-gold">{group.promo_code}</span> rides the group — the discount is sliced across every share.
+            <p className="mt-3 text-xs text-th-muted">
+              Promo <span className="font-mono text-th-ink">{group.promo_code}</span> rides the group — the discount is sliced across every share.
             </p>
           )}
         </CardContent>
@@ -523,7 +523,7 @@ export function SharePayment({
   return (
     <div className="max-w-xl mx-auto">
       <Card className="border-th-line bg-th-surface overflow-hidden">
-        <div className="h-1 bg-gradient-to-r from-[#E8821E] via-[#F6C453] to-[#E8821E]" aria-hidden />
+        <div className="h-1 bg-gradient-to-r from-th-warn-fill via-th-gold-fill to-th-warn-fill" aria-hidden />
         <CardContent className="p-5 sm:p-6">
           <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono mb-1">Group split — your share</p>
           <h2 className="font-outfit text-xl font-bold text-th-ink leading-snug">{share.event.title}</h2>
@@ -534,7 +534,7 @@ export function SharePayment({
           </p>
 
           {dead && (
-            <div className="mt-4 rounded-xl border border-[#E8505A]/50 bg-[#E8505A]/10 p-4 text-center">
+            <div className="mt-4 rounded-xl border border-th-danger/50 bg-th-danger/10 p-4 text-center">
               <XCircle className="h-9 w-9 text-th-danger mx-auto mb-2" aria-hidden />
               <p className="font-semibold text-th-danger-soft">This share was {share.state === "REFUNDED" ? "refunded" : "released"}</p>
               <p className="text-xs text-th-soft mt-1">
@@ -546,19 +546,19 @@ export function SharePayment({
           )}
 
           {done && (
-            <div className="mt-4 rounded-xl border border-[#2E9C83]/50 bg-[#2E9C83]/10 p-4 text-center">
+            <div className="mt-4 rounded-xl border border-th-ok/50 bg-th-ok/10 p-4 text-center">
               <CheckCircle2 className="h-9 w-9 text-th-ok mx-auto mb-2" aria-hidden />
               <p className="font-outfit text-lg font-bold text-th-ok">You&apos;re in!</p>
               <p className="text-xs text-th-soft mt-1">The whole group has paid — your rotating-code pass is in My passes under your name.</p>
-              <Button className="mt-3 bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" onClick={onViewPasses}>
+              <Button className="mt-3 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" onClick={onViewPasses}>
                 <QrCode className="h-4 w-4 mr-2" aria-hidden /> View my pass
               </Button>
             </div>
           )}
 
           {share.state === "CAPTURED" && !done && (
-            <div className="mt-4 rounded-xl border border-[#F6C453]/40 bg-[#F6C453]/10 p-4">
-              <p className="text-sm font-semibold text-th-gold flex items-center gap-2 mb-1">
+            <div className="mt-4 rounded-xl border border-th-ok/40 bg-th-ok/10 p-4">
+              <p className="text-sm font-semibold text-th-ok flex items-center gap-2 mb-1">
                 <CheckCircle2 className="h-4 w-4" aria-hidden /> You&apos;ve paid — waiting for the group
               </p>
               <p className="text-xs text-th-soft">
@@ -568,22 +568,22 @@ export function SharePayment({
           )}
 
           {share.state === "PAYING" && (
-            <div className="mt-4 rounded-xl border border-[#F6C453]/40 bg-[#F6C453]/10 p-4">
-              <p className="text-sm font-semibold text-th-gold flex items-center gap-2 mb-2">
+            <div className="mt-4 rounded-xl border border-th-warn/40 bg-th-warn/10 p-4">
+              <p className="text-sm font-semibold text-th-warn flex items-center gap-2 mb-2">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Awaiting rail confirmation
               </p>
               <p className="text-xs text-th-soft mb-3">Sandbox PSP console — simulate the provider outcome:</p>
               <div className="grid grid-cols-3 gap-2">
-                <Button variant="outline" className="border-[#2E9C83]/60 text-th-ok hover:bg-[#2E9C83]/10 h-9 text-xs" disabled={busy} onClick={() => void sandboxPay("approve")}>Approve</Button>
-                <Button variant="outline" className="border-[#E8505A]/60 text-th-danger hover:bg-[#E8505A]/10 h-9 text-xs" disabled={busy} onClick={() => void sandboxPay("decline")}>Decline</Button>
-                <Button variant="outline" className="border-[#E8821E]/60 text-th-warn hover:bg-[#E8821E]/10 h-9 text-xs" disabled={busy} onClick={() => void sandboxPay("delayed")}>Delayed</Button>
+                <Button variant="outline" className="border-th-ok/60 text-th-ok hover:bg-th-ok/10 h-9 text-xs" disabled={busy} onClick={() => void sandboxPay("approve")}>Approve</Button>
+                <Button variant="outline" className="border-th-danger/60 text-th-danger hover:bg-th-danger/10 h-9 text-xs" disabled={busy} onClick={() => void sandboxPay("decline")}>Decline</Button>
+                <Button variant="outline" className="border-th-warn/60 text-th-warn hover:bg-th-warn/10 h-9 text-xs" disabled={busy} onClick={() => void sandboxPay("delayed")}>Delayed</Button>
               </div>
             </div>
           )}
 
           {share.state === "PENDING" && (
             <div className="mt-4">
-              {error && <div className="rounded-lg border border-[#E8505A]/50 bg-[#E8505A]/10 p-3 mb-3 text-sm text-th-danger-soft" role="alert">{error.message}</div>}
+              {error && <div className="rounded-lg border border-th-danger/50 bg-th-danger/10 p-3 mb-3 text-sm text-th-danger-soft" role="alert">{error.message}</div>}
               <p className="text-[11px] uppercase tracking-wider text-th-faint mb-2">Your share, itemized (view 12 — no drip)</p>
               <div className="rounded-xl bg-th-bg border border-th-line p-4 space-y-1.5 mb-4">
                 <div className="flex justify-between text-sm">
@@ -592,7 +592,7 @@ export function SharePayment({
                 </div>
                 {share.slice.promo && (
                   <div className="flex justify-between text-sm">
-                    <span className="text-th-gold">Promo {share.slice.promo.code}</span>
+                    <span className="text-th-ok">Promo {share.slice.promo.code}</span>
                     <span className="text-th-ok font-mono">−{fmtMinor(share.slice.promo.discount_minor, ccy)}</span>
                   </div>
                 )}
@@ -615,7 +615,7 @@ export function SharePayment({
                       onClick={() => void loadCaptchaAndQuote(r.id)}
                       aria-pressed={rail === r.id}
                       className={`w-full flex items-center justify-between rounded-lg border px-3 py-2 text-sm transition-colors ${
-                        rail === r.id ? "border-th-gold-fill bg-[#F6C453]/10 text-th-gold" : "border-th-line text-th-soft hover:border-[#F6C453]/50"
+                        rail === r.id ? "border-th-gold-fill bg-th-gold-fill/10 text-th-ink" : "border-th-line text-th-soft hover:border-th-gold-fill/50"
                       }`}
                     >
                       <span className="flex items-center gap-2"><Banknote className="h-4 w-4" aria-hidden /> {r.id}</span>
@@ -636,7 +636,7 @@ export function SharePayment({
                       <Input value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Answer" className="bg-th-surface border-th-line text-th-ink w-28 font-mono" aria-label="Captcha answer" inputMode="numeric" />
                     </div>
                   </div>
-                  <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold h-11" disabled={busy || !answer} onClick={() => void startPay()}>
+                  <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" disabled={busy || !answer} onClick={() => void startPay()}>
                     {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Banknote className="h-4 w-4 mr-2" aria-hidden />}
                     Pay my share via {rail}
                   </Button>

@@ -158,11 +158,11 @@ const GATES = [
 ] as const;
 
 const STATUS_META: Record<string, { label: string; className: string }> = {
-  scheduled: { label: "SCHEDULED", className: "border-[#6E6148]/60 text-th-faint" },
-  in_progress: { label: "IN PROGRESS", className: "border-[#F6C453]/60 text-th-gold" },
-  demo_ready: { label: "DEMO READY", className: "border-[#E8821E]/60 text-th-warn" },
-  drills_ok: { label: "DRILLS PASS", className: "border-[#2E9C83]/60 text-th-ok" },
-  done: { label: "DONE", className: "border-[#2E9C83]/60 text-th-ok" },
+  scheduled: { label: "SCHEDULED", className: "border-th-line text-th-faint" },
+  in_progress: { label: "IN PROGRESS", className: "border-th-warn/60 text-th-warn" },
+  demo_ready: { label: "DEMO READY", className: "border-th-ok/60 text-th-ok" },
+  drills_ok: { label: "DRILLS PASS", className: "border-th-ok/60 text-th-ok" },
+  done: { label: "DONE", className: "border-th-ok/60 text-th-ok" },
 };
 
 /* ---------------- clearance ticker (view 24/25 — proof of what is cleared) ----------------
@@ -186,10 +186,10 @@ interface ClearanceStage {
 }
 
 const CLEARANCE_META: Record<ClearanceStatus, { icon: typeof CheckCircle2; stampClass: string; dotClass: string }> = {
-  cleared: { icon: CheckCircle2, stampClass: "text-th-ok border-[#2E9C83]/60", dotClass: "bg-th-ok-fill" },
-  armed: { icon: RadioTower, stampClass: "text-th-gold border-[#F6C453]/60", dotClass: "bg-th-gold-fill" },
-  in_progress: { icon: Hourglass, stampClass: "text-th-warn border-[#E8821E]/60", dotClass: "bg-th-warn-fill" },
-  owner: { icon: CircleDashed, stampClass: "text-th-faint border-[#6E6148]/60", dotClass: "bg-[#6E6148]" },
+  cleared: { icon: CheckCircle2, stampClass: "text-th-ok border-th-ok/60", dotClass: "bg-th-ok-fill" },
+  armed: { icon: RadioTower, stampClass: "text-th-eyebrow border-th-gold-fill/60", dotClass: "bg-th-gold-fill" },
+  in_progress: { icon: Hourglass, stampClass: "text-th-warn border-th-warn/60", dotClass: "bg-th-warn-fill" },
+  owner: { icon: CircleDashed, stampClass: "text-th-faint border-th-line", dotClass: "bg-th-faint" },
 };
 
 const CLEARANCES: ClearanceStage[] = [
@@ -873,7 +873,7 @@ export function TrackAConsole() {
     <div className="max-w-6xl mx-auto space-y-6">
       {/* header — a dark console masthead in both themes (th-photo pins the
           text treatment; deliberate accent on the light corporate theme) */}
-      <div className="th-photo rounded-2xl border border-th-line bg-gradient-to-r from-[#2A2117] to-[#241B12] p-6">
+      <div className="th-photo rounded-2xl border border-th-line bg-gradient-to-r from-th-surface to-th-sunken p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-[11px] uppercase tracking-[0.2em] text-th-eyebrow font-mono">Phase 2 · Track A · the operating console — Phase 1 CLOSED (Nov 22, exit review)</p>
@@ -887,17 +887,17 @@ export function TrackAConsole() {
           </div>
           <div className="flex flex-wrap gap-2">
             <a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer">
-              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-[#F6C453]/10">
+              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-th-gold-fill/10">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Master plan (25 views)
               </Button>
             </a>
             <a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer">
-              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-[#F6C453]/10">
+              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-th-gold-fill/10">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Phase 1 plan (24 views)
               </Button>
             </a>
             <a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer">
-              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-[#F6C453]/10">
+              <Button variant="outline" size="sm" className="border-th-line text-th-soft hover:bg-th-gold-fill/10">
                 Venture blueprint (51 views)
               </Button>
             </a>
@@ -906,7 +906,7 @@ export function TrackAConsole() {
       </div>
 
       {/* clearance ticker — proof of every stage */}
-      <Card className="border-[#F6C453]/40 bg-th-surface">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
@@ -915,7 +915,7 @@ export function TrackAConsole() {
             <p className="text-[11px] font-mono text-th-faint">
               <span className="text-th-ok">{CLEARANCES.filter((c) => c.status === "cleared").length} cleared</span>
               {" · "}
-              <span className="text-th-gold">{CLEARANCES.filter((c) => c.status === "armed").length} armed (self-firing)</span>
+              <span className="text-th-eyebrow">{CLEARANCES.filter((c) => c.status === "armed").length} armed (self-firing)</span>
               {" · "}
               <span className="text-th-warn">{CLEARANCES.filter((c) => c.status === "in_progress").length} in progress</span>
               {" · "}
@@ -936,7 +936,7 @@ export function TrackAConsole() {
                     <span className={`text-[9px] font-mono uppercase tracking-[0.14em] border rounded px-1.5 py-0.5 ${meta.stampClass}`}>{c.stamp}</span>
                   </div>
                   <p className="text-xs font-semibold text-th-ink leading-snug">
-                    <span className="font-mono text-th-gold mr-1.5">{c.id}</span>{c.title}
+                    <span className="font-mono text-th-soft mr-1.5">{c.id}</span>{c.title}
                   </p>
                   <p className="text-[10px] text-th-faint leading-relaxed">{c.detail}</p>
                   <div className="mt-auto pt-1.5 border-t border-th-line">
@@ -944,7 +944,7 @@ export function TrackAConsole() {
                       <button
                         type="button"
                         onClick={() => void viewProof(c.proof as string)}
-                        className="text-[10px] font-mono text-th-soft hover:text-th-gold inline-flex items-center gap-1 transition-colors"
+                        className="text-[10px] font-mono text-th-soft hover:text-th-ink inline-flex items-center gap-1 transition-colors"
                         aria-label={`View filed proof: ${c.proofLabel}`}
                       >
                         <FileText className="h-3 w-3" aria-hidden /> {c.proofLabel ?? "View proof"}
@@ -979,7 +979,7 @@ export function TrackAConsole() {
               <div key={g.id} className="rounded-xl border border-th-line bg-th-bg p-3.5">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <p className="text-sm font-semibold text-th-ink">
-                    <span className="font-mono text-th-gold mr-2">{g.id}</span>{g.name}
+                    <span className="font-mono text-th-soft mr-2">{g.id}</span>{g.name}
                   </p>
                   <Badge variant="outline" className={STATUS_META[g.id === "G7" ? g7Status : g.status].className}>
                     {STATUS_META[g.id === "G7" ? g7Status : g.status].label}
@@ -1005,7 +1005,7 @@ export function TrackAConsole() {
             </CardTitle>
             <Button
               size="sm"
-              className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
+              className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold"
               disabled={!!running || !drills}
               onClick={() => void runAllDrills()}
             >
@@ -1027,14 +1027,14 @@ export function TrackAConsole() {
               <div key={d.id} className="rounded-xl border border-th-line bg-th-bg p-3.5 flex flex-col gap-2 min-w-0">
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <p className="text-sm font-semibold text-th-ink min-w-0">
-                    <span className="font-mono text-th-gold mr-2">{d.id}</span>{d.name}
+                    <span className="font-mono text-th-soft mr-2">{d.id}</span>{d.name}
                   </p>
                   {d.last_run ? (
-                    <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-th-ok shrink-0" : "border-[#E8505A]/60 text-th-danger shrink-0"}>
+                    <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-th-ok/60 text-th-ok shrink-0" : "border-th-danger/60 text-th-danger shrink-0"}>
                       {d.last_run.verdict} · {fmtAgo(d.last_run.started_at)}
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="border-[#6E6148]/60 text-th-faint shrink-0">NOT RUN</Badge>
+                    <Badge variant="outline" className="border-th-line text-th-faint shrink-0">NOT RUN</Badge>
                   )}
                 </div>
                 <p className="text-[11px] text-th-faint leading-relaxed">{d.description}</p>
@@ -1043,7 +1043,7 @@ export function TrackAConsole() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold h-7 px-3"
+                    className="border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink h-7 px-3"
                     disabled={!!running}
                     onClick={() => void runDrill(d.id)}
                   >
@@ -1072,20 +1072,20 @@ export function TrackAConsole() {
                   <div key={d.id} className="rounded-lg border border-th-line bg-th-surface p-3 flex items-center gap-3 min-w-0">
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-th-ink min-w-0">
-                        <span className="font-mono text-th-gold mr-1.5">{d.id}</span>{d.name}
+                        <span className="font-mono text-th-soft mr-1.5">{d.id}</span>{d.name}
                       </p>
                       <p className="text-[10px] text-th-ghost mt-0.5 font-mono truncate">{d.runbook}</p>
                     </div>
                     {d.last_run ? (
-                      <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-th-ok shrink-0" : "border-[#E8505A]/60 text-th-danger shrink-0"}>
+                      <Badge variant="outline" className={d.last_run.verdict === "PASS" ? "border-th-ok/60 text-th-ok shrink-0" : "border-th-danger/60 text-th-danger shrink-0"}>
                         {d.last_run.verdict} · {fmtAgo(d.last_run.started_at)}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="border-[#6E6148]/60 text-th-faint shrink-0">NOT RUN</Badge>
+                      <Badge variant="outline" className="border-th-line text-th-faint shrink-0">NOT RUN</Badge>
                     )}
                     <Button
                       size="sm" variant="outline"
-                      className="border-th-line text-th-soft hover:bg-[#F6C453]/10 hover:text-th-gold h-7 px-3 shrink-0"
+                      className="border-th-line text-th-soft hover:bg-th-gold-fill/10 hover:text-th-ink h-7 px-3 shrink-0"
                       disabled={!!running}
                       onClick={() => void runDrill(d.id)}
                     >
@@ -1101,7 +1101,7 @@ export function TrackAConsole() {
             <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_300px]">
               {/* latest report */}
               {report && (
-                <div className={`rounded-xl border p-4 ${report.verdict === "PASS" ? "border-[#2E9C83]/50 bg-[#2E9C83]/5" : "border-[#E8505A]/50 bg-[#E8505A]/5"}`}>
+                <div className={`rounded-xl border p-4 ${report.verdict === "PASS" ? "border-th-ok/50 bg-th-ok/5" : "border-th-danger/50 bg-th-danger/5"}`}>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <p className={`font-outfit text-base font-bold flex items-center gap-2 ${report.verdict === "PASS" ? "text-th-ok" : "text-th-danger"}`}>
                       {report.verdict === "PASS" ? <CheckCircle2 className="h-5 w-5" aria-hidden /> : <XCircle className="h-5 w-5" aria-hidden />}
@@ -1112,7 +1112,7 @@ export function TrackAConsole() {
                     </span>
                   </div>
                   <p className="text-xs text-th-soft mb-3 leading-relaxed">{report.summary}</p>
-                  <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                  <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 thin-scrollbar">
                     {report.steps.map((s, i) => (
                       <div key={i} className="rounded-lg border border-th-line bg-th-bg px-3 py-2">
                         <div className="flex items-start justify-between gap-2">
@@ -1135,7 +1135,7 @@ export function TrackAConsole() {
               {/* history */}
               <div className="rounded-xl border border-th-line bg-th-bg p-4">
                 <p className="text-[10px] uppercase tracking-wider text-th-faint mb-3">Evidence vault — recent runs</p>
-                <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                <div className="max-h-80 overflow-y-auto pr-1 space-y-1.5 thin-scrollbar">
                   {drillHistory.slice(0, 10).map((h) => (
                     <div key={h.run_id} className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-mono text-th-soft">{h.drill_id}</span>
@@ -1164,7 +1164,7 @@ export function TrackAConsole() {
             </CardTitle>
             <Button
               size="sm"
-              className="bg-th-warn-fill text-th-on-gold hover:bg-th-gold-fill font-semibold"
+              className="bg-th-warn-fill text-th-on-gold hover:bg-th-warn/90 font-semibold"
               disabled={!!running || !chaosDrill}
               onClick={() => void runDrill("CD1")}
             >
@@ -1226,13 +1226,13 @@ export function TrackAConsole() {
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="text-[10px] font-mono text-th-ghost">mirrors platform/pass + platform/edge</span>
               {fieldDrill?.last_run && (
-                <Badge variant="outline" className={fieldDrill.last_run.verdict === "PASS" ? "border-[#2E9C83]/60 text-th-ok shrink-0" : "border-[#E8505A]/60 text-th-danger shrink-0"}>
+                <Badge variant="outline" className={fieldDrill.last_run.verdict === "PASS" ? "border-th-ok/60 text-th-ok shrink-0" : "border-th-danger/60 text-th-danger shrink-0"}>
                   FD1 {fieldDrill.last_run.verdict} · {fmtAgo(fieldDrill.last_run.started_at)}
                 </Badge>
               )}
               <Button
                 size="sm"
-                className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold"
+                className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold"
                 disabled={!!running || !fieldDrill}
                 onClick={() => void runDrill("FD1")}
               >
@@ -1263,7 +1263,7 @@ export function TrackAConsole() {
                         value={fieldLane}
                         onChange={(e) => setFieldLane(e.target.value)}
                         placeholder="lane-north"
-                        className="w-full rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink placeholder:text-th-ghost focus:outline-none focus:border-[#F6C453]/60"
+                        className="w-full rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink placeholder:text-th-ghost focus:outline-none focus:border-th-gold-fill/60"
                       />
                     </label>
                     <label className="text-[10px] font-mono text-th-soft space-y-1">
@@ -1272,11 +1272,11 @@ export function TrackAConsole() {
                         value={fieldSteward}
                         onChange={(e) => setFieldSteward(e.target.value)}
                         placeholder="tendai-m"
-                        className="w-full rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink placeholder:text-th-ghost focus:outline-none focus:border-[#F6C453]/60"
+                        className="w-full rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink placeholder:text-th-ghost focus:outline-none focus:border-th-gold-fill/60"
                       />
                     </label>
                   </div>
-                  <Button size="sm" className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={fieldBootBusy} onClick={() => void bootstrapDevice()}>
+                  <Button size="sm" className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" disabled={fieldBootBusy} onClick={() => void bootstrapDevice()}>
                     {fieldBootBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <ScanLine className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
                     Bootstrap device (staff)
                   </Button>
@@ -1299,7 +1299,7 @@ export function TrackAConsole() {
                       type="button"
                       onClick={() => setAirplane((a) => !a)}
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider transition-colors ${
-                        airplane ? "border-[#E8821E]/60 text-th-warn bg-[#E8821E]/10" : "border-[#2E9C83]/60 text-th-ok bg-[#2E9C83]/10"
+                        airplane ? "border-th-warn/60 text-th-warn bg-th-warn/10" : "border-th-ok/60 text-th-ok bg-th-ok/10"
                       }`}
                       aria-pressed={airplane}
                       aria-label={airplane ? "Airplane mode on — local verification only" : "Online — network features available"}
@@ -1323,7 +1323,7 @@ export function TrackAConsole() {
                     </div>
                     <div className="rounded-lg bg-th-deep border border-th-line p-2">
                       <p className="text-[9px] uppercase tracking-wider text-th-faint">Pending</p>
-                      <p className="text-sm font-mono text-th-gold mt-0.5">{fieldDevice.pending.length}</p>
+                      <p className="text-sm font-mono text-th-warn mt-0.5">{fieldDevice.pending.length}</p>
                     </div>
                     <div className="rounded-lg bg-th-deep border border-th-line p-2">
                       <p className="text-[9px] uppercase tracking-wider text-th-faint">Cash sales</p>
@@ -1336,8 +1336,8 @@ export function TrackAConsole() {
                     <div className="rounded-lg border border-th-line bg-th-deep px-3 py-2 flex items-center justify-between gap-2">
                       <span className="text-[10px] text-th-faint">fan-side helper (online)</span>
                       <div className="flex items-center gap-2">
-                        {fanCode && <span className="text-[11px] font-mono text-th-gold">{fanCode.code}</span>}
-                        <Button size="sm" variant="outline" className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-7 px-2.5" disabled={fanBusy} onClick={() => void grabFanCode()}>
+                        {fanCode && <span className="text-[11px] font-mono text-th-ink">{fanCode.code}</span>}
+                        <Button size="sm" variant="outline" className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-7 px-2.5" disabled={fanBusy} onClick={() => void grabFanCode()}>
                           {fanBusy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <RefreshCcw className="h-3 w-3" aria-hidden />}
                           <span className="ml-1">live code</span>
                         </Button>
@@ -1356,9 +1356,9 @@ export function TrackAConsole() {
                       placeholder="ENTER ROTATING CODE"
                       maxLength={10}
                       aria-label="Rotating pass code from the fan's screen"
-                      className="flex-1 rounded-md border border-th-line bg-th-deep px-3 py-2 text-sm font-mono tracking-[0.2em] text-th-ink placeholder:text-th-ghost placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-[#F6C453]/60"
+                      className="flex-1 rounded-md border border-th-line bg-th-deep px-3 py-2 text-sm font-mono tracking-[0.2em] text-th-ink placeholder:text-th-ghost placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-th-gold-fill/60"
                     />
-                    <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={scanBusy || !scanCode.trim()} onClick={() => void doScan()}>
+                    <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" disabled={scanBusy || !scanCode.trim()} onClick={() => void doScan()}>
                       {scanBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <ScanLine className="h-3.5 w-3.5" aria-hidden />}
                       <span className="ml-1.5">Verify</span>
                     </Button>
@@ -1367,14 +1367,14 @@ export function TrackAConsole() {
                     <div
                       className={`rounded-lg border px-3 py-2 ${
                         lastScan.result === "ADMITTED"
-                          ? "border-[#2E9C83]/50 bg-[#2E9C83]/10"
+                          ? "border-th-ok/50 bg-th-ok/10"
                           : lastScan.result === "DUPLICATE_SAME_LANE" || lastScan.result === "DUPLICATE_OTHER_LANE"
-                            ? "border-[#F6C453]/50 bg-[#F6C453]/10"
-                            : "border-[#E8505A]/50 bg-[#E8505A]/10"
+                            ? "border-th-warn/50 bg-th-warn/10"
+                            : "border-th-danger/50 bg-th-danger/10"
                       }`}
                       role="status"
                     >
-                      <p className={`text-xs font-mono font-semibold ${lastScan.result === "ADMITTED" ? "text-th-ok" : lastScan.result.startsWith("DUPLICATE") ? "text-th-gold" : "text-th-danger"}`}>
+                      <p className={`text-xs font-mono font-semibold ${lastScan.result === "ADMITTED" ? "text-th-ok" : lastScan.result.startsWith("DUPLICATE") ? "text-th-warn" : "text-th-danger"}`}>
                         {lastScan.result}
                       </p>
                       <p className="text-[10px] text-th-faint mt-0.5">
@@ -1400,7 +1400,7 @@ export function TrackAConsole() {
                         value={posTier}
                         onChange={(e) => setPosTier(e.target.value)}
                         aria-label="Tier for the cash sale"
-                        className="flex-1 rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink focus:outline-none focus:border-[#F6C453]/60"
+                        className="flex-1 rounded-md border border-th-line bg-th-deep px-2 py-1.5 text-xs text-th-ink focus:outline-none focus:border-th-gold-fill/60"
                       >
                         {fieldDevice.tiers.map((t) => (
                           <option key={t.id} value={t.id}>
@@ -1416,10 +1416,10 @@ export function TrackAConsole() {
                           max={4}
                           value={posQty}
                           onChange={(e) => setPosQty(Math.max(1, Math.min(4, Number(e.target.value) || 1)))}
-                          className="w-12 rounded-md border border-th-line bg-th-deep px-1.5 py-1 text-xs text-th-ink focus:outline-none focus:border-[#F6C453]/60"
+                          className="w-12 rounded-md border border-th-line bg-th-deep px-1.5 py-1 text-xs text-th-ink focus:outline-none focus:border-th-gold-fill/60"
                         />
                       </label>
-                      <Button size="sm" variant="outline" className="border-[#F6C453]/50 text-th-gold hover:bg-[#F6C453]/10 h-8" onClick={() => void doPosSale()}>
+                      <Button size="sm" variant="outline" className="border-th-gold-fill bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong h-8" onClick={() => void doPosSale()}>
                         <Wallet className="h-3 w-3 mr-1" aria-hidden /> Sell
                       </Button>
                     </div>
@@ -1429,7 +1429,7 @@ export function TrackAConsole() {
                       </p>
                     )}
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-th-line">
-                      <Button size="sm" variant="outline" className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-7 px-2.5" onClick={() => void doPaperEntry()}>
+                      <Button size="sm" variant="outline" className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-7 px-2.5" onClick={() => void doPaperEntry()}>
                         <ClipboardList className="h-3 w-3 mr-1" aria-hidden /> Assisted entry (paper)
                       </Button>
                       <span className="text-[9px] text-th-ghost">WCAG 2.1 AA — no fan turned away for lacking a smartphone</span>
@@ -1440,7 +1440,7 @@ export function TrackAConsole() {
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
-                      className="flex-1 bg-th-ok-fill text-th-on-gold hover:bg-[#3AB598] font-semibold"
+                      className="flex-1 bg-th-ok-fill text-th-on-gold hover:bg-th-ok/90 font-semibold"
                       disabled={airplane || syncBusy || (fieldDevice.pending.length === 0 && !unsyncedBatch)}
                       onClick={() => void doFieldSync()}
                     >
@@ -1463,7 +1463,7 @@ export function TrackAConsole() {
                           {" · scans "}
                           <span className="text-th-ok">{(syncResult.scans as any)?.accepted ?? 0} accepted</span>
                           {" · "}
-                          <span className="text-th-gold">{(syncResult.scans as any)?.benign_duplicates ?? 0} benign dup</span>
+                          <span className="text-th-warn">{(syncResult.scans as any)?.benign_duplicates ?? 0} benign dup</span>
                           {" · "}
                           <span className="text-th-danger">{(syncResult.scans as any)?.conflicts ?? 0} conflicts</span>
                           {` · pos ${syncResult.pos_sales} · paper ${syncResult.paper}`}
@@ -1483,7 +1483,7 @@ export function TrackAConsole() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="border-th-line text-th-soft hover:bg-[#F6C453]/10 h-7 px-2.5"
+                  className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-7 px-2.5"
                   disabled={!fieldDevice || closeoutBusy}
                   onClick={() => void loadCloseout()}
                 >
@@ -1498,7 +1498,7 @@ export function TrackAConsole() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  <div className={`rounded-lg border px-3 py-2 ${closeout.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10" : "border-[#E8505A]/50 bg-[#E8505A]/10"}`}>
+                  <div className={`rounded-lg border px-3 py-2 ${closeout.ok ? "border-th-ok/50 bg-th-ok/10" : "border-th-danger/50 bg-th-danger/10"}`}>
                     <p className={`text-xs font-semibold font-mono ${closeout.ok ? "text-th-ok" : "text-th-danger"}`}>
                       {closeout.ok ? "CLOSEOUT GREEN" : "CLOSEOUT RED — see lanes/exceptions"}
                     </p>
@@ -1532,7 +1532,7 @@ export function TrackAConsole() {
               {exceptions.length > 0 && (
                 <div className="space-y-1.5 pt-1 border-t border-th-line">
                   <p className="text-[10px] uppercase tracking-wider text-th-faint">Exception manager — partitioned-zone conflicts</p>
-                  <div className="max-h-40 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                  <div className="max-h-40 overflow-y-auto pr-1 space-y-1.5 thin-scrollbar">
                     {exceptions.map((x: any) => (
                       <div key={x.id} className="rounded-lg border border-th-line bg-th-deep px-3 py-2">
                         <div className="flex items-center justify-between gap-2">
@@ -1540,11 +1540,11 @@ export function TrackAConsole() {
                             #{x.id} · {x.lane_a} ↔ {x.lane_b}
                           </p>
                           {x.status === "OPEN" ? (
-                            <Button size="sm" variant="outline" className="border-[#E8821E]/50 text-th-warn hover:bg-[#E8821E]/10 h-6 px-2 text-[10px]" onClick={() => void adjudicate(x.id)}>
+                            <Button size="sm" variant="outline" className="border-th-warn/50 text-th-warn hover:bg-th-warn/10 h-6 px-2 text-[10px]" onClick={() => void adjudicate(x.id)}>
                               Adjudicate
                             </Button>
                           ) : (
-                            <Badge variant="outline" className="border-[#2E9C83]/60 text-th-ok shrink-0 text-[9px]">ADJUDICATED</Badge>
+                            <Badge variant="outline" className="border-th-ok/60 text-th-ok shrink-0 text-[9px]">ADJUDICATED</Badge>
                           )}
                         </div>
                         {x.adjudication && <p className="text-[10px] text-th-faint mt-1 leading-relaxed">{x.adjudication}</p>}
@@ -1558,7 +1558,7 @@ export function TrackAConsole() {
               {fieldDevice && fieldDevice.log.length > 0 && (
                 <div className="space-y-1.5 pt-1 border-t border-th-line">
                   <p className="text-[10px] uppercase tracking-wider text-th-faint">Device log — append-only (local)</p>
-                  <div className="max-h-40 overflow-y-auto pr-1 space-y-1 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                  <div className="max-h-40 overflow-y-auto pr-1 space-y-1 thin-scrollbar">
                     {[...fieldDevice.log].reverse().slice(0, 12).map((r, i) => (
                       <div key={i} className="flex items-center justify-between gap-2 text-[10px] font-mono">
                         <span className="text-th-ghost shrink-0">{r.type === "scan" ? r.result : r.type === "pos_sale" ? `SALE #${r.float_serial}` : "PAPER"}</span>
@@ -1585,7 +1585,7 @@ export function TrackAConsole() {
             {PACKAGES.map((p) => (
               <div key={p.name} className="rounded-lg border border-th-line bg-th-bg px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="font-mono text-sm text-th-gold">{p.name}</p>
+                  <p className="font-mono text-sm text-th-ink">{p.name}</p>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline" className="border-th-line text-th-faint text-[10px]">{p.lang}</Badge>
                     {p.loc !== "this" && <span className="text-[10px] text-th-ghost font-mono">{p.loc} LOC</span>}
@@ -1598,7 +1598,7 @@ export function TrackAConsole() {
               CI: fmt + clippy -D warnings + cargo test + web lint; staging auto-deploy from main (S1).
               Property tests: postings sum to zero · no negative balances · Σ refunds ≤ captured (view 16).
             </p>
-            <p className="text-[11px] text-[#2E9C83]/90 pt-1 leading-relaxed flex items-start gap-1.5">
+            <p className="text-[11px] text-th-ok-soft pt-1 leading-relaxed flex items-start gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden /> {CI_SUMMARY}
             </p>
           </CardContent>
@@ -1616,12 +1616,12 @@ export function TrackAConsole() {
               <p className="text-xs text-th-faint mb-3">
                 &quot;fan 403 on promoter routes, staff 403 on admin&quot; — live probes against the engine:
               </p>
-              <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-warn-fill font-semibold" disabled={matrixBusy} onClick={() => void runMatrix()}>
+              <Button size="sm" className="bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold" disabled={matrixBusy} onClick={() => void runMatrix()}>
                 {matrixBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden /> : <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden />}
                 Run matrix ({MATRIX.length} probes)
               </Button>
               {matrix && (
-                <div className="mt-3 rounded-lg border border-th-line bg-th-bg divide-y divide-th-line max-h-72 overflow-y-auto [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+                <div className="mt-3 rounded-lg border border-th-line bg-th-bg divide-y divide-th-line max-h-72 overflow-y-auto thin-scrollbar">
                   {matrix.map((m, i) => (
                     <div key={i} className="flex items-center justify-between px-3 py-1.5 text-xs">
                       <span className="font-mono text-th-soft">{m.role} → {m.method} {m.path}</span>
@@ -1646,7 +1646,7 @@ export function TrackAConsole() {
             <CardHeader className="pb-2">
               <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
                 <Activity className="h-4 w-4 text-th-gold" aria-hidden /> Engine-core — live stats
-                <button onClick={() => void load()} className="ml-auto text-th-ghost hover:text-th-gold" aria-label="Refresh stats">
+                <button onClick={() => void load()} className="ml-auto text-th-ghost hover:text-th-ink" aria-label="Refresh stats">
                   <RefreshCcw className="h-3.5 w-3.5" aria-hidden />
                 </button>
               </CardTitle>
@@ -1764,7 +1764,7 @@ export function TrackAConsole() {
                   <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-th-ok/60" : "text-th-danger border-th-danger/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
@@ -1802,7 +1802,7 @@ export function TrackAConsole() {
                     <div key={r.rail} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-[10px] uppercase tracking-wider text-th-faint">{r.rail}</p>
-                        <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${r.within_budget ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
+                        <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${r.within_budget ? "text-th-ok border-th-ok/60" : "text-th-danger border-th-danger/60"}`}>
                           {r.within_budget ? `≤${((payMetrics.budget_ms ?? 5000) / 1000).toFixed(0)}s` : "OVER"}
                         </span>
                       </div>
@@ -1858,7 +1858,7 @@ export function TrackAConsole() {
                   <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-th-ok/60" : "text-th-danger border-th-danger/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
@@ -1932,7 +1932,7 @@ export function TrackAConsole() {
                   <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-th-ok/60" : "text-th-danger border-th-danger/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
@@ -2009,7 +2009,7 @@ export function TrackAConsole() {
                   <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
-                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
+                      <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-th-ok/60" : "text-th-danger border-th-danger/60"}`}>
                         {v.ok ? v.okText : v.badText}
                       </span>
                     </div>
@@ -2031,7 +2031,7 @@ export function TrackAConsole() {
 
       {/* S8 — the release gate */}
       {payoutMetrics && fraudMetrics && (
-        <Card className="border-[#F6C453]/40 bg-th-surface">
+        <Card className="border-th-line bg-th-surface">
           <CardHeader className="pb-2">
             <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
               <Store className="h-4 w-4 text-th-gold" aria-hidden /> Sprint S8 — box office · T+3 payouts · fraud v1 · 10k burst (THE RELEASE GATE)
@@ -2071,7 +2071,7 @@ export function TrackAConsole() {
                 <div key={v.label} className="rounded-lg bg-th-bg border border-th-line p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[10px] uppercase tracking-wider text-th-faint">{v.label}</p>
-                    <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-[#2E9C83]/60" : "text-th-danger border-[#E8505A]/60"}`}>
+                    <span className={`text-[9px] font-mono border rounded px-1.5 py-0.5 ${v.ok ? "text-th-ok border-th-ok/60" : "text-th-danger border-th-danger/60"}`}>
                       {v.ok ? v.okText : v.badText}
                     </span>
                   </div>
@@ -2107,8 +2107,8 @@ export function TrackAConsole() {
                     c.met === null
                       ? "border-th-line bg-th-bg"
                       : c.met
-                        ? "border-[#2E9C83]/50 bg-[#2E9C83]/10"
-                        : "border-[#E8821E]/40 bg-[#E8821E]/10"
+                        ? "border-th-ok/50 bg-th-ok/10"
+                        : "border-th-warn/40 bg-th-warn/10"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -2144,8 +2144,8 @@ export function TrackAConsole() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-2 mb-3 text-[10px] font-mono">
-              <span className="rounded-full border border-[#E8821E]/50 bg-[#E8821E]/10 text-th-warn px-2.5 py-1">{verifyGates.summary.pending} pending</span>
-              <span className="rounded-full border border-[#2E9C83]/50 bg-[#2E9C83]/10 text-th-ok px-2.5 py-1">{verifyGates.summary.confirmed} confirmed</span>
+              <span className="rounded-full border border-th-warn/50 bg-th-warn/10 text-th-warn px-2.5 py-1">{verifyGates.summary.pending} pending</span>
+              <span className="rounded-full border border-th-ok/50 bg-th-ok/10 text-th-ok px-2.5 py-1">{verifyGates.summary.confirmed} confirmed</span>
               {verifyGates.summary.waived > 0 && (
                 <span className="rounded-full border border-th-line text-th-faint px-2.5 py-1">{verifyGates.summary.waived} waived</span>
               )}
@@ -2156,16 +2156,16 @@ export function TrackAConsole() {
                 <div key={g.id} className="rounded-lg border border-th-line bg-th-bg p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[11px] font-semibold text-th-ink">
-                      <span className="font-mono text-th-gold mr-1.5">{g.id}</span>
+                      <span className="font-mono text-th-soft mr-1.5">{g.id}</span>
                       {g.gate}
                     </p>
                     <span
                       className={`text-[9px] font-mono rounded-full px-2 py-0.5 shrink-0 ${
                         g.status === "CONFIRMED"
-                          ? "bg-[#2E9C83]/15 text-th-ok border border-[#2E9C83]/50"
+                          ? "bg-th-ok/15 text-th-ok border border-th-ok/50"
                           : g.status === "WAIVED"
                             ? "bg-th-pill text-th-faint border border-th-line"
-                            : "bg-[#E8821E]/10 text-th-warn border border-[#E8821E]/40"
+                            : "bg-th-warn/10 text-th-warn border border-th-warn/40"
                       }`}
                     >
                       {g.status}
@@ -2199,7 +2199,7 @@ export function TrackAConsole() {
               <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
             ) : (
               <div className="space-y-2">
-                <div className={`rounded-lg border p-3 ${recon.ok ? "border-[#2E9C83]/50 bg-[#2E9C83]/10" : "border-[#E8505A]/50 bg-[#E8505A]/10"}`}>
+                <div className={`rounded-lg border p-3 ${recon.ok ? "border-th-ok/50 bg-th-ok/10" : "border-th-danger/50 bg-th-danger/10"}`}>
                   <p className={`text-sm font-semibold ${recon.ok ? "text-th-ok" : "text-th-danger"}`}>
                     {recon.ok ? "Zero discrepancies — 100% T+1 accuracy" : `${recon.discrepancies.length} discrepancies`}
                   </p>
@@ -2234,7 +2234,7 @@ export function TrackAConsole() {
           </CardHeader>
           <CardContent>
             <p className="text-xs text-th-faint mb-3">Immutable economic events; reversals append compensating events:</p>
-            <div className="max-h-64 overflow-y-auto pr-1 space-y-1.5 [scrollbar-color:#3A2E1E_#221A12] [scrollbar-width:thin]">
+            <div className="max-h-64 overflow-y-auto pr-1 space-y-1.5 thin-scrollbar">
               {!journal ? (
                 <p className="text-sm text-th-ghost py-4 text-center"><Loader2 className="h-4 w-4 animate-spin inline mr-2" aria-hidden />Loading…</p>
               ) : journal.length === 0 ? (
@@ -2243,7 +2243,7 @@ export function TrackAConsole() {
                 journal.map((e) => (
                   <div key={e.seq} className="rounded-lg bg-th-bg border border-th-line px-3 py-2 text-xs flex items-center justify-between gap-2 min-w-0">
                     <span className="font-mono text-th-ghost shrink-0">#{e.seq}</span>
-                    <span className="font-mono text-th-gold shrink-0">{e.kind}</span>
+                    <span className="font-mono text-th-soft shrink-0">{e.kind}</span>
                     <span className="text-th-faint truncate min-w-0">{e.event_key}</span>
                   </div>
                 ))
@@ -2276,18 +2276,18 @@ export function TrackAConsole() {
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <p className="text-sm font-semibold text-th-ink">{p.label}</p>
                     {drillVerified ? (
-                      <Badge variant="outline" className="border-[#2E9C83]/60 text-th-ok shrink-0">D{p.drill} ✓</Badge>
+                      <Badge variant="outline" className="border-th-ok/60 text-th-ok shrink-0">D{p.drill} ✓</Badge>
                     ) : p.drill ? (
-                      <Badge variant="outline" className="border-[#E8821E]/60 text-th-warn shrink-0">D{p.drill}?</Badge>
+                      <Badge variant="outline" className="border-th-warn/60 text-th-warn shrink-0">D{p.drill}?</Badge>
                     ) : (
-                      <Badge variant="outline" className="border-[#6E6148]/60 text-th-faint shrink-0">checkout</Badge>
+                      <Badge variant="outline" className="border-th-line text-th-faint shrink-0">checkout</Badge>
                     )}
                   </div>
                   <p className="text-[11px] text-th-faint leading-relaxed">{p.detail}</p>
                   <p className="text-[10px] text-th-ghost leading-relaxed">{p.note}</p>
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-th-faint pt-1 border-t border-th-line min-w-0">
                     <span className="truncate min-w-0">{live ? `${live.captures} captures · ${live.deduped_webhooks} deduped` : "—"}</span>
-                    <Badge variant="outline" className="border-[#F6C453]/60 text-th-gold shrink-0" title={`pack: ${p.pack}`}>PACK ROUTED · {p.signBy}</Badge>
+                    <Badge variant="outline" className="border-th-warn/60 text-th-warn shrink-0" title={`pack: ${p.pack}`}>PACK ROUTED · {p.signBy}</Badge>
                   </div>
                 </div>
               );
@@ -2297,14 +2297,14 @@ export function TrackAConsole() {
       </Card>
 
       {/* OWNER HANDOFF — the resource pack, live links (2026-11-22) */}
-      <Card className="border-[#F6C453]/40 bg-th-surface">
+      <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-th-ink font-outfit text-base flex items-center gap-2">
               <Handshake className="h-4 w-4 text-th-gold" aria-hidden /> Owner handoff — what only you can land, with the live links
             </CardTitle>
             <p className="text-[11px] font-mono text-th-faint">
-              {OWNER_HANDOFF.length} items · pack filed at <span className="text-th-gold">ops/reports/owner-resource-pack-2026-11-22.md</span>
+              {OWNER_HANDOFF.length} items · pack filed at <span className="text-th-soft">ops/reports/owner-resource-pack-2026-11-22.md</span>
             </p>
           </div>
         </CardHeader>
@@ -2319,9 +2319,9 @@ export function TrackAConsole() {
               <div key={h.id} className="rounded-xl border border-th-line bg-th-bg p-3.5 flex flex-col gap-2 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-th-ink min-w-0">
-                    <span className="font-mono text-th-gold mr-2">{h.id}</span>{h.title}
+                    <span className="font-mono text-th-soft mr-2">{h.id}</span>{h.title}
                   </p>
-                  <Badge variant="outline" className="border-[#E8821E]/60 text-th-warn shrink-0">OPEN</Badge>
+                  <Badge variant="outline" className="border-th-warn/60 text-th-warn shrink-0">OPEN</Badge>
                 </div>
                 <p className="text-[11px] text-th-soft leading-relaxed"><span className="text-th-faint">Unblocks:</span> {h.unblocks}</p>
                 <p className="text-[10px] text-th-ghost leading-relaxed"><span className="text-th-faint">Prepared:</span> {h.prepared}</p>
@@ -2332,7 +2332,7 @@ export function TrackAConsole() {
                       href={l.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-surface px-2.5 py-1 text-[10px] font-medium text-th-soft hover:border-[#F6C453]/60 hover:text-th-gold transition-colors"
+                      className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-surface px-2.5 py-1 text-[10px] font-medium text-th-soft hover:border-th-gold-fill/60 hover:text-th-ink transition-colors"
                     >
                       <ExternalLink className="h-3 w-3" aria-hidden /> {l.label}
                     </a>
@@ -2368,7 +2368,7 @@ export function TrackAConsole() {
       >
         <DialogContent className="max-w-3xl bg-th-bg border-th-line max-h-[85vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle className="font-mono text-xs text-th-gold break-all">
+            <DialogTitle className="font-mono text-xs text-th-soft break-all">
               {evidence?.path ?? "Evidence"}
             </DialogTitle>
           </DialogHeader>

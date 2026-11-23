@@ -79,7 +79,7 @@ export function FeedbackWidget() {
         onClick={() => close(true)}
         aria-label="Send feedback"
         title="Send feedback — it lands in our store, not a third party's"
-        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 inline-flex items-center gap-2 rounded-full bg-th-gold-fill px-4 py-2.5 text-sm font-bold text-th-on-gold shadow-[0_10px_30px_-8px_rgba(246,196,83,0.5)] hover:bg-th-gold-strong transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold"
+        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-30 inline-flex items-center gap-2 rounded-full bg-th-gold-fill/95 px-4 py-2 text-[13px] font-bold text-th-on-gold shadow-lg shadow-black/10 backdrop-blur-sm hover:bg-th-gold-strong transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold"
       >
         <MessageSquareHeart className="h-4 w-4" aria-hidden />
         <span className="hidden sm:inline">Feedback</span>
@@ -126,8 +126,8 @@ export function FeedbackWidget() {
                         aria-pressed={topic === t.id}
                         className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
                           topic === t.id
-                            ? "border-th-gold-fill bg-th-gold-fill font-bold text-th-on-gold"
-                            : "border-th-line text-th-soft hover:border-[#F6C453]/50"
+                            ? "border-th-gold-fill bg-th-gold-fill/10 text-th-ink font-semibold"
+                            : "border-th-line text-th-soft hover:border-th-gold-fill/50"
                         }`}
                       >
                         {t.label}

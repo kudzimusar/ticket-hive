@@ -20,20 +20,11 @@ db.exec("PRAGMA journal_mode = WAL;");
 db.exec("PRAGMA synchronous = NORMAL;");
 db.exec("PRAGMA wal_autocheckpoint = 1000;");
 db.exec("PRAGMA foreign_keys = ON;");
-// Volume indexes for the 1s job loop + the waiting-room admission path (the
-// GA month replay exposed the unindexed scans at 3.5k+ orders):
-db.exec(`
-CREATE INDEX IF NOT EXISTS idx_holds_state ON holds (state);
-CREATE INDEX IF NOT EXISTS idx_holds_event_state ON holds (event_id, state);
-CREATE INDEX IF NOT EXISTS idx_holds_tier_state ON holds (tier_id, state);
-CREATE INDEX IF NOT EXISTS idx_orders_state ON orders (state);
-CREATE INDEX IF NOT EXISTS idx_orders_event ON orders (event_id);
-CREATE INDEX IF NOT EXISTS idx_ledger_kind ON ledger_events (kind);
-CREATE INDEX IF NOT EXISTS idx_postings_event ON ledger_postings (event_seq);
-CREATE INDEX IF NOT EXISTS idx_scans_event ON scans (event_id);
-CREATE INDEX IF NOT EXISTS idx_rights_event ON admission_rights (event_id);
-CREATE INDEX IF NOT EXISTS idx_rights_order ON admission_rights (order_id);
-`);
+// NOTE (2026-11-25 bootstrap-order fix): the volume indexes below used to run
+// BEFORE the CREATE TABLE statements — on a fresh/empty engine.db that crashed
+// startup with "no such table: main.holds" (the dead-interface regression:
+// engine down → /api/engine/events 503 → the whole data-driven UI dead).
+// They now run AFTER the full base schema (bottom of the schema block).
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -916,6 +907,21 @@ CREATE TABLE IF NOT EXISTS verify_gates (
   evidence_ref TEXT,
   confirmed_at TEXT
 );
+`);
+// Volume indexes for the 1s job loop + the waiting-room admission path (the
+// GA month replay exposed the unindexed scans at 3.5k+ orders) — AFTER the
+// base schema so a fresh DB bootstraps cleanly (see note at file top):
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_holds_state ON holds (state);
+CREATE INDEX IF NOT EXISTS idx_holds_event_state ON holds (event_id, state);
+CREATE INDEX IF NOT EXISTS idx_holds_tier_state ON holds (tier_id, state);
+CREATE INDEX IF NOT EXISTS idx_orders_state ON orders (state);
+CREATE INDEX IF NOT EXISTS idx_orders_event ON orders (event_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_kind ON ledger_events (kind);
+CREATE INDEX IF NOT EXISTS idx_postings_event ON ledger_postings (event_seq);
+CREATE INDEX IF NOT EXISTS idx_scans_event ON scans (event_id);
+CREATE INDEX IF NOT EXISTS idx_rights_event ON admission_rights (event_id);
+CREATE INDEX IF NOT EXISTS idx_rights_order ON admission_rights (order_id);
 `);
   {
     const orderCols = (db.query("PRAGMA table_info(orders)").all() as { name: string }[]).map((c) => c.name);

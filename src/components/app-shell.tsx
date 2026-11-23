@@ -18,11 +18,19 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Hexagon, Megaphone, MessageCircle, QrCode, Repeat, ScanLine, Search, Sparkles } from "lucide-react";
+import { Hexagon, Megaphone, Menu, MessageCircle, QrCode, Repeat, ScanLine, Search } from "lucide-react";
 
 import { TicketHiveLogo } from "@/components/brand/logo";
 import { PwaRegister } from "@/components/pwa-register";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Checkout, Confirmation, EventScreen } from "@/components/fan/fan-journey";
 import { GroupCheckout, SharePayment } from "@/components/fan/group-checkout";
 import { HomePage } from "@/components/fan/home-page";
@@ -47,6 +55,27 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "console", label: "Track A console", icon: <Hexagon className="h-4 w-4" aria-hidden /> },
 ];
 
+/** ops evidence ticker (R7) — corporate-quiet status strip: neutral sunken
+ * surface, muted mono text, one semantic status dot (th-ok, never gold).
+ * Content is the phase log verbatim; the title attribute carries the full
+ * record for hover/focus reading. Rendered above the fold on Discover. */
+function PhaseRibbon() {
+  return (
+    <div className="relative flex items-center gap-2.5 rounded-full border border-th-line bg-th-sunken px-3.5 py-2 min-w-0 overflow-hidden">
+      <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-th-ok" aria-hidden />
+      <p
+        className="min-w-0 truncate font-mono text-[10px] uppercase tracking-[0.16em] text-th-muted"
+        title="Phase 2 — the dead-interface regression repaired at the root (engine bootstrap order + fresh-boot seed fixed, RBAC cast re-landed, 113-event catalog) · corporate light theme live: cool-neutral tokens, gold discipline, AA contrast, System/Light/Dark · responsive fixed at every width · drill battery 17/17 green, vault re-filed 2026-11-25 · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
+      >
+        Phase 2 — interface restored at the root (engine bootstrap + fresh-boot seed fixed, 113 events live) · corporate light theme: cool-neutral system, gold discipline, AA contrast · responsive at every width · battery 17/17 green (vault re-filed) · next: the V6/P2-S6 decision window · pull-forward rule in force
+      </p>
+      {/* soft fade instead of a hard mid-word truncation cut (VLM audit
+          2026-11-25: "CORPOR…" read as a rendering bug) */}
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-th-sunken to-transparent" aria-hidden />
+    </div>
+  );
+}
+
 export function AppShell({
   initialEvents,
   initialEvent,
@@ -66,6 +95,9 @@ export function AppShell({
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(initialShareLink ? "discover" : initialClaimCode ? "channels" : "discover");
   const [passesKey, setPassesKey] = useState(0);
+  /** mobile navigation sheet (open state) — the header nav collapses into it
+   * below lg so every destination keeps a 44px tap target */
+  const [navOpen, setNavOpen] = useState(false);
   // stable identity — Checkout's queue-polling effect depends on this callback;
   // an unstable inline arrow tears the effect down mid-admission-handoff
   // (found live in the S3 browser demo, 2026-11-21)
@@ -88,6 +120,22 @@ export function AppShell({
       window.scrollTo({ top: 0 });
     },
     [router],
+  );
+
+  /** shared tab selection for the header nav and the mobile sheet — the
+   * exact logic of the former inline nav handlers, kept 1:1 through the
+   * responsive restyle so no destination changes behavior */
+  const selectTab = useCallback(
+    (next: Tab) => {
+      setTab(next);
+      if (next === "discover") {
+        setCheckout(null);
+        setConfirmation(null);
+        if (eventSlug) router.push("/");
+      }
+      if (next === "passes") setPassesKey((k) => k + 1);
+    },
+    [eventSlug, router],
   );
 
   /** URL is the source of truth for the event page (SSR navigation). */
@@ -154,35 +202,28 @@ export function AppShell({
       {/* header — translucent chrome in both themes, sticky */}
       <header className="sticky top-0 z-40 border-b border-th-line bg-th-chrome backdrop-blur supports-[backdrop-filter]:bg-th-chrome-soft">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="flex h-16 items-center justify-between gap-3">
+          <div className="flex h-16 items-center justify-between gap-2 sm:gap-3">
             <button
               onClick={goDiscover}
-              className="shrink-0 flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill rounded-lg"
+              className="shrink-0 flex min-h-11 min-w-11 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
               aria-label="TicketHive home"
             >
               <TicketHiveLogo variant="auto" />
             </button>
-            <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-              {/* icon-only below lg so all seven destinations stay visible
-                  in a minimized window; labels return at lg+ */}
-              <nav aria-label="Primary" className="flex items-center gap-1 overflow-x-auto thin-scrollbar">
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
+              {/* labeled nav at lg+; below lg the seven destinations move into
+                  the mobile sheet so every tap target is 44px, not the old
+                  cramped icon row */}
+              <nav aria-label="Primary" className="hidden lg:flex items-center gap-1 overflow-x-auto thin-scrollbar">
                 {TABS.map((t) => (
                   <button
                     key={t.id}
-                    onClick={() => {
-                      setTab(t.id);
-                      if (t.id === "discover") {
-                        setCheckout(null);
-                        setConfirmation(null);
-                        if (eventSlug) router.push("/");
-                      }
-                      if (t.id === "passes") setPassesKey((k) => k + 1);
-                    }}
+                    onClick={() => selectTab(t.id)}
                     aria-current={tab === t.id ? "page" : undefined}
                     aria-label={t.label}
                     className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-3 py-2 text-sm transition-colors ${
                       tab === t.id
-                        ? "bg-th-gold-fill text-th-on-gold font-semibold"
+                        ? "bg-th-pill text-th-ink font-semibold"
                         : "text-th-soft hover:text-th-ink hover:bg-th-surface"
                     }`}
                   >
@@ -192,7 +233,59 @@ export function AppShell({
                   </button>
                 ))}
               </nav>
-              <ThemeToggle />
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                {/* theme control: 44px touch area, inset from the viewport
+                    edge by the hamburger beside it */}
+                <div className="flex items-center [&>button]:h-11 [&>button]:w-11">
+                  <ThemeToggle />
+                </div>
+                {/* mobile navigation sheet */}
+                <Sheet open={navOpen} onOpenChange={setNavOpen}>
+                  <SheetTrigger asChild>
+                    <button
+                      className="lg:hidden flex h-11 w-11 items-center justify-center rounded-full text-th-soft transition-colors hover:bg-th-surface hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                      aria-label="Open navigation menu"
+                      aria-expanded={navOpen}
+                      aria-haspopup="dialog"
+                    >
+                      <Menu className="h-5 w-5" aria-hidden />
+                    </button>
+                  </SheetTrigger>
+                  <SheetContent side="right" className="border-th-line bg-th-surface w-[85vw] sm:max-w-xs">
+                    <SheetHeader className="border-b border-th-line pb-3">
+                      <SheetTitle className="text-base font-semibold text-th-ink">Browse TicketHive</SheetTitle>
+                      <SheetDescription className="sr-only">Primary navigation and platform destinations</SheetDescription>
+                    </SheetHeader>
+                    <nav aria-label="Primary mobile" className="flex flex-col gap-1 p-3">
+                      {TABS.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => {
+                            selectTab(t.id);
+                            setNavOpen(false);
+                          }}
+                          aria-current={tab === t.id ? "page" : undefined}
+                          className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${
+                            tab === t.id
+                              ? "bg-th-pill text-th-ink font-semibold"
+                              : "text-th-soft hover:bg-th-sunken hover:text-th-ink"
+                          }`}
+                        >
+                          <span
+                            aria-hidden
+                            className={`flex h-5 w-5 items-center justify-center ${
+                              tab === t.id ? "text-th-ink" : "text-th-faint"
+                            }`}
+                          >
+                            {t.icon}
+                          </span>
+                          <span>{t.label}</span>
+                        </button>
+                      ))}
+                    </nav>
+                  </SheetContent>
+                </Sheet>
+              </div>
             </div>
           </div>
         </div>
@@ -206,17 +299,7 @@ export function AppShell({
           <HomePage
             onOpenEvent={openEvent}
             initialEvents={initialEvents}
-            phaseRibbon={
-              <div className="th-photo flex items-start gap-2">
-                <Sparkles className="h-4 w-4 text-th-gold mt-0.5 shrink-0" aria-hidden />
-                <p
-                  className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono truncate"
-                  title="Phase 2 — promo codes + split-pay group checkout live (drills P2C1 + P2G1 pass, battery 17/17 green) · resale + five markets live · corporate interface hardened: responsive at every width, System/Light/Dark themes, deployment regression fixed (same-origin engine proxy + stale-cache purge + repo deployable again) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
-                >
-                  Phase 2 — promo codes + split-pay group checkout LIVE (drills P2C1 + P2G1 PASS, battery 17/17 green) · resale + five markets LIVE · corporate interface hardened: responsive + themes + deploy fix (same-origin engine proxy) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force
-                </p>
-              </div>
-            }
+            phaseRibbon={<PhaseRibbon />}
           />
         ) : (
         <div>
@@ -276,17 +359,7 @@ export function AppShell({
           <HomePage
             onOpenEvent={openEvent}
             initialEvents={initialEvents}
-            phaseRibbon={
-              <div className="th-photo flex items-start gap-2">
-                <Sparkles className="h-4 w-4 text-th-gold mt-0.5 shrink-0" aria-hidden />
-                <p
-                  className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono truncate"
-                  title="Phase 2 — promo codes + split-pay group checkout live (drills P2C1 + P2G1 pass, battery 17/17 green) · resale + five markets live · corporate interface hardened: responsive at every width, System/Light/Dark themes, deployment regression fixed (same-origin engine proxy + stale-cache purge + repo deployable again) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force"
-                >
-                  Phase 2 — promo codes + split-pay group checkout LIVE (drills P2C1 + P2G1 PASS, battery 17/17 green) · resale + five markets LIVE · corporate interface hardened: responsive + themes + deploy fix (same-origin engine proxy) · next: the V6/P2-S6 native-app decision window · pull-forward rule in force
-                </p>
-              </div>
-            }
+            phaseRibbon={<PhaseRibbon />}
           />
         )}
 
@@ -308,23 +381,23 @@ export function AppShell({
  * filed blueprint documents — zero dead links, zero fake socials (R7). */}
       <footer className="mt-auto border-t border-th-line bg-th-deep pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-5">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            {/* platform */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+            {/* platform — 44px tap rows, quiet link styling (no gold) */}
             <nav aria-label="Platform">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-eyebrow mb-2.5">Platform</p>
-              <ul className="space-y-1.5 text-xs">
-                <li><button onClick={() => goTab("discover")} className="text-th-muted hover:text-th-gold transition-colors">Discover events</button></li>
-                <li><button onClick={() => goTab("passes")} className="text-th-muted hover:text-th-gold transition-colors">My passes</button></li>
-                <li><button onClick={() => goTab("channels")} className="text-th-muted hover:text-th-gold transition-colors">WhatsApp + USSD channels</button></li>
-                <li><button onClick={() => goTab("resale")} className="text-th-muted hover:text-th-gold transition-colors">Resale marketplace</button></li>
-                <li><button onClick={() => goTab("promoter")} className="text-th-muted hover:text-th-gold transition-colors">Promoter console</button></li>
-                <li><button onClick={() => goTab("gate")} className="text-th-muted hover:text-th-gold transition-colors">Gate operations</button></li>
-                <li><button onClick={() => goTab("console")} className="text-th-muted hover:text-th-gold transition-colors">Track A console</button></li>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-1">Platform</p>
+              <ul className="text-xs">
+                <li><button onClick={() => goTab("discover")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Discover events</button></li>
+                <li><button onClick={() => goTab("passes")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">My passes</button></li>
+                <li><button onClick={() => goTab("channels")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">WhatsApp + USSD channels</button></li>
+                <li><button onClick={() => goTab("resale")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Resale marketplace</button></li>
+                <li><button onClick={() => goTab("promoter")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Promoter console</button></li>
+                <li><button onClick={() => goTab("gate")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Gate operations</button></li>
+                <li><button onClick={() => goTab("console")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Track A console</button></li>
               </ul>
             </nav>
             {/* markets */}
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-eyebrow mb-2.5">Markets</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-2.5">Markets</p>
               <ul className="space-y-1.5 text-xs text-th-muted">
                 <li>Zimbabwe — Harare · Bulawayo <span className="text-th-ok font-semibold">live</span></li>
                 <li>South Africa — Joburg · Cape Town <span className="text-th-ok font-semibold">live</span></li>
@@ -337,7 +410,7 @@ export function AppShell({
             </div>
             {/* trust */}
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-eyebrow mb-2.5">Trust & principles</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-2.5">Trust & principles</p>
               <ul className="space-y-1.5 text-xs text-th-muted">
                 <li>All-in pricing, itemized pre-checkout</li>
                 <li>Rotating passes — screenshots go stale</li>
@@ -348,12 +421,12 @@ export function AppShell({
             </div>
             {/* documents */}
             <nav aria-label="Documents">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-eyebrow mb-2.5">Documents</p>
-              <ul className="space-y-1.5 text-xs">
-                <li><a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer" className="text-th-muted hover:text-th-gold transition-colors">Venture blueprint (51 views)</a></li>
-                <li><a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer" className="text-th-muted hover:text-th-gold transition-colors">Phase 1 plan (24 views)</a></li>
-                <li><a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer" className="text-th-muted hover:text-th-gold transition-colors">Phase 0 plan (25 views)</a></li>
-                <li className="text-th-ghost font-mono text-[10px]">Evidence: /api/ops/evidence</li>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-2.5">Documents</p>
+              <ul className="text-xs">
+                <li><a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Venture blueprint (51 views)</a></li>
+                <li><a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Phase 1 plan (24 views)</a></li>
+                <li><a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Phase 0 plan (25 views)</a></li>
+                <li className="text-th-ghost font-mono text-[10px] pt-2">Evidence: /api/ops/evidence</li>
               </ul>
             </nav>
           </div>

@@ -548,6 +548,13 @@ export function seed() {
   const all = [...EVENTS, ...MARKET_EVENTS, ...GEN];
   const tx = db.transaction(() => {
     for (const table of [
+      // schema v2.2 children (P2-S7: promo codes + group shares) — MUST lead
+      // the reset: group_share_rights → group_shares/admission_rights,
+      // promo_redemptions → promo_codes/orders, promo_codes → events. Found
+      // 2026-11-25: a promo code row (P2-S7 demo) made DELETE FROM events
+      // throw SQLITE_CONSTRAINT_FOREIGNKEY, rolling back the whole boot seed
+      // (the "dead checkout" layer of the dead-interface regression).
+      "group_share_rights", "group_shares", "promo_redemptions", "promo_codes",
       // S8 POS/payout/fraud state (children first — they reference events,
       // tiers and users, which are reset below). drill_runs and recon_runs
       // stay immune: the immutable evidence vaults.
@@ -629,11 +636,21 @@ export function seed() {
 /** Boot path: destructive seed ONLY when the database is empty. `bun --hot`
  * re-runs module load on every code edit — an unconditional seed() there
  * wiped live sessions mid-flight (found 2026-11-21 during field-kit browser
- * verification). Explicit resets go through POST /api/admin/reseed. */
+ * verification). Explicit resets go through POST /api/admin/reseed.
+ *
+ * 2026-11-25 fresh-boot fix: the emptiness check used to key on events>0 —
+ * but db.ts module load (which runs FIRST, before this file) idempotently
+ * lands the KE/NG/GH market anchors via seedMarketEntries, so a FRESH
+ * database already had 5 events by the time this ran: the full seed was
+ * skipped and the RBAC cast (demo-fan/admin/staff) + curated catalog never
+ * landed — every authenticated fan call 401'd (the "dead checkout" layer of
+ * the dead-interface regression). The check now keys on u_fan, a marker only
+ * seed() creates; market anchors alone can no longer defeat it. */
 export function seedIfEmpty() {
-  const row = db.query("SELECT COUNT(*) AS c FROM events").get() as { c: number };
-  if (row.c > 0) {
-    console.log(`[seed] ${row.c} events already present — boot seed skipped (hot reload preserves state)`);
+  const fan = db.query("SELECT COUNT(*) AS c FROM users WHERE id = 'u_fan'").get() as { c: number };
+  if (fan.c > 0) {
+    const events = db.query("SELECT COUNT(*) AS c FROM events").get() as { c: number };
+    console.log(`[seed] ${events.c} events + the core RBAC cast already present — boot seed skipped (hot reload preserves state)`);
     return;
   }
   seed();
