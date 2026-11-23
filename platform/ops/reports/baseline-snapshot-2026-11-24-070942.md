@@ -1,0 +1,124 @@
+# W4 financial-baseline snapshot — 2026-11-24
+
+> Captured 2026-11-24 07:09:42 JST · trigger: **Step 4 machinery proof — post-battery (17/17 PASS this boot)** · generated from the live engine
+> (one-click, Runway panel — the same shape as the staged CLI pack
+> `platform/ops/baseline/snapshot-baseline.ts`) · read-only capture, no state
+> mutated · This is the engineering export behind the founder's baseline lock
+> (master plan W3–4, gate G8). The lock itself is a founder decision; this
+> snapshot is the data it cites.
+
+## Ledger balances (REA replay, minor units → currency)
+
+| Account | Debit | Credit |
+|---------|------:|-------:|
+| Artist.Payable | 135.00 | 5352.75 |
+| Escrow.ClientMoney | 58074.86 | 58074.86 |
+| Inventory.Available | 0.51 | 1.71 |
+| Inventory.Held | 1.71 | 1.39 |
+| Inventory.Issued | 0.88 | 0.00 |
+| Platform.Revenue | 146.65 | 5895.89 |
+| Promo.Funding | 5.00 | 0.00 |
+| Promoter.Payable | 4694.92 | 33037.67 |
+| RailClearing.Psp.Fee | 43.08 | 891.59 |
+| RailClearing.cash.USD | 50.00 | 0.00 |
+| RailClearing.cash.ZAR | 4400.00 | 0.00 |
+| RailClearing.flutterwave.NGN | 26637.24 | 0.00 |
+| RailClearing.invoice.USD | 707.62 | 0.00 |
+| RailClearing.momo.GHS | 402.96 | 0.00 |
+| RailClearing.mpesa.KES | 8410.65 | 0.00 |
+| RailClearing.ozow.ZAR | 111.90 | 55.95 |
+| RailClearing.paynow.USD | 477.51 | 44.63 |
+| RailClearing.paypal.USD | 27.14 | 27.14 |
+| RailClearing.paystack.ZAR | 3416.55 | 1229.28 |
+| RailClearing.paystack_ng.NGN | 8887.72 | 0.00 |
+| RailClearing.stripe.GHS | 136.84 | 0.00 |
+| RailClearing.stripe.KES | 2858.90 | 0.00 |
+| RailClearing.stripe.USD | 90.46 | 90.46 |
+| RailClearing.stripe.ZAR | 57.14 | 0.00 |
+| Resale.SellerPayable | 0.00 | 10104.20 |
+| Safeguarded.Bank | 0.00 | 3696.00 |
+| VAT.Payable | 13.58 | 362.45 |
+| Venue.Payable | 50.00 | 393.10 |
+| WHT.Payable | 15.00 | 594.75 |
+
+## Ledger invariants (view 16)
+
+| Invariant | State |
+|-----------|-------|
+| journal_monotonic | PASS |
+| postings_balanced | PASS |
+| no_negative_balances | PASS |
+| refunds_within_captured | PASS |
+| holds ≤ inventory (no negative tier rows) | PASS |
+
+## Rails — intents / captures / dedup / rejected / recon (view 11)
+
+| Rail | Intents | Captures | Deduped webhooks | Rejected webhooks | Three-way recon |
+|------|--------:|---------:|-----------------:|------------------:|-----------------|
+| cash | 14 | 14 | 0 | 0 | match |
+| flutterwave | 4 | 3 | 0 | 1 | match |
+| momo | 4 | 3 | 0 | 1 | match |
+| mpesa | 4 | 3 | 0 | 1 | match |
+| ozow | 0 | 0 | 0 | 0 | match |
+| paynow | 13 | 13 | 0 | 0 | match |
+| paypal | 1 | 1 | 0 | 0 | match |
+| paystack | 15 | 12 | 2 | 2 | match |
+| paystack_ng | 1 | 1 | 0 | 0 | match |
+| stripe | 5 | 5 | 1 | 0 | match |
+| whatsapp | 0 | 0 | 1 | 1 | — |
+
+**Three-way reconciliation:** zero discrepancies (100% T+1 accuracy)
+
+## Order / hold / pass / gate state
+
+- Orders: EXPIRED:51 · HELD:2 · NEW:13 · PAID_ISSUED:46 · REVERSED:6
+- Holds: ACTIVE:2 · CONSUMED:47 · EXPIRED:39
+- Passes: ACTIVE:56 · CONSUMED:22 · REVOKED:16 · TRANSFERRED:4
+- Gate scans: ADMITTED:24 · ASSISTED_ENTRY:4 · DUPLICATE_OTHER_LANE:4 · DUPLICATE_SAME_LANE:3 · REJECTED_LISTED_FOR_RESALE:1 · REJECTED_NOT_ACTIVE:1 · REJECTED_REVOKED:7 · REJECTED_UNKNOWN_CODE:5
+
+## Engine posture (unchanged constants — the baseline assumes these)
+
+Hold TTL 480s · payment TTL 1800s · waiting-room threshold 12 · per-token limit 4
+
+## Drill history (latest verdict per drill — the G7 evidence trail)
+
+| Drill | Last verdict | Date |
+|-------|--------------|------|
+| D1 | PASS | 2026-11-23 |
+| D2 | PASS | 2026-11-23 |
+| D3 | PASS | 2026-11-23 |
+| D4 | PASS | 2026-11-23 |
+| CD1 | PASS | 2026-11-23 |
+| FD1 | PASS | 2026-11-23 |
+| S6 | PASS | 2026-11-23 |
+| S7 | PASS | 2026-11-23 |
+| S8 | PASS | 2026-11-23 |
+| GA1 | PASS | 2026-11-23 |
+| P2W1 | PASS | 2026-11-23 |
+| P2R1 | PASS | 2026-11-23 |
+| P2KE1 | PASS | 2026-11-23 |
+| P2NG1 | PASS | 2026-11-23 |
+| P2GH1 | PASS | 2026-11-23 |
+| P2G1 | PASS | 2026-11-23 |
+| P2C1 | PASS | 2026-11-23 |
+
+## Gate registry (as of this snapshot; authoritative file: gates.json)
+
+Phase 0 opens 2026-12-01 · Sprint S1 opens 2027-03-01
+
+| Gate | Name | Owner | Due | Status |
+|------|------|-------|-----|--------|
+| G1 | Legal & clean-room | Counsel | Week 6 | in_progress |
+| G2 | Entity & banking | COO | Week 10 | scheduled |
+| G3 | Payments | CTO | Week 10 | in_progress |
+| G4 | Team | Founder | Week 12 | in_progress |
+| G5 | Supply | COO | Week 12 | done |
+| G6 | Platform skeleton | CTO | Week 12 | done |
+| G7 | Operations drill | COO | Week 12 | drills_ok |
+| G8 | Baseline & capital | Founder | Week 12 | scheduled |
+| UIH | Corporate interface hardening (founder-directed) | Build | 2026-11-25 | cleared |
+| UID | UI deployment hardening — dead-interface regression (founder-reported) | Build | 2026-11-23 | cleared |
+
+---
+**Verdict: GREEN — invariants ALL PASS, recon clean** · journal 375 events
+*Generated by the Runway panel's one-click baseline export (engine artifacts.ts, Step 4 of 4). The W4 lock run (Dec 22–28, 2026) cites the snapshot generated with trigger "W4 baseline lock". Filed under Rule R7.*

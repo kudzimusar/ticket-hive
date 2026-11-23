@@ -1617,6 +1617,37 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.5 live: the runway decision log (Step 2 of 4 — phase/next-steps surface, append-only, latest wins)");
 }
 
+/* ---- additive migration (schema v2.6 — Step 4 of 4, the W4 artifact
+ * machinery, 2026-11-24) ----
+ *
+ * The artifact run log: append-only, one row per one-click generation. Each
+ * run FILES a dated report under platform/ops/reports/ (Rule R7 evidence —
+ * dated filenames, later runs never overwrite earlier ones) and records the
+ * verdict honestly: a RED pack (invariant/recon failure) is filed RED and
+ * surfaced RED, never silently green. The four families: A-W4 baseline
+ * export, A-W7-8 promotion checklists, A-W9-10 credential handoff + recon
+ * dry run, A-W13 master gate pack.
+ */
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS artifact_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      artifact_id TEXT NOT NULL,
+      verdict TEXT NOT NULL CHECK (verdict IN ('GREEN','RED')),
+      summary TEXT NOT NULL,
+      trigger_label TEXT NOT NULL,
+      file TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      generated_by TEXT NOT NULL,
+      generated_by_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_artrun ON artifact_runs (artifact_id, id);
+  `);
+  console.log("[migrate] schema v2.6 live: the artifact run log (Step 4 of 4 — one-click, evidence-filing generation for the four dated families)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

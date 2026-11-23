@@ -106,6 +106,11 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   // a decision is the admin console persona acting on the founder's word.
   "GET /api/runway": "staff",
   "POST /api/runway/decisions": "admin",
+  // Step 4 of 4 (2026-11-24): the W4 artifact machinery — generation FILES
+  // dated evidence into the repo (admin, like every evidence-writing action);
+  // the latest run + its filed pack are staff-readable (followup is reading).
+  "POST /api/runway/artifacts/run": "admin",
+  "GET /api/runway/artifacts/latest": "staff",
 };
 
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {

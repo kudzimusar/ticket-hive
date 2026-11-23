@@ -14,6 +14,9 @@
  * commit when the runway moves (the same discipline the clearance ticker
  * follows, Rule R7). GET /api/runway serves it; the Track A console renders
  * it at the top of the console.
+ *
+ * Step 4 of 4 (2026-11-24): the artifact run history is merged in — every
+ * one-click generation (artifacts.ts) shows its latest verdict + count here.
  */
 import { db, now } from "./db";
 import type { AuthUser } from "./auth";
@@ -51,9 +54,9 @@ export const RUNWAY = {
       evidence: "platform/ops/reports/v6-claim-landing-2026-11-24.md",
     },
     {
-      id: "S4", title: "W4 artifact machinery — one-click generation wired to this panel", status: "next",
-      note: "first due: the W4 baseline export at the Dec 22–28 lock",
-      evidence: "platform/ops/reports/baseline-snapshot-2026-11-21.md",
+      id: "S4", title: "W4 artifact machinery — one-click generation wired to this panel", status: "done",
+      note: "the four dated families are one-click, evidence-filing actions (POST /api/runway/artifacts/:id/run — live engine data, dated files, honest GREEN/RED verdicts, schema v2.6 run log); first real W4 run at the Dec 22–28 lock",
+      evidence: "platform/ops/reports/w4-artifact-machinery-2026-11-24.md",
     },
   ],
   /** The eight master acceptance gates (view 24) — status per the runway. */
@@ -78,30 +81,35 @@ export const RUNWAY = {
     { week: "W11–12", dates: "Feb 8–21", start: "2027-02-08", end: "2027-02-21", closes: "G4 Core 8 onboarded; G5 40 LOIs signed; G7 first field dry-run", owner: "Founder / COO", support: "field kit built + FD1 rehearsal PASS" },
     { week: "W13", dates: "Feb 22–28", start: "2027-02-22", end: "2027-02-28", closes: "Gate review — all eight gates pass or written founder waiver", owner: "Founder", support: "evidence vault bundle · drill reruns · status pack" },
   ],
-  /** The four owner-side artifact families (Campaign Blocks A–C + W13). */
+  /** The four owner-side artifact families (Campaign Blocks A–C + W13) —
+   * one-click, evidence-filing generation since Step 4 (2026-11-24). */
   artifacts: [
     {
       id: "A-W4", family: "W4 baseline export", window: "Dec 22–28 (lock)",
-      status: "staged · arming verification GREEN",
-      next: "real run at the Dec 22–28 lock; one-click generation lands with Step 4",
-      evidence: "platform/ops/reports/baseline-snapshot-2026-11-21.md",
+      status: "one-click live — this panel",
+      generates: "ledger balances + invariants · three-way recon · rail counters · order/pass/gate state · engine posture · drill history · gate registry",
+      next: "the lock run (Dec 22–28) generates with trigger 'W4 baseline lock' — the snapshot G8 cites",
+      evidence: "platform/ops/baseline/baseline-export-pack.md",
     },
     {
       id: "A-W78", family: "W7–8 promotion checklists", window: "Jan 18–31",
-      status: "runbook staged",
+      status: "one-click live — executes at countersignature",
+      generates: "per-rail 7-step promotion checklists with sign-off lines · hard-stop preconditions · the live sandbox posture table each promotion starts from · rollback",
       next: "per-rail checklists at countersignature time (executes Feb 1–7)",
       evidence: "platform/ops/psp-agreements/promotion-runbook.md",
     },
     {
       id: "A-W910", family: "W9–10 credential handoff + recon dry runs", window: "Feb 1–7",
-      status: "runbooks staged",
+      status: "one-click live — executes at handoff",
+      generates: "the two-channel secrets protocol (6 signed steps) · the 4-fixture-day recon dry-run plan · the live reference posture (dedup + forged-rejection counters)",
       next: "production credential intake + planted-discrepancy recon days (recon-dry-run-2027-02.md)",
       evidence: "platform/ops/psp-agreements/credential-handoff-runbook.md",
     },
     {
       id: "A-W13", family: "W13 master gate pack", window: "Feb 22–28",
-      status: "assembles at date",
-      next: "the eight-gate evidence roll-up for the gate review",
+      status: "one-click live — assembles on demand",
+      generates: "the eight-gate roll-up · engine evidence posture · drill trail · founder decision log · artifact run history",
+      next: "the eight-gate evidence roll-up for the gate review (fires green-only or names the red)",
       evidence: "platform/ops/phase0-runway.md",
     },
   ],
@@ -167,6 +175,20 @@ interface DecisionRow {
   created_at: string;
 }
 
+interface ArtifactRunRow {
+  id: number;
+  run_id: string;
+  artifact_id: string;
+  verdict: "GREEN" | "RED";
+  summary: string;
+  trigger_label: string;
+  file: string;
+  bytes: number;
+  generated_by: string;
+  generated_by_name: string;
+  created_at: string;
+}
+
 function latestDecisions(): Map<string, { row: DecisionRow; history: number }> {
   const rows = db.query("SELECT * FROM runway_decisions ORDER BY id").all() as DecisionRow[];
   const map = new Map<string, { row: DecisionRow; history: number }>();
@@ -177,13 +199,19 @@ function latestDecisions(): Map<string, { row: DecisionRow; history: number }> {
   return map;
 }
 
-/** The full runway state — registry merged with the recorded decisions,
- * plus the live countdown to the Phase 0 opening. */
+/** The full runway state — registry merged with the recorded decisions and
+ * the artifact run history, plus the live countdown to the Phase 0 opening. */
 export function runwayState() {
   const opensAt = Date.parse(`${RUNWAY.phase.phase0_opens}T00:00:00Z`);
   const days = Math.ceil((opensAt - Date.now()) / 86_400_000);
   const today = now().slice(0, 10);
   const recorded = latestDecisions();
+  // Step 4: the artifact run history (append-only) — latest run + count per family
+  const runAgg = new Map<string, { last: ArtifactRunRow; total: number }>();
+  for (const r of db.query("SELECT * FROM artifact_runs ORDER BY id").all() as ArtifactRunRow[]) {
+    const prev = runAgg.get(r.artifact_id);
+    runAgg.set(r.artifact_id, { last: r, total: (prev?.total ?? 0) + 1 });
+  }
   let upNextAssigned = false;
   const weeks = RUNWAY.weeks.map((w) => {
     let state: "done" | "current" | "upcoming" | "up_next";
@@ -208,7 +236,24 @@ export function runwayState() {
     steps: RUNWAY.steps,
     gates: RUNWAY.gates,
     weeks,
-    artifacts: RUNWAY.artifacts,
+    artifacts: RUNWAY.artifacts.map((a) => {
+      const agg = runAgg.get(a.id);
+      return {
+        ...a,
+        runs_total: agg?.total ?? 0,
+        last_run: agg
+          ? {
+              run_id: agg.last.run_id,
+              verdict: agg.last.verdict,
+              summary: agg.last.summary,
+              trigger: agg.last.trigger_label,
+              file: agg.last.file,
+              created_at: agg.last.created_at,
+              generated_by_name: agg.last.generated_by_name,
+            }
+          : null,
+      };
+    }),
     automation: RUNWAY.automation,
     decisions: RUNWAY.decisions.map((d) => {
       const rec = recorded.get(d.id);

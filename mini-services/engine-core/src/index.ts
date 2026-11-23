@@ -78,6 +78,12 @@ import {
 // registry + the founder decision log, so "what phase are we / what's next /
 // what's waiting on me" is queryable in-app and via API.
 import { recordDecision, runwayState } from "./runway";
+// Step 4 of 4 (2026-11-24): the W4 artifact machinery — one-click,
+// evidence-filing generation for the four dated owner-side families
+// (A-W4 baseline · A-W78 promotion · A-W910 credential+recon · A-W13 gate
+// pack). Live engine data → dated markdown pack filed under
+// platform/ops/reports/ → append-only artifact_runs row (schema v2.6).
+import { latestArtifactRun, runArtifact } from "./artifacts";
 import type { AuthUser } from "./auth";
 
 const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
@@ -2190,6 +2196,23 @@ route("POST", "/api/runway/decisions", ({ body, user }) => {
   return json({ decision: res.decision }, 201);
 });
 
+/* Step 4 of 4 (2026-11-24) — the W4 artifact machinery: one-click,
+ * evidence-filing generation. POST runs a family (admin: gathers live engine
+ * data, files a dated pack under platform/ops/reports/, appends the honest
+ * artifact_runs row); GET returns the latest run + its filed content (staff
+ * read — the same posture as the runway itself). */
+route("POST", "/api/runway/artifacts/:id/run", ({ body, user, params }) => {
+  const res = runArtifact(user ?? anonUser, { artifact_id: params.id, trigger: body?.trigger });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ run: res.run, markdown: res.markdown }, 201);
+});
+
+route("GET", "/api/runway/artifacts/:id/latest", ({ params }) => {
+  const res = latestArtifactRun(params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ run: res.run, markdown: res.markdown });
+});
+
 /* ---------------- server ---------------- */
 
 const server = Bun.serve({
@@ -2282,6 +2305,12 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/admin/payouts")) return "/api/admin/payouts";
   if (path.startsWith("/api/channels/session")) return "/api/channels/session";
   if (path.startsWith("/api/channels/metrics")) return "/api/channels/metrics";
+  // Step 4 of 4: the artifact machinery — run (admin) vs latest (staff).
+  if (path.startsWith("/api/runway/artifacts/")) {
+    if (path.endsWith("/run")) return "/api/runway/artifacts/run";
+    if (path.endsWith("/latest")) return "/api/runway/artifacts/latest";
+    return path;
+  }
   // Amendments 01 + 02: the partner program + corporate consoles.
   // Unguarded BY DESIGN: /api/partners/webhooks/sink (a partner receiver),
   // /api/partners/status (the public status page) and /api/mcp (auth inside).
