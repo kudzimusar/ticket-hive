@@ -1,0 +1,27 @@
+# TicketHive mirror CI — "everything saved and working on GitLab" (founder
+# word 2026-11-25). Two honest stages:
+#   vault — the R7 evidence vault travels with the code, verified by content
+#   lint  — the app lints green on the mirror
+# The engine drill battery stays in the sandbox rig (it runs against the live
+# engine DB, which is deliberately NOT in git — the UID hardening fix). CI is
+# the mirror's heartbeat, not a second gate review.
+stages: [vault, lint]
+
+vault:
+  stage: vault
+  image: alpine:3.20
+  script:
+    - apk add --no-cache bash
+    - bash platform/ops/ci/vault-check.sh
+
+lint:
+  stage: lint
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install
+    - bun run lint
