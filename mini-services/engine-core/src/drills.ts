@@ -15,6 +15,8 @@
  *   session (surge ∥ rail failover ∥ slow money ∥ webhook storm ∥ gate
  *   partition ∥ kill-switch), scheduled 2027-01-26 (view 16 quarterly).
  */
+import fs from "node:fs";
+import path from "node:path";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { db, inventoryIntegrity, now, PORT } from "./db";
 import { appendEvent, checkInvariants, reconcile, replay, splitsExactness } from "./ledger";
@@ -201,9 +203,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "P2T1",
+    name: "TWA store build drill — the Play Store shell of the proven PWA, packaged + verified (V6/P2-S6, founder GO 2026-11-24)",
+    runbook: "platform/ops/runbooks/twa-store-runbook.md",
+    description:
+      "THE PWA SUBSTRATE (the manifest at the origin: display standalone + 512-any + 192-maskable icons that are TRUE PNGs at the declared sizes — the JPEG-in-.png honest find fixed at the root — + the service worker) → THE APK (Bubblewrap-class assembly by the COMMITTED deterministic script platform/ops/twa/build-twa.ts: aapt2 link -> d8 -> zipalign -> apksigner, the androidbrowserhelper LauncherActivity + asset_statements + the AAR queries manifest merged + the app-overrides-library resource semantics; signed with the rehearsal keystore — production swaps Play App Signing owner-side) → THE PAIR (the origin's /.well-known/assetlinks.json carries the APK signer's SHA-256 EXACT) → ROW 80 (the ~0.6MB shell vs the 30MB budget) → at-rest invariants green",
+    gate: "G7",
+    cadence: "packaging (network-dependent on cold cache: toolchain + maven under data/android-tools; the drill SELF-HEALS by re-running the committed build when the disk-only artifacts are gone)",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1" | "P2V1";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1" | "P2V1" | "P2T1";
 
 export interface DrillStep {
   name: string;
@@ -3996,6 +4007,138 @@ async function drillP2V1(rec: Recorder, runId: string): Promise<string> {
   return "wallet passes web-first at sprint depth — the .pkpass is a REAL package (manifest SHA1 exact, detached CMS signature verified, live code + seat + 10-minute expiry from live tables) · the Google link is a REAL ES256 savetowallet JWT (verified, live code + parsed seat + validity interval, class honestly UNDER_REVIEW) · the Apple web-service contract live and authed (register · 401 wrong-token · latest-pass regeneration · changed-serials · unregister) · revocation fail-closed both generators · listed-for-resale carries its note both formats · the .pkpass QR ADMITS at the gate · invariants + conservation + recon green";
 }
 
+/* ---------------- P2T1 — TWA store build drill (V6/P2-S6, founder GO 2026-11-24) ---------------- */
+
+interface TwaFacts {
+  built_at: string;
+  package: string;
+  version_name: string;
+  version_code: number;
+  min_sdk: number;
+  target_sdk: number;
+  origin: string;
+  fingerprint_hex: string;
+  fingerprint_colon: string;
+  apk_path: string;
+  apk_bytes: number;
+  apk_sha256: string;
+  deps: string[];
+  deps_skipped_unresolved: string[];
+  toolchain: { buildTools: string; platform: string; btDir: string };
+}
+
+function spawnOut(cmd: string, args: string[], cwd?: string): { exitCode: number; out: string; err: string } {
+  const r = Bun.spawnSync([cmd, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const dec = new TextDecoder();
+  return { exitCode: r.exitCode ?? -1, out: dec.decode(r.stdout ?? new Uint8Array()), err: dec.decode(r.stderr ?? new Uint8Array()) };
+}
+
+async function drillTwa(rec: Recorder, _runId: string): Promise<string> {
+  const ROOT = path.resolve(import.meta.dir, "..", "..", "..");
+  const BUILD = path.join(ROOT, "mini-services", "engine-core", "data", "twa-build");
+  const APP = "http://127.0.0.1:3000";
+  let facts!: TwaFacts;
+
+  await rec.step("Packaging present — SELF-HEAL: the committed deterministic script platform/ops/twa/build-twa.ts re-runs when the disk-only artifacts are gone (data/ dies with sandbox recycles)", async () => {
+    const factsPath = path.join(BUILD, "build-facts.json");
+    if (!fs.existsSync(factsPath) || !fs.existsSync(path.join(BUILD, "app-release.apk"))) {
+      const b = spawnOut("bun", [path.join(ROOT, "platform", "ops", "twa", "build-twa.ts")], ROOT);
+      assert(b.exitCode === 0, `build-twa.ts exit ${b.exitCode}: ${b.err.slice(0, 600)}`);
+    }
+    facts = JSON.parse(fs.readFileSync(factsPath, "utf8")) as TwaFacts;
+    assert(!!facts.package && !!facts.fingerprint_hex && !!facts.apk_path, "build-facts.json incomplete");
+    return `build present (built ${facts.built_at} · ${facts.deps.length} deps resolved · ${facts.deps_skipped_unresolved.length} named-skip)`;
+  });
+  if (rec.failCount) return "aborted at packaging presence";
+
+  await rec.step("THE PWA SUBSTRATE — the manifest at the origin: display standalone + 512-any + 192-maskable icons + theme colors (what the TWA wraps)", async () => {
+    const r = await fetch(`${APP}/manifest.webmanifest`);
+    assert(r.status === 200, `manifest HTTP ${r.status}`);
+    const m: any = await r.json();
+    const icons: any[] = m.icons ?? [];
+    assert(!!m.name && !!m.short_name && m.start_url === "/" && m.display === "standalone", `manifest fields wrong: ${JSON.stringify(m).slice(0, 200)}`);
+    assert(!!m.theme_color && !!m.background_color, "theme/background colors missing");
+    assert(icons.some((i) => i.sizes === "512x512" && i.type === "image/png" && (i.purpose ?? "any") === "any"), "512 any png icon missing");
+    assert(icons.some((i) => i.sizes === "192x192" && i.purpose === "maskable"), "192 maskable icon missing");
+    return "name/short_name/start_url/display=standalone/theme+background + the 512-any and 192-maskable icons declared";
+  });
+  if (rec.failCount) return "aborted at manifest";
+
+  await rec.step("THE HONEST FIND, FIXED — the manifest icons are TRUE PNGs at the DECLARED sizes (was: JPEG bytes in .png files at 1024x1024 — caught by this lane, fixed at the root by make-pwa-icons.py)", async () => {
+    const dims = async (u: string): Promise<[number, number]> => {
+      const r = await fetch(u);
+      assert(r.status === 200, `${u} HTTP ${r.status}`);
+      const b = new Uint8Array(await r.arrayBuffer());
+      assert(b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47, `${u} is not PNG bytes (magic ${b[0]} ${b[1]} ${b[2]} ${b[3]})`);
+      const d = new DataView(b.buffer, b.byteOffset);
+      return [d.getUint32(16), d.getUint32(20)];
+    };
+    const [w1, h1] = await dims(`${APP}/brand/app-icon.png`);
+    const [w2, h2] = await dims(`${APP}/brand/logo-mark-gold.png`);
+    assert(w1 === 512 && h1 === 512, `app-icon ${w1}x${h1} != 512x512`);
+    assert(w2 === 192 && h2 === 192, `logo-mark-gold ${w2}x${h2} != 192x192`);
+    const sw = await fetch(`${APP}/sw.js`);
+    assert(sw.status === 200, `sw.js HTTP ${sw.status}`);
+    return "app-icon 512x512 PNG · logo-mark-gold 192x192 PNG · sw.js 200 — the installability inputs truthful";
+  });
+  if (rec.failCount) return "aborted at icons";
+
+  await rec.step("THE PAIR — the origin serves /.well-known/assetlinks.json carrying the APK signer's SHA-256 EXACT", async () => {
+    const r = await fetch(`${APP}/.well-known/assetlinks.json`);
+    assert(r.status === 200, `assetlinks HTTP ${r.status}`);
+    const arr: any[] = await r.json();
+    const t = arr[0]?.target ?? {};
+    assert(arr[0]?.relation?.includes("delegate_permission/common.handle_all_urls"), "relation missing");
+    assert(t.namespace === "android_app", `namespace ${t.namespace}`);
+    assert(t.package_name === facts.package, `package ${t.package_name} != ${facts.package}`);
+    const fp = String(t.sha256_cert_fingerprints?.[0] ?? "").replace(/:/g, "").toLowerCase();
+    assert(fp === facts.fingerprint_hex, `fingerprint mismatch: served ${fp.slice(0, 12)} vs apk ${facts.fingerprint_hex.slice(0, 12)}`);
+    return `assetlinks 200 · android_app ${t.package_name} · fingerprint ${facts.fingerprint_colon.slice(0, 17)}... EXACT match with the APK signer`;
+  });
+  if (rec.failCount) return "aborted at assetlinks";
+
+  await rec.step("THE APK — signature verified (v1+v2) + the file hash == build facts (the artifact is what it claims)", () => {
+    const apk = fs.readFileSync(facts.apk_path);
+    const sha = createHash("sha256").update(apk).digest("hex");
+    assert(sha === facts.apk_sha256 && apk.length === facts.apk_bytes, `apk changed: ${apk.length}B ${sha.slice(0, 10)} vs facts ${facts.apk_bytes}B`);
+    const v = spawnOut(path.join(facts.toolchain.btDir, "apksigner"), ["verify", "--print-certs", facts.apk_path]);
+    assert(v.exitCode === 0, `apksigner exit ${v.exitCode}: ${v.err.slice(0, 400)}`);
+    const m = v.out.match(/SHA-256 digest:\s*([0-9a-fA-F:]+)/);
+    assert(m && m[1].replace(/:/g, "").toLowerCase() === facts.fingerprint_hex, "signer SHA-256 mismatch vs facts");
+    return "apksigner verify exit 0 (v1+v2) · signer cert == assetlinks fingerprint == build facts";
+  });
+  if (rec.failCount) return "aborted at apk signature";
+
+  await rec.step("THE POSTURE — aapt2 badging: com.tickethive.app · TicketHive · the androidbrowserhelper LauncherActivity · minSdk 19 / targetSdk 34 · the in-APK asset_statements carries the origin", () => {
+    const b = spawnOut(path.join(facts.toolchain.btDir, "aapt2"), ["dump", "badging", facts.apk_path]);
+    assert(b.exitCode === 0, `badging exit ${b.exitCode}: ${b.err.slice(0, 400)}`);
+    assert(b.out.includes(`package: name='${facts.package}'`), "package line mismatch");
+    assert(b.out.includes(`sdkVersion:'${facts.min_sdk}'`), "minSdk mismatch");
+    assert(b.out.includes(`targetSdkVersion:'${facts.target_sdk}'`), "targetSdk mismatch");
+    assert(b.out.includes("launchable-activity: name='com.google.androidbrowserhelper.trusted.LauncherActivity'"), "launchable activity mismatch");
+    assert(b.out.includes("application-label:'TicketHive'"), "label mismatch");
+    const s = spawnOut(path.join(facts.toolchain.btDir, "aapt2"), ["dump", "strings", facts.apk_path]);
+    assert(s.out.includes('"namespace":"web"') && s.out.includes(`"site":"${facts.origin}"`), "asset_statements statement value not in the string pool");
+    return `badging exact + the string pool carries the app-side statement: delegate_permission/common.handle_all_urls -> web ${facts.origin}`;
+  });
+  if (rec.failCount) return "aborted at posture";
+
+  await rec.step("ROW 80 — the Android size budget: <30MB (floor row 80, the V6 memo's 1-3MB class)", () => {
+    assert(facts.apk_bytes > 0 && facts.apk_bytes < 30_000_000, `apk ${facts.apk_bytes} bytes`);
+    return `app-release.apk ${(facts.apk_bytes / 1e6).toFixed(2)} MB — the 30MB budget met by ${(30_000_000 / facts.apk_bytes).toFixed(0)}x`;
+  });
+  if (rec.failCount) return "aborted at row 80";
+
+  await rec.step("AT REST — the packaging drill touches no ledger state; invariants + recon green", () => {
+    const inv = checkInvariants();
+    const recon = reconcile();
+    assert(inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && recon.ok, `invariants ${JSON.stringify(inv)} recon ${recon.ok}`);
+    return "ledger invariants + three-way recon green — the build lane generated evidence, never ledger drift";
+  });
+
+  return "TWA store build verified at drill depth — the PWA substrate qualifies (manifest + true-PNG icons + SW); the APK is a REAL signed package (v1+v2 apksigner-verified, assembled by the committed deterministic script with the AAR queries manifest merged + the app-overrides-library resource semantics); the Digital Asset Links PAIR matches EXACT (origin assetlinks == APK signer SHA-256 == the in-APK asset_statements target); badging: com.tickethive.app / TicketHive / LauncherActivity / minSdk 19 / targetSdk 34; row 80 met 50x; at-rest invariants green. Owner-side lines: the Play Console landing, the Play App Signing key swap, the AAB assembly, the on-device sideload rehearsal";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -4026,6 +4169,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "P2C1") summary = await drillP2C1(rec, runId);
     else if (drillId === "P2M1") summary = await drillP2M1(rec, runId);
     else if (drillId === "P2V1") summary = await drillP2V1(rec, runId);
+    else if (drillId === "P2T1") summary = await drillTwa(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

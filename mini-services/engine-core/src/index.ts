@@ -1864,7 +1864,7 @@ route("GET", "/api/ops/drills", () => {
 
 route("POST", "/api/ops/drills/:id/run", async ({ params }) => {
   const id = params.id.toUpperCase();
-  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' (D1–D4, CD1, FD1, S6, S7, S8)`, 404);
+  if (!DRILL_CATALOG.some((d) => d.id === id)) return err("NOT_FOUND", `unknown drill '${id}' — the live catalog is GET /api/ops/drills`, 404);
   const report = await runDrill(id);
   return json({ report }, report.verdict === "PASS" ? 201 : 200);
 });
