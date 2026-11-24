@@ -1,6 +1,6 @@
 # Amendment 01 — Partner & Platform API Program
 
-**Status:** FOUNDER SIGN-OFF PENDING (filed 2026-11-23) — demo live on the sandbox engine
+**Status:** **FOUNDER APPROVED 2026-11-24** (chat GO — the blanket plan approval, recorded in the decision log as D-AM01) — **IN FORCE** · demo live on the sandbox engine
 **Filed by:** build side (Track A), under Rule R7 ("the plan is the guide and the floor")
 **Scope:** a new named surface the governing documents rate but never specify mechanically.
 
@@ -38,8 +38,8 @@ Sandbox engine-core: keys table + gate + usage log; 4 outbound event types + sin
 
 ## 5. Founder sign-off (owner-side decision)
 
-- [ ] **Approve / reject this amendment** — it extends the capability floor (view 27 row) with mechanics no current view specifies.
-- [ ] Decide whether the MCP surface stays P2-leanfrog (recommended: it is beyond the enumerated TM floor) or is pulled forward as a P1 wedge.
-- [ ] Ratify the key/quota policy (default 60/min, per-key override at issuance) as the B17 "policy now."
+- [x] **Approve / reject this amendment** — **APPROVED 2026-11-24** (the founder chat GO, blanket plan approval; recorded in the decision log as D-AM01).
+- [x] MCP surface — **stays P2-leapfrog** (the filed recommendation: beyond the enumerated TM floor, under R5's no-limitations posture).
+- [x] Key/quota policy — **ratified**: default 60/min with per-key override at issuance, as the B17 "policy now."
 
-*Amendment 01 — filed under R7. The demo surfaces below are evidence-backed; the amendment itself is not in force until founder sign-off.*
+*Amendment 01 — filed under R7, IN FORCE since the founder GO 2026-11-24 (the chat word is the release authority; the decision log row D-AM01 is the machine record). The demo surfaces are evidence-backed.*

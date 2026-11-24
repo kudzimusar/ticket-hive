@@ -50,7 +50,7 @@ export const RUNWAY = {
     },
     {
       id: "S3", title: "V6 lane — conversational code-entry polish + wallet-pass web-first landing", status: "done",
-      note: "paste-tolerant claim entry (the whole pasted WhatsApp/SMS message or a forwarded link extracts the code; the P2W1 drill now re-claims a mangled paste) + the branded /?claim=<code> fan wallet landing with live rotating cards — floor rows 30+32 served web-first, no store in the path; the TWA store build remains the founder's D-V6 GO",
+      note: "paste-tolerant claim entry (the whole pasted WhatsApp/SMS message or a forwarded link extracts the code; the P2W1 drill now re-claims a mangled paste) + the branded /?claim=<code> fan wallet landing with live rotating cards — floor rows 30+32 served web-first, no store in the path; D-V6 GO received 2026-11-24 (decision log, founder chat word) — the TWA store build is under way, the Play Console landing owner-side",
       evidence: "platform/ops/reports/v6-claim-landing-2026-11-24.md",
     },
     {
