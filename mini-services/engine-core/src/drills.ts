@@ -22,6 +22,7 @@ import { settlementExactness, settlementSheet } from "./settlement";
 import { payoutMetrics } from "./payout";
 import { bps, VAT_BPS, type Market, type RailId } from "./pricing";
 import { displayCode, displayFor, OFFLINE_VALIDITY_SECS, ROTATION_WINDOW_SECS, verifyCode } from "./pass";
+import { releaseSeats, seatConservation, seedSeatsForEvent } from "./seats";
 import { buildWhatsAppPayload, signWhatsAppPayload, USSD_GATEWAY_KEY } from "./channels";
 import { canonicalRecords, FieldDevice, verifyAdmissionManifest, type BootstrapResponse, type FieldRecord, type SignedBatch } from "./field";
 
@@ -179,9 +180,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "P2M1",
+    name: "Seat-level pick drill — interactive seat maps, atomic seat claims, seat-carrying passes at sprint depth",
+    runbook: "platform/ops/runbooks/seat-map-runbook.md",
+    description:
+      "THE SEATED HOUSE (structured JSON map → real per-seat rows; the map IS the inventory — remaining == seat count per seated tier, asserted at seed, the public Harare Jazz & Soul Lounge demo with it) → the LIVE MAP API (sections priciest-first, per-seat status, tier + price + limit per section; the event detail declares seat_level) → THE EXPLICIT PICK: order with seat_ids → captcha-gated ATOMIC hold claims THE picked seats (decrement + claim + hold + the real-seat hold_placed memo in ONE transaction) → THE RACE: a second fan's same picks → 409 SEATS_TAKEN, zero side effects → paynow capture on the SAME webhook wall → the rights carry their seat labels (the pass says Stalls · Row B · Seat 4), seats flip SOLD ref=right → CHANNEL PARITY: a pick-less order (the conversational/POS shape) claims best-available deterministically, pays, its right carries the auto-assigned seat → the seated pass display + gate scan ADMITS → TTL expiry returns seats to FREE with the counter (conservation exact at every step) → invariants + per-tier capacity conservation + seat conservation + three-way recon green at rest",
+    gate: "G7",
+    cadence: "sprint",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1";
 
 export interface DrillStep {
   name: string;
@@ -380,6 +390,7 @@ function rollbackDrillEvent(eventId: string) {
     const tx = db.transaction(() => {
       db.run("UPDATE holds SET state = 'EXPIRED' WHERE id = ?", [h.id]);
       db.run("UPDATE tiers SET remaining = remaining + ? WHERE id = ?", [h.qty, h.tier_id]);
+      releaseSeats(h.id); // v2.7 (row 8): claimed seats return to FREE with the counter
       appendEvent({ kind: "hold_expired", hold_id: h.id, reason_code: "DRILL_KILL_SWITCH", qty: h.qty });
       const o = db.query("SELECT state FROM orders WHERE id = ?").get(h.order_id) as { state: string } | undefined;
       if (o && (o.state === "HELD" || o.state === "PAYMENT_PENDING")) {
@@ -3558,6 +3569,216 @@ async function drillP2C1(rec: Recorder, runId: string): Promise<string> {
   return "promo codes at sprint depth — instruments created (percent/fixed, promoter/platform-funded) + the refusal battery (unknown 404 · expired · disabled · cross-event scope · min-qty) · the itemized preview with the discount as its own negative line · a promoter-funded redemption committing WITH the capture (budget 1/2, accrual nets the discount by construction) · per-fan refusal at the intent step · budget exhaustion named · the platform-funded make-whole through Promo.Funding (promoter whole at list face, Platform.Revenue never negative, sheet identity + ledger equality EXACT) · the full refund returning the budget slot while the fan's anti-abuse count keeps the use · the group composition (largest-remainder discount slices, one redemption per order, per-share VAT exact) · invariants + conservation + recon + sheets green";
 }
 
+/* ---------------- P2M1: seat-level pick (floor row 8 — schema v2.7) ---------------- */
+
+async function drillP2M1(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  // THE SEATED FIXTURE: a real house — Golden Circle 4×10, Stalls 6×12; the
+  // structured JSON map derives the seat rows; the map IS the inventory
+  const eventId = `evt_drill_p2m1_${stamp}`;
+  const slug = `drill-p2m1-${stamp}`;
+  const zoneGc = `z_p2m1_gc_${stamp}`;
+  const zoneSt = `z_p2m1_st_${stamp}`;
+  const tierGc = `t_p2m1_gc_${stamp}`;
+  const tierSt = `t_p2m1_st_${stamp}`;
+  const venueMap = {
+    version: 1,
+    kind: "seated",
+    seat_level: true,
+    sections: [
+      { id: "s1", name: "Golden Circle", kind: "seated", rows: 4, seats_per_row: 10, zone: "Golden Circle" },
+      { id: "s2", name: "Stalls", kind: "seated", rows: 6, seats_per_row: 12, zone: "Stalls" },
+    ],
+  };
+  const seedFixture = db.transaction(() => {
+    db.run(
+      `INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status, venue_map_json)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [eventId, slug, "G7 Drill — P2M1 Seated House (sandbox fixture)", "drill", "Harare", "ZW", "ZW", "Reprieve Theatre (drill)", "2027-06-01T18:00:00+02:00", "TicketHive Ops Drill", "/events/art-jazz.png", "Seat-map drill fixture — not a public event.", "USD", "DRILL", JSON.stringify(venueMap)],
+    );
+    db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneGc, eventId, "Golden Circle"]);
+    db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneSt, eventId, "Stalls"]);
+    db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
+      [tierGc, eventId, zoneGc, "Golden Circle", 4500, 40, 40]);
+    db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
+      [tierSt, eventId, zoneSt, "Stalls", 3000, 72, 72]);
+    return seedSeatsForEvent(eventId, venueMap as Parameters<typeof seedSeatsForEvent>[1]);
+  });
+  const seatsSeeded = seedFixture();
+
+  await rec.step("FIXTURE — the seated house: structured JSON map → 112 real seat rows; the map IS the inventory", () => {
+    const gc = db.query("SELECT remaining, capacity FROM tiers WHERE id = ?").get(tierGc) as { remaining: number; capacity: number };
+    const st = db.query("SELECT remaining, capacity FROM tiers WHERE id = ?").get(tierSt) as { remaining: number; capacity: number };
+    const gcCount = (db.query("SELECT COUNT(*) AS c FROM seats WHERE tier_id = ?").get(tierGc) as { c: number }).c;
+    const stCount = (db.query("SELECT COUNT(*) AS c FROM seats WHERE tier_id = ?").get(tierSt) as { c: number }).c;
+    const pub = db.query("SELECT venue_map_json FROM events WHERE slug = 'harare-jazz-lounge'").get() as { venue_map_json: string } | undefined;
+    const pubSeats = (db.query("SELECT COUNT(*) AS c FROM seats s JOIN events e ON e.id = s.event_id WHERE e.slug = 'harare-jazz-lounge'").get() as { c: number }).c;
+    assert(
+      seatsSeeded === 112 && gc.remaining === 40 && st.remaining === 72 && gcCount === 40 && stCount === 72 &&
+        gc.capacity === 40 && st.capacity === 72 &&
+        !!pub?.venue_map_json?.includes('"seat_level"') && pubSeats === 256,
+      `seeded=${seatsSeeded} gc=${gc.remaining}/${gcCount} st=${st.remaining}/${stCount} pubSeats=${pubSeats}`,
+      "the drill house (Golden Circle 4×10 + Stalls 6×12) and the public Harare Jazz & Soul Lounge demo (256 seats) both derive: remaining == seat count per seated tier — the structured JSON map data IS the inventory",
+    );
+    return "";
+  });
+
+  let picks: string[] = [];
+  await rec.step("THE LIVE MAP — GET /api/events/:slug/seats: sections, rows, per-seat status; detail declares seat_level", async () => {
+    const map = await call("GET", `/api/events/${slug}/seats`);
+    const detail = await call("GET", `/api/events/${slug}`);
+    const m = map.data as any;
+    const stalls = m?.sections?.find((s: any) => s.name === "Stalls");
+    const gcSec = m?.sections?.find((s: any) => s.name === "Golden Circle");
+    assert(
+      map.status === 200 && m?.seat_level === true && m?.summary?.free === 112 && m?.summary?.held === 0 && m?.summary?.sold === 0 &&
+        detail.status === 200 && detail.data?.seat_level === true &&
+        stalls?.tier_id === tierSt && stalls?.price_minor === 3000 && stalls?.per_order_limit === 4 &&
+        stalls?.rows?.length === 6 && stalls.rows[0]?.seats?.length === 12 &&
+        stalls.rows.every((r: any) => r.seats.every((s: any) => s.status === "FREE")) &&
+        gcSec?.tier_id === tierGc && gcSec?.rows?.length === 4 &&
+        m.sections[0]?.name === "Golden Circle",
+      `map=${map.status} free=${m?.summary?.free} stallsRows=${stalls?.rows?.length} detail=${detail.status}/${detail.data?.seat_level}`,
+      "the live map reads: 2 sections (priciest first), 6 Stalls rows × 12 + 4 Golden Circle rows × 10, every seat FREE, tier + price + per-order limit carried per section; the event detail declares seat_level",
+    );
+    picks = [stalls.rows[1].seats[3].id, stalls.rows[1].seats[4].id]; // Stalls · Row B · Seats 4+5
+    return "";
+  });
+
+  let orderA = "";
+  await rec.step("EXPLICIT PICK — order with seat_ids → captcha-gated ATOMIC hold claims THE picked seats", async () => {
+    const o = await call("POST", "/api/orders", { body: { slug, tier_id: tierSt, seat_ids: picks, device_token: `p2m1-a-${stamp}` }, actor: "fan" });
+    assert(o.status === 201 && o.data?.order?.qty === 2 && o.data?.order?.state === "NEW", `order=${o.status} qty=${o.data?.order?.qty} state=${o.data?.order?.state}`);
+    orderA = o.data.order.order_id;
+    const cap = await solveCaptcha();
+    const h = await call("POST", "/api/holds", { body: { order_id: orderA, ...cap } });
+    const hold = db.query("SELECT id, qty, state FROM holds WHERE order_id = ?").get(orderA) as { id: string; qty: number; state: string };
+    const seatRows = db.query("SELECT status, ref, section, row_label, seat_num FROM seats WHERE id IN (?, ?)").all(...picks) as any[];
+    const remaining = (db.query("SELECT remaining FROM tiers WHERE id = ?").get(tierSt) as { remaining: number }).remaining;
+    const memo = db.query("SELECT payload_json FROM ledger_events WHERE kind = 'hold_placed' AND json_extract(payload_json, '$.order_id') = ?").get(orderA) as { payload_json: string } | undefined;
+    assert(
+      h.status === 201 && h.data?.order?.state === "HELD" && hold.qty === 2 && hold.state === "ACTIVE" &&
+        seatRows.every((r) => r.status === "HELD" && r.ref === hold.id) && remaining === 70 &&
+        !!memo?.payload_json?.includes("Row B") && !memo?.payload_json?.includes("#1"),
+      `hold=${h.status} seats=${JSON.stringify(seatRows.map((r) => [r.status, r.row_label, r.seat_num]))} remaining=${remaining} memo=${memo?.payload_json?.slice(0, 140)}`,
+      "the fan's two picks (Stalls · Row B · Seats 4+5) are THE seats held — same ref as the hold row, remaining 72→70, and the hold_placed ledger memo carries the REAL seat labels (not the synthetic tier#N)",
+    );
+    return "";
+  });
+
+  await rec.step("THE RACE — a second fan picks the same seats → 409 SEATS_TAKEN, zero side effects", async () => {
+    const o2 = await call("POST", "/api/orders", { body: { slug, tier_id: tierSt, seat_ids: picks, device_token: `p2m1-b-${stamp}` }, actor: "fan" });
+    assert(o2.status === 201, `second order creation=${o2.status} (membership validates, binding is the hold's race)`);
+    const cap2 = await solveCaptcha();
+    const h2 = await call("POST", "/api/holds", { body: { order_id: o2.data.order.order_id, ...cap2 } });
+    const seatRows = db.query("SELECT status, ref FROM seats WHERE id IN (?, ?)").all(...picks) as any[];
+    const remaining = (db.query("SELECT remaining FROM tiers WHERE id = ?").get(tierSt) as { remaining: number }).remaining;
+    const o2row = db.query("SELECT state FROM orders WHERE id = ?").get(o2.data.order.order_id) as { state: string };
+    const holds = (db.query("SELECT COUNT(*) AS c FROM holds WHERE tier_id = ? AND state = 'ACTIVE'").get(tierSt) as { c: number }).c;
+    assert(
+      h2.status === 409 && h2.data?.error === "SEATS_TAKEN" && seatRows.every((r) => r.status === "HELD") &&
+        remaining === 70 && o2row.state === "NEW" && holds === 1,
+      `h2=${h2.status}/${h2.data?.error} seats=${seatRows.map((r) => r.status)} remaining=${remaining} o2=${o2row.state} activeHolds=${holds}`,
+      "the lost race answers 409 SEATS_TAKEN — the losing hold rolled back atomically (no leaked decrement, seats stay with the first fan, one ACTIVE hold) — the fan re-picks",
+    );
+    return "";
+  });
+
+  let rightA = "";
+  await rec.step("PAY + ISSUE — capture on the SAME wall: rights carry their seat labels, seats flip SOLD", async () => {
+    const pay = await call("POST", "/api/payments/intents", { body: { order_id: orderA, rail: "paynow" }, actor: "fan" });
+    assert(pay.status === 201, `intent=${pay.status}`);
+    const approve = await call("POST", "/api/sandbox/pay", { body: { intent_id: pay.data?.intent?.intent_id, outcome: "approve" }, actor: "fan" });
+    const ov = await call("GET", `/api/orders/${orderA}`);
+    const order = ov.data?.order as any;
+    const seatsSold = db.query("SELECT status, ref, section, row_label, seat_num FROM seats WHERE id IN (?, ?)").all(...picks) as any[];
+    const remaining = (db.query("SELECT remaining FROM tiers WHERE id = ?").get(tierSt) as { remaining: number }).remaining;
+    assert(
+      approve.status === 200 && order?.state === "PAID_ISSUED" && order?.passes?.length === 2 &&
+        order.passes.every((p: any) => typeof p.seat_label === "string" && p.seat_label.includes("Row B")) &&
+        seatsSold.every((r) => r.status === "SOLD" && order.passes.some((p: any) => p.right_id === r.ref)) &&
+        remaining === 70 && order.seats?.length === 2,
+      `approve=${approve.status} state=${order?.state} labels=${JSON.stringify(order?.passes?.map((p: any) => p.seat_label))} seats=${seatsSold.map((r) => r.status)}`,
+      "the capture flips the held seats SOLD (ref = the right id) and every issued right carries its seat label — the rotating pass SAYS Stalls · Row B · Seat 4/5; remaining untouched by capture (70), the order view shows the seats",
+    );
+    rightA = order.passes[0].right_id;
+    return "";
+  });
+
+  await rec.step("CHANNEL PARITY — a pick-less order (the conversational/POS shape) claims best-available deterministically", async () => {
+    const o3 = await call("POST", "/api/orders", { body: { slug, tier_id: tierSt, qty: 1, device_token: `p2m1-c-${stamp}` }, actor: "fan" });
+    const cap3 = await solveCaptcha();
+    const h3 = await call("POST", "/api/holds", { body: { order_id: o3.data.order.order_id, ...cap3 } });
+    // deterministic best-available on the Stalls tier: section/row/num order,
+    // skipping the two SOLD — Stalls Row A Seat 1 is NOT taken → it is next
+    const best = db.query("SELECT section, row_label, seat_num, status, ref FROM seats WHERE tier_id = ? AND status = 'HELD' AND ref = (SELECT id FROM holds WHERE order_id = ?)").all(tierSt, o3.data.order.order_id) as any[];
+    const pay3 = await call("POST", "/api/payments/intents", { body: { order_id: o3.data.order.order_id, rail: "paynow" }, actor: "fan" });
+    await call("POST", "/api/sandbox/pay", { body: { intent_id: pay3.data?.intent?.intent_id, outcome: "approve" }, actor: "fan" });
+    const ov3 = await call("GET", `/api/orders/${o3.data.order.order_id}`);
+    const label = ov3.data?.order?.passes?.[0]?.seat_label;
+    assert(
+      h3.status === 201 && best.length === 1 && best[0].row_label === "A" && best[0].seat_num === 1 &&
+        typeof label === "string" && label.includes("Row A") && label.includes("Seat 1"),
+      `h3=${h3.status} best=${JSON.stringify(best)} label=${label}`,
+      "the pick-less order (exactly what WhatsApp/USSD/POS/corporate send) claims the deterministic best-available seat (Stalls · Row A · Seat 1 — section/row/num order) and its right carries the auto-assigned label — ONE state machine, every channel",
+    );
+    return "";
+  });
+
+  await rec.step("THE GATE — the seated pass display carries the seat; the rotating code ADMITS", async () => {
+    const d = await call("GET", `/api/passes/${rightA}/display`);
+    const code = d.data?.code as string;
+    const s = await call("POST", "/api/gate/scan", { body: { code, lane: "drill-seat-lane", steward_id: "u_staff" }, actor: "staff" });
+    assert(
+      d.status === 200 && typeof d.data?.seat_label === "string" && d.data.seat_label.includes("Row B") &&
+        /^[0-9A-Z]{10}$/.test(code) && s.status === 200 && /ADMIT/i.test(String(s.data?.result ?? "")),
+      `display=${d.status}/${d.data?.seat_label} code=${code} scan=${s.status}/${s.data?.result}`,
+      "the pass display carries the seat label (Stalls · Row B) and its rotating code scans ADMITTED like any credential — the seat rides the pass, the steward sees a normal scan",
+    );
+    return "";
+  });
+
+  await rec.step("TTL RELEASE — the sweeper returns held seats to FREE with the counter, conservation exact", async () => {
+    const o4 = await call("POST", "/api/orders", { body: { slug, tier_id: tierGc, qty: 1, device_token: `p2m1-d-${stamp}` }, actor: "fan" });
+    const cap4 = await solveCaptcha();
+    const h4 = await call("POST", "/api/holds", { body: { order_id: o4.data.order.order_id, ...cap4 } });
+    const hold4 = db.query("SELECT id, tier_id FROM holds WHERE order_id = ?").get(o4.data.order.order_id) as { id: string; tier_id: string };
+    const before = (db.query("SELECT remaining FROM tiers WHERE id = ?").get(tierGc) as { remaining: number }).remaining;
+    db.run("UPDATE holds SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", [hold4.id]);
+    await new Promise((r) => setTimeout(r, 1600)); // the 1s job loop sweeps
+    const seat4 = db.query("SELECT status, ref FROM seats WHERE tier_id = ? AND ref = ?").get(tierGc, hold4.id) as { status: string; ref: string | null } | null | undefined;
+    const after = (db.query("SELECT remaining FROM tiers WHERE id = ?").get(tierGc) as { remaining: number }).remaining;
+    const o4state = (db.query("SELECT state FROM orders WHERE id = ?").get(o4.data.order.order_id) as { state: string }).state;
+    assert(
+      h4.status === 201 && !seat4 && after === before + 1 && o4state === "EXPIRED",
+      `h4=${h4.status} seat4=${JSON.stringify(seat4) ?? "null"} remaining ${before}→${after} order=${o4state}`,
+      "the expired Golden Circle hold returned its seat to FREE with the counter (the ref row is gone — the seat is FREE again, not orphaned) and the order reads EXPIRED",
+    );
+    return "";
+  });
+
+  await rec.step("AT REST — ledger invariants + capacity conservation + SEAT conservation + recon all green", () => {
+    const inv = checkInvariants();
+    const tiers = inventoryIntegrity();
+    const seats = seatConservation();
+    const recon = reconcile();
+    const drillTiers = [tierGc, tierSt];
+    const drillViolations = tiers.violations.filter((v) => drillTiers.includes(v.tier_id));
+    assert(
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+        tiers.violations.length === 0 && drillViolations.length === 0 &&
+        seats.conservation_ok && seats.seated_tiers >= 5 && recon.ok,
+      `inv=${inv.postings_balanced}/${inv.no_negative_balances} tiers=${tiers.violations.length} seats=${JSON.stringify(seats.violations)} recon=${recon.ok}`,
+      `ledger invariants 0 violations · per-tier capacity conservation EXACT (incl. both seated drill tiers) · seat conservation FREE==remaining across ${seats.seated_tiers} seated tiers (${seats.free} free · ${seats.held} held · ${seats.sold} sold) · three-way recon green`,
+    );
+    return "";
+  });
+
+  // fixture hygiene: the seated drill house dies with its holds released
+  rollbackDrillEvent(eventId);
+  return "seat-level pick at sprint depth — the seated house (map IS the inventory) · the live map API (sections/rows/per-seat status, detail declares seat_level) · the explicit pick held ATOMICALLY (decrement + claim + hold + real-seat memo in one tx) · the race refused 409 SEATS_TAKEN with zero side effects · capture flipping seats SOLD with seat-carrying rights · channel parity (pick-less orders claim deterministic best-available) · the seated pass ADMITTING at the gate · TTL release returning seats with the counter · invariants + capacity + seat conservation + recon green";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -3586,6 +3807,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "P2GH1") summary = await drillMarketEntry(rec, runId, MARKET_DRILLS.P2GH1, drillId);
     else if (drillId === "P2G1") summary = await drillP2G1(rec, runId);
     else if (drillId === "P2C1") summary = await drillP2C1(rec, runId);
+    else if (drillId === "P2M1") summary = await drillP2M1(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });

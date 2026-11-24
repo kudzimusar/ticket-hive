@@ -121,7 +121,7 @@ export function AppShell({
   // an unstable inline arrow tears the effect down mid-admission-handoff
   // (found live in the S3 browser demo, 2026-11-21)
   const handleOrderUpdated = useCallback(() => setPassesKey((k) => k + 1), []);
-  const [checkout, setCheckout] = useState<{ event: EventDetail; tier: Tier; qty: number; promoCode?: string } | null>(null);
+  const [checkout, setCheckout] = useState<{ event: EventDetail; tier: Tier; qty: number; promoCode?: string; seatIds?: string[] } | null>(null);
   const [groupCheckout, setGroupCheckout] = useState<{ event: EventDetail; tier: Tier; qty: number; promoCode?: string } | null>(null);
   const [shareLink, setShareLink] = useState(initialShareLink ?? null);
   const [confirmation, setConfirmation] = useState<OrderView | null>(null);
@@ -180,8 +180,9 @@ export function AppShell({
     router.push("/");
   }, [router]);
 
-  const startCheckout = useCallback((event: EventDetail, tier: Tier, qty: number, promoCode?: string) => {
-    setCheckout({ event, tier, qty, promoCode });
+  const startCheckout = useCallback((event: EventDetail, tier: Tier, qty: number, promoCode?: string, seatIds?: string[]) => {
+    // v2.7 (floor row 8): the fan's explicit seat picks ride the order
+    setCheckout({ event, tier, qty, promoCode, seatIds });
   }, []);
 
   /** P2-S7 (floor row 23): the lead opens the group flow (split the payment). */
@@ -348,6 +349,7 @@ export function AppShell({
             tier={checkout.tier}
             initialQty={checkout.qty}
             promoCode={checkout.promoCode}
+            seatIds={checkout.seatIds}
             onDone={(order) => {
               setConfirmation(order);
               setCheckout(null);

@@ -51,6 +51,7 @@ import { bps, quote as quoteCore, railsForMarket, VAT_BPS, WHT_BPS, FAN_FEE_BPS,
 import { checkOrderFraud, enqueueReview, recordCaptchaAttempt } from "./fraud";
 import { commitPromoRedemption, reservePromoRedemption, validatePromo, pendingPromoForOrder, releasePromoRedemptions, type PromoRow } from "./promo";
 import { issueRightsPerHolder } from "./pass";
+import { claimSeats, releaseSeats } from "./seats";
 import { refundInTx } from "./rails";
 import { WAITING_ROOM_THRESHOLD } from "./order-core";
 
@@ -395,11 +396,15 @@ export function holdGroupSeats(
     db.run("UPDATE captcha SET used = 1 WHERE id = ?", [captcha.id]);
     db.run("INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
       [holdId, order.id, order.event_id, order.tier_id, order.qty, "ACTIVE", fencingToken, expiresAt, now()]);
+    // v2.7 (floor row 8): a group hold on a seated tier claims its seats
+    // best-available in the same transaction (one order state machine — the
+    // group's per-holder rights take these exact seats at the last share)
+    const claimed = claimSeats({ tierId: order.tier_id, qty: order.qty, ref: holdId }).claimed;
     // THE inventory posting, exactly like the single-order hold (view 10): a
     // group hold moves REAL tier seats Avail → Held — without this event the
     // ledger drifts from the tiers (found live by the D1/CD1 battery the day
     // the group path landed; the backfill below healed the interim rows)
-    appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: order.id, seats: Array.from({ length: order.qty }, (_, i) => `${order.tier_id}#${i + 1}`), expires_at: expiresAt });
+    appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: order.id, seats: claimed.length ? claimed : Array.from({ length: order.qty }, (_, i) => `${order.tier_id}#${i + 1}`), expires_at: expiresAt });
     db.run("UPDATE orders SET state = 'HELD', updated_at = ? WHERE id = ?", [now(), order.id]);
     shares.forEach((s, i) => {
       const fanFee = bps(faceSlices[i], FAN_FEE_BPS);

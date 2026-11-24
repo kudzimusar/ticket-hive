@@ -28,6 +28,7 @@ import { appendEvent } from "./ledger";
 import { displayCode, displayFor, issueRights } from "./pass";
 import { bps, CLIENT_FEE_BPS, WHT_BPS, type Market } from "./pricing";
 import { escposReceipt, type EscPosReceipt, type ReceiptInput } from "./escpos";
+import { claimSeats, isSeatedTier } from "./seats";
 
 /** Per-boot secret for ONLINE terminal receipt codes (the offline devices
  * sign theirs with their own device key — fieldSync verifies). */
@@ -277,6 +278,8 @@ export function posSale(input: PosSaleInput): PosSaleResult {
         throw new PosError("SOLD_OUT", `insufficient saleable inventory in ${tier.name} — POS sale rejected, zero oversell invariant`, 409);
       }
     }
+    // v2.7 (floor row 8): a POS sale on a seated tier claims best-available
+    // seats in the same transaction — the receipt rights carry real seats
 
     // 2. the order (PAID_ISSUED — cash settled at the counter) + its CONSUMED
     //    hold so the standing "sold" bucket (holds CONSUMED) counts POS seats
@@ -288,6 +291,15 @@ export function posSale(input: PosSaleInput): PosSaleResult {
       "INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
       [holdId, orderId, input.event_id, tier.id, qty, "CONSUMED", Date.now(), soldAt, soldAt],
     );
+    // v2.7 (row 8): claim the seats NOW (best-available, ref = the POS hold)
+    // — issueRights below flips them SOLD and labels each right. The offline
+    // POS pool rides unseated GA houses (the float reservation refuses
+    // seated tiers — named residual; the honest refusal keeps conservation)
+    if (seatsFrom === "SALEABLE") {
+      claimSeats({ tierId: tier.id, qty, ref: holdId });
+    } else if (isSeatedTier(tier.id)) {
+      throw new PosError("SEATS_INVALID", "offline POS pools don't ride seat-level houses yet — sell online-best-available at the counter (named residual, row 8)", 409);
+    }
 
     // 3. the cash intent (CAPTURED at the counter)
     db.run(

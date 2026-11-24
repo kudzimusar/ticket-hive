@@ -20,9 +20,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { SeatMap } from "@/components/fan/seat-map";
 import {
   EngineError, engineFetch, fmtDate, fmtMinor, fmtTime, LINE_LABELS,
-  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type QueueStatus, type Tier,
+  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type QueueStatus, type SeatMapResponse, type Tier,
 } from "@/lib/engine";
 
 const CITIES = ["All", "Harare", "Bulawayo", "Johannesburg", "Cape Town"];
@@ -250,7 +251,7 @@ export function EventScreen({
 }: {
   slug: string;
   onBack: () => void;
-  onStartCheckout: (event: EventDetail, tier: Tier, qty: number, promoCode?: string) => void;
+  onStartCheckout: (event: EventDetail, tier: Tier, qty: number, promoCode?: string, seatIds?: string[]) => void;
   /** P2-S7 (floor row 23): the group entry — split the payment 4–10 */
   onStartGroupCheckout: (event: EventDetail, tier: Tier, qty: number, promoCode?: string) => void;
   /** SSR: server-fetched event — the page paints server-side (S2 acceptance) */
@@ -263,6 +264,11 @@ export function EventScreen({
   const [qty, setQty] = useState(2);
   const [preview, setPreview] = useState<PriceQuote | null>(initialEvent ? initialPreview : null);
   const [railId, setRailId] = useState<string | null>(initialEvent?.rails[0]?.id ?? null);
+  // v2.7 (floor row 8): the live seat map + the fan's explicit picks —
+  // one price tier per order, capped by per_order_limit, claimed at the hold
+  const [seatMap, setSeatMap] = useState<SeatMapResponse | null>(null);
+  const [seatMapBusy, setSeatMapBusy] = useState(false);
+  const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   // P2-S7 (floor row 54): the promo entry — validate before a cent is shown;
   // refusals render with their names (never a silent no-discount)
   const [promoInput, setPromoInput] = useState("");
@@ -287,6 +293,49 @@ export function EventScreen({
     return () => { cancelled = true; };
   }, [slug, initialEvent]);
 
+  // v2.7 (floor row 8): the live seat map for a seat-level house — the
+  // selection surface (statuses refresh on demand: races happen, honestly)
+  const loadSeatMap = useCallback(async () => {
+    if (!event?.seat_level) return;
+    setSeatMapBusy(true);
+    try {
+      const data = await engineFetch<SeatMapResponse>(`/api/events/${slug}/seats`);
+      setSeatMap(data);
+    } catch {
+      setSeatMap(null);
+    } finally {
+      setSeatMapBusy(false);
+    }
+  }, [event?.seat_level, slug]);
+
+  useEffect(() => {
+    void loadSeatMap();
+  }, [loadSeatMap]);
+
+  const seatLevel = !!event?.seat_level && !!seatMap;
+
+  /** One price tier per order: a pick in another section switches the tier
+   * (clears prior picks — one order, one price); the limit caps the pick. */
+  const toggleSeat = (seatId: string) => {
+    const section = seatMap?.sections.find((s) => s.rows.some((r) => r.seats.some((x) => x.id === seatId)));
+    if (!section || !event) return;
+    if (selectedSeatIds.includes(seatId)) {
+      setSelectedSeatIds((prev) => prev.filter((x) => x !== seatId));
+      return;
+    }
+    if (selectedSeatIds.length > 0 && section.tier_id !== tierId) {
+      // switching sections = switching tiers — the picks restart there
+      setSelectedSeatIds([seatId]);
+      setTierId(section.tier_id);
+      return;
+    }
+    setTierId(section.tier_id);
+    setSelectedSeatIds((prev) => (prev.length < section.per_order_limit ? [...prev, seatId] : prev));
+  };
+
+  // v2.7 (row 8): on a seat-level house the QUANTITY is the pick count
+  const effQty = seatLevel ? Math.max(selectedSeatIds.length, 1) : qty;
+
   useEffect(() => {
     if (!event || !tierId) return;
     let cancelled = false;
@@ -294,7 +343,7 @@ export function EventScreen({
       try {
         const data = await engineFetch<{ quote: PriceQuote }>("/api/pricing/preview", {
           method: "POST",
-          body: { slug: event.slug, tier_id: tierId, qty, rail: railId, ...(promoCode ? { promo_code: promoCode } : {}) },
+          body: { slug: event.slug, tier_id: tierId, qty: effQty, rail: railId, ...(promoCode ? { promo_code: promoCode } : {}) },
         });
         if (!cancelled) setPreview(data.quote);
       } catch {
@@ -302,7 +351,7 @@ export function EventScreen({
       }
     })();
     return () => { cancelled = true; };
-  }, [event, tierId, qty, railId, promoCode]);
+  }, [event, tierId, effQty, railId, promoCode]);
 
   /** Validate + apply a code: the honest answer renders either way. */
   const applyPromo = async () => {
@@ -371,7 +420,7 @@ export function EventScreen({
           {/* Venue zones + map (S2: the event page shows zones, tiers and the
               all-in preview — floor I rows 2–3: interactive seat maps are the
               TM-parity floor; the clean venue-map JSON is the day-one format) */}
-          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">Venue zones</h2>
+          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">{seatLevel ? "Seat map" : "Venue zones"}</h2>
           <div className="rounded-xl border border-th-line bg-th-surface p-4">
             <div className="flex flex-wrap gap-2 mb-3">
               {event.zones.map((z) => (
@@ -395,8 +444,7 @@ export function EventScreen({
                         ? ` — ${s.rows} rows × ${s.seats_per_row} seats`
                         : " — standing"}
                     </span>
-                  ))
-                  }
+                  ))}
                 </div>
               </div>
             ) : (
@@ -404,32 +452,50 @@ export function EventScreen({
             )}
           </div>
 
-          <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">Price tiers</h2>
-          <div className="space-y-2.5">
-            {event.tiers.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTierId(t.id)}
-                aria-pressed={tierId === t.id}
-                disabled={t.remaining <= 0}
-                className={`w-full text-left rounded-xl border p-4 transition-colors disabled:opacity-40 ${
-                  tierId === t.id
-                    ? "border-th-gold-fill bg-th-gold-fill/10"
-                    : "border-th-line bg-th-surface hover:border-th-gold-fill/50"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium text-th-ink">{t.name}</p>
-                    <p className="text-xs text-th-faint mt-0.5">
-                      {t.remaining > 0 ? `${t.remaining} available · max ${t.per_order_limit} per order` : "Sold out"}
-                    </p>
-                  </div>
-                  <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinor(t.price_minor, event.currency)}</p>
-                </div>
-              </button>
-            ))}
-          </div>
+          {/* v2.7 (floor row 8): the interactive seat map — the selection
+              surface for seat-level houses (replaces the tier card list:
+              the map's sections ARE the price tiers, per-seat status live) */}
+          {seatLevel && seatMap ? (
+            <div className="mt-4">
+              <SeatMap
+                map={seatMap}
+                currency={event.currency}
+                selectedIds={selectedSeatIds}
+                onToggleSeat={toggleSeat}
+                onRefresh={() => void loadSeatMap()}
+                refreshBusy={seatMapBusy}
+              />
+            </div>
+          ) : (
+            <>
+              <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">Price tiers</h2>
+              <div className="space-y-2.5">
+                {event.tiers.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTierId(t.id)}
+                    aria-pressed={tierId === t.id}
+                    disabled={t.remaining <= 0}
+                    className={`w-full text-left rounded-xl border p-4 transition-colors disabled:opacity-40 ${
+                      tierId === t.id
+                        ? "border-th-gold-fill bg-th-gold-fill/10"
+                        : "border-th-line bg-th-surface hover:border-th-gold-fill/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-medium text-th-ink">{t.name}</p>
+                        <p className="text-xs text-th-faint mt-0.5">
+                          {t.remaining > 0 ? `${t.remaining} available · max ${t.per_order_limit} per order` : "Sold out"}
+                        </p>
+                      </div>
+                      <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinor(t.price_minor, event.currency)}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         {/* sticky purchase panel */}
@@ -456,18 +522,24 @@ export function EventScreen({
               </div>
 
               <div className="flex items-center justify-between mb-4">
-                <span className="text-sm text-th-soft">Tickets</span>
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10"
-                    onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity"
-                  >–</Button>
-                  <span className="font-outfit text-lg font-bold w-6 text-center text-th-ink">{qty}</span>
-                  <Button
-                    variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10"
-                    onClick={() => setQty(Math.min(tier?.per_order_limit ?? 4, qty + 1))} aria-label="Increase quantity"
-                  >+</Button>
-                </div>
+                <span className="text-sm text-th-soft">{seatLevel ? "Seats" : "Tickets"}</span>
+                {seatLevel ? (
+                  <span className="font-outfit text-lg font-bold text-th-ink tabular-nums" aria-live="polite">
+                    {selectedSeatIds.length} selected
+                  </span>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <Button
+                      variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10"
+                      onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Decrease quantity"
+                    >–</Button>
+                    <span className="font-outfit text-lg font-bold w-6 text-center text-th-ink">{qty}</span>
+                    <Button
+                      variant="outline" size="icon" className="h-8 w-8 border-th-line text-th-ink hover:bg-th-gold-fill/10"
+                      onClick={() => setQty(Math.min(tier?.per_order_limit ?? 4, qty + 1))} aria-label="Increase quantity"
+                    >+</Button>
+                  </div>
+                )}
               </div>
 
               {preview && (
@@ -520,10 +592,17 @@ export function EventScreen({
 
               <Button
                 className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
-                disabled={soldOut || !tier}
-                onClick={() => event && tier && onStartCheckout(event, tier, qty, promoCode || undefined)}
+                disabled={soldOut || !tier || (seatLevel && selectedSeatIds.length === 0)}
+                onClick={() => event && tier && onStartCheckout(event, tier, seatLevel ? selectedSeatIds.length : qty, promoCode || undefined, seatLevel ? selectedSeatIds : undefined)}
               >
-                {soldOut ? "Sold out" : <><Ticket className="h-4 w-4 mr-2" aria-hidden /> Hold {qty} ticket{qty > 1 ? "s" : ""} — 8 min</>}
+                {soldOut ? "Sold out" : (
+                  <>
+                    <Ticket className="h-4 w-4 mr-2" aria-hidden />
+                    {seatLevel
+                      ? `Hold ${selectedSeatIds.length} seat${selectedSeatIds.length > 1 ? "s" : ""} — 8 min`
+                      : <>Hold {qty} ticket{qty > 1 ? "s" : ""} — 8 min</>}
+                  </>
+                )}
               </Button>
 
               {/* P2-S7 (floor row 23): the group entry — split the payment */}
@@ -566,6 +645,7 @@ export function Checkout({
   tier,
   initialQty,
   promoCode,
+  seatIds,
   onDone,
   onCancel,
   onOrderUpdated,
@@ -577,6 +657,10 @@ export function Checkout({
    * freezes into the quote at the intent step (the same two-step as the
    * preview — the battery re-fires with the money on the line). */
   promoCode?: string;
+  /** v2.7 (floor row 8): the fan's explicit seat picks — validated at order
+   * creation, CLAIMED at the captcha-gated atomic hold (the race is honest:
+   * 409 SEATS_TAKEN → re-pick on the live map, never a double-sold seat). */
+  seatIds?: string[];
   onDone: (order: OrderView) => void;
   onCancel: () => void;
   onOrderUpdated?: (order: OrderView) => void;
@@ -599,7 +683,7 @@ export function Checkout({
     try {
       const data = await engineFetch<{ queued: boolean; order?: OrderView; queue_ticket_id?: string; position?: number; order_id?: string; fraud_flagged?: boolean }>("/api/orders", {
         method: "POST",
-        body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken(), ...(promoCode ? { promo_code: promoCode } : {}) },
+        body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken(), ...(promoCode ? { promo_code: promoCode } : {}), ...(seatIds?.length ? { seat_ids: seatIds } : {}) },
       });
       if (data.queued && data.queue_ticket_id) {
         // virtual waiting room (view 14 S3 / view 28): entry number recorded,
@@ -615,7 +699,7 @@ export function Checkout({
     } finally {
       setBusy(false);
     }
-  }, [event.slug, tier.id, initialQty, promoCode]);
+  }, [event.slug, tier.id, initialQty, promoCode, seatIds]);
 
   useEffect(() => {
     if (!order) void startOrder();
@@ -715,7 +799,13 @@ export function Checkout({
       onOrderUpdated?.(data.order);
     } catch (e) {
       if (e instanceof EngineError) {
-        setError({ code: e.code, message: e.message });
+        // v2.7 (row 8): the honest race answer — someone took a picked seat
+        // first; the map is the recovery (Back to event → live statuses)
+        const message =
+          e.code === "SEATS_TAKEN"
+            ? `${e.message} Tap "Back to event" to see the live map and pick again — you were never charged.`
+            : e.message;
+        setError({ code: e.code, message });
         if (e.code === "CAPTCHA_FAILED") {
           const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
           setCaptcha(cap);
@@ -878,6 +968,26 @@ export function Checkout({
             <div>
               <h2 className="font-outfit text-xl font-bold text-th-ink">{event.title}</h2>
               <p className="text-sm text-th-faint">{tier.name} × {order.qty} · {event.city}</p>
+              {/* v2.7 (floor row 8): the order's seats — picks while NEW,
+               * claims while HELD, issued behind the rights once PAID */}
+              {order.seats && order.seats.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {order.seats.map((s) => (
+                    <span
+                      key={s.id}
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-mono ${
+                        s.status === "SOLD"
+                          ? "border-th-ok/50 bg-th-ok/10 text-th-ok"
+                          : s.status === "HELD"
+                            ? "border-th-warn/50 bg-th-warn/10 text-th-warn"
+                            : "border-th-line text-th-soft"
+                      }`}
+                    >
+                      {s.label}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
             <Badge
               variant="outline"
@@ -1012,6 +1122,11 @@ export function Checkout({
                 <p className="text-xs text-th-soft mt-1">
                   Signed webhook verified → ledger committed atomically → {order.passes.length} pass{order.passes.length > 1 ? "es" : ""} issued.
                 </p>
+                {order.passes.some((p) => p.seat_label) && (
+                  <p className="text-[11px] text-th-soft mt-1.5 font-mono">
+                    {order.passes.map((p) => p.seat_label).filter(Boolean).join(" · ")}
+                  </p>
+                )}
               </div>
               <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" onClick={() => onDone(order)}>
                 <QrCode className="h-4 w-4 mr-2" aria-hidden /> View my pass{order.passes.length > 1 ? "es" : ""}

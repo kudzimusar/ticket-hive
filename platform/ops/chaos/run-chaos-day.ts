@@ -83,6 +83,7 @@ interface Stats {
   rails: { rail: string; intents: number; captures: number; deduped_webhooks: number }[];
   passes: Record<string, number>; gate: Record<string, number>;
   ledger: { journal_len: number; invariants: Invariants };
+  seats?: { conservation_ok: boolean; violations: string[] }; // v2.7 (row 8): FREE == remaining per seated tier
   engine: { hold_ttl_secs: number; payment_ttl_secs: number; waiting_room_threshold: number; per_token_limit: number; negative_inventory_rows: number; holds_le_inventory: boolean };
 }
 
@@ -138,6 +139,9 @@ async function main(): Promise<number> {
   if (!inv.refunds_within_captured) red.push(`Ledger invariant violated: refunds exceed captures (${inv.details.refund_violations.join(", ")})`);
   if (!recon.ok || recon.discrepancies.length > 0) red.push(`Three-way reconciliation mismatch: ${recon.discrepancies.join("; ") || "recon.ok=false"}`);
   if (stats.engine.negative_inventory_rows > 0 || !stats.engine.holds_le_inventory) red.push(`Inventory invariant violated: ${stats.engine.negative_inventory_rows} tier rows below zero`);
+  // v2.7 (floor row 8): the seat conservation law — FREE seats == remaining
+  // per seated tier; any drift is a RED indicator like every other invariant
+  if (stats.seats && !stats.seats.conservation_ok) red.push(`Seat conservation violated: ${stats.seats.violations.join("; ") || "see details"}`);
   const verdict = red.length === 0 ? "GREEN" : "RED";
 
   /* 5 — report */

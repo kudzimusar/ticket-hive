@@ -11,6 +11,7 @@
  */
 import { db, now } from "./db";
 import { MARKET_EVENTS, type MarketAnchorEvent } from "./market-entries";
+import { seedSeatsForEvent } from "./seats";
 
 type SeedTier = { id: string; zone: string; name: string; price: number; remaining: number };
 type SeedEvent = {
@@ -30,7 +31,7 @@ type SeedEvent = {
   venue_share_bps?: number;
   transfer_enabled?: boolean;
   status?: string;
-  venue_map?: { version: number; kind: string; sections: { id: string; name: string; kind: string; rows?: number; seats_per_row?: number; zone: string }[] };
+  venue_map?: { version: number; kind: string; seat_level?: boolean; sections: { id: string; name: string; kind: string; rows?: number; seats_per_row?: number; zone: string }[] };
   zones: { id: string; name: string }[];
   tiers: SeedTier[];
 };
@@ -430,6 +431,48 @@ const EVENTS: SeedEvent[] = [
       { id: "tier_lh_cptc_vip", zone: "zone_lh_cptc_hall", name: "Choir Circle", price: 95000, remaining: 600 },
     ],
   },
+  {
+    // v2.7 (floor row 8): the seat-level demo house — the structured JSON map
+    // derives REAL seat rows (72 + 112 + 72 = 256); the map IS the inventory.
+    // Fans pick seats on the interactive map; every channel that can't pick
+    // (conversational, group, corporate, POS) rides the same best-available
+    // claim; passes carry their seat labels.
+    id: "evt_hre_jazz",
+    slug: "harare-jazz-lounge",
+    title: "Harare Jazz & Soul Lounge",
+    category: "arts",
+    city: "Harare",
+    country: "ZW",
+    venue: "Reprieve Theatre, Avondale",
+    starts_at: "2027-03-06T19:00:00+02:00",
+    organizer: "Baobab Events",
+    cover: "/events/art-jazz.png",
+    description:
+      "An intimate seated evening: the Golden Circle tables at the stage lip, the Stalls wrap, the balcony over the room — three sets, one bar, every seat picked by you on the map. All-in pricing from the first tap.",
+    currency: "USD",
+    artist_share_bps: 800,
+    venue_share_bps: 500,
+    venue_map: {
+      version: 1,
+      kind: "seated",
+      seat_level: true,
+      sections: [
+        { id: "s1", name: "Golden Circle", kind: "seated", rows: 6, seats_per_row: 12, zone: "zone_jazz_gc" },
+        { id: "s2", name: "Stalls", kind: "seated", rows: 8, seats_per_row: 14, zone: "zone_jazz_st" },
+        { id: "s3", name: "Balcony", kind: "seated", rows: 6, seats_per_row: 12, zone: "zone_jazz_bl" },
+      ],
+    },
+    zones: [
+      { id: "zone_jazz_gc", name: "Golden Circle" },
+      { id: "zone_jazz_st", name: "Stalls" },
+      { id: "zone_jazz_bl", name: "Balcony" },
+    ],
+    tiers: [
+      { id: "tier_jazz_gc", zone: "zone_jazz_gc", name: "Golden Circle Table", price: 4500, remaining: 72 },
+      { id: "tier_jazz_st", zone: "zone_jazz_st", name: "Stalls", price: 3000, remaining: 112 },
+      { id: "tier_jazz_bl", zone: "zone_jazz_bl", name: "Balcony", price: 1800, remaining: 72 },
+    ],
+  },
 ];
 
 /* ---- deterministic catalog generation to the S2 scale target -------------
@@ -578,6 +621,7 @@ export function seed() {
       "scan_keys", "scans", "revocations", "resale_listings", "admission_rights", "ledger_postings", "ledger_events",
       "webhook_receipts", "intents", "holds", "orders", "queue_tickets", "captcha",
       "allocations", // S3 comp/holdback pools belong to the reset
+      "seats", // v2.7 (row 8): the per-seat display layer belongs to the reset (children of tiers)
       "tiers", "zones", "events", "users", "psp_report", "bank_statement", "rails_state",
       "refunds", // S5: refunds projection belongs to the reset (journal is wiped too);
       // recon_runs is deliberately NOT here: like drill_runs it is the
@@ -635,6 +679,13 @@ export function seed() {
           [t.id, e.id, t.zone, t.name, t.price, t.remaining, t.remaining],
         );
       }
+      // v2.7 (floor row 8): the seat-level demo house — the structured JSON
+      // map derives REAL seat rows and the map IS the inventory (remaining ==
+      // seat count per seated tier, set together by seedSeatsForEvent)
+      if (e.venue_map?.seat_level) {
+        const n = seedSeatsForEvent(e.id, e.venue_map);
+        console.log(`[seed] seat-level house ${e.slug}: ${n} seat rows derived from the venue map`);
+      }
     }
 
     for (const rail of ["paynow", "paystack", "stripe", "paypal", "ozow", "cash", "mpesa", "flutterwave", "paystack_ng", "momo"]) {
@@ -650,7 +701,8 @@ export function seed() {
   });
   tx();
   const seated = all.filter((e) => e.venue_map?.kind === "seated").length;
-  console.log(`[seed] ${all.length} events (${EVENTS.length} curated incl. 8 lighthouses + ${MARKET_EVENTS.length} KE/NG/GH market anchors + ${GEN.length} generated · ${seated} seated venue maps) · ${5 + 64} RBAC users (incl. the 64-LOI promoter cohort) · cash rail + schema v2.1 ready at ${now()}`);
+  const seatHouses = all.filter((e) => e.venue_map?.seat_level).length;
+  console.log(`[seed] ${all.length} events (${EVENTS.length} curated incl. 8 lighthouses + the seat-level jazz house + ${MARKET_EVENTS.length} KE/NG/GH market anchors + ${GEN.length} generated · ${seated} seated venue maps · ${seatHouses} seat-level houses with real seat rows (row 8)) · ${5 + 64} RBAC users (incl. the 64-LOI promoter cohort) · cash rail + schema v2.7 ready at ${now()}`);
 }
 
 /** Boot path: destructive seed ONLY when the database is empty. `bun --hot`

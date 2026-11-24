@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { motion } from "framer-motion";
 import {
-  AlertCircle, ArrowRight, Loader2, MessageCircle, QrCode, RefreshCcw,
+  AlertCircle, Armchair, ArrowRight, Loader2, MessageCircle, QrCode, RefreshCcw,
   Search, ShieldCheck, Smartphone, TicketCheck, WifiOff,
 } from "lucide-react";
 
@@ -43,6 +43,8 @@ interface ClaimPass {
   right_id: string;
   status: string;
   holder_label: string;
+  /** v2.7 (floor row 8): the pass carries its seat ("Stalls · Row B · Seat 4") */
+  seat_label?: string | null;
   display: { code: string; window_remaining: number; status: string };
 }
 
@@ -169,6 +171,12 @@ function LandingPassCard({ pass, index }: { pass: ClaimPass; index: number }) {
           <TicketCheck className="h-3.5 w-3.5 text-th-gold shrink-0" aria-hidden />
           {pass.holder_label}
         </p>
+        {pass.seat_label && (
+          <p className="text-xs text-th-muted flex items-center gap-1.5 mt-1">
+            <Armchair className="h-3.5 w-3.5 text-th-gold shrink-0" aria-hidden />
+            <span className="font-mono">{pass.seat_label}</span>
+          </p>
+        )}
         <Button
           size="sm"
           variant="outline"

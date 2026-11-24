@@ -23,6 +23,7 @@ import { quote, railsForMarket, type RailId, type PromoBasis } from "./pricing";
 import { appendEvent } from "./ledger";
 import { createIntent } from "./rails";
 import { reservePromoRedemption, validatePromo, type PromoRow } from "./promo";
+import { claimSeats, isSeatedTier, SeatsError, seatLabel } from "./seats";
 
 export const HOLD_TTL_SECS = 480; // 8 minutes (view 12)
 export const PAYMENT_TTL_SECS = 1800; // 30 minutes (view 12)
@@ -36,8 +37,20 @@ export function orderView(orderId: string) {
   if (!order) return null;
   const hold = db.query("SELECT * FROM holds WHERE order_id = ?").get(orderId) as any;
   const intent = db.query("SELECT id, rail, provider_txn_id, state, amount_minor, ccy, created_at FROM intents WHERE order_id = ? ORDER BY created_at DESC LIMIT 1").get(orderId) as any;
-  const rights = (db.query("SELECT id, status, holder_label FROM admission_rights WHERE order_id = ?").all(orderId) as any[]);
+  const rights = (db.query("SELECT id, status, holder_label, seat_label FROM admission_rights WHERE order_id = ?").all(orderId) as any[]);
   const event = db.query("SELECT slug, title, market, currency, venue, city, starts_at, cover FROM events WHERE id = ?").get(order.event_id) as any;
+  // v2.7 (row 8): the order's seats — the display layer behind the money-side
+  // counters; the picks/claims follow the hold, the sold follow the rights
+  const seats = isSeatedTier(order.tier_id)
+    ? (db
+        .query(
+          `SELECT id, section, row_label, seat_num, status FROM seats
+           WHERE ref IN (SELECT id FROM holds WHERE order_id = ?)
+              OR ref IN (SELECT id FROM admission_rights WHERE order_id = ?)
+           ORDER BY section, row_label, seat_num`,
+        )
+        .all(orderId, orderId) as any[])
+    : [];
   return {
     order_id: order.id,
     correlation_id: order.correlation_id,
@@ -50,7 +63,8 @@ export function orderView(orderId: string) {
     payment_expires_at: order.state === "PAYMENT_PENDING" && intent
       ? new Date(new Date(intent.created_at).getTime() + PAYMENT_TTL_SECS * 1000).toISOString()
       : null,
-    passes: rights.map((r) => ({ right_id: r.id, status: r.status, holder_label: r.holder_label })),
+    passes: rights.map((r) => ({ right_id: r.id, status: r.status, holder_label: r.holder_label, seat_label: r.seat_label ?? null })),
+    seats: seats.map((s) => ({ id: s.id, label: seatLabel(s), status: s.status })),
     event,
     created_at: order.created_at,
     updated_at: order.updated_at,
@@ -138,16 +152,40 @@ export type IntentResult =
  * has no bypass.
  * P2-S7 (floor row 54): an optional promo_code rides the order (fail-fast
  * battery at creation: exists · scoped · window · active · budget; the FULL
- * per-fan battery re-fires at the intent step, where pricing freezes). */
+ * per-fan battery re-fires at the intent step, where pricing freezes).
+ * v2.7 (floor row 8): the web fan may pass explicit seat_ids — validated for
+ * membership (same tier, 1..per_order_limit) but bound only at the atomic
+ * hold step, where the claim races honestly (SEATS_TAKEN → re-pick). */
 export function createOrder(
   user: AuthUser,
-  params: { slug: string; tier_id: string; qty?: number; device_token: string; fingerprint?: string | null; promo_code?: string | null },
+  params: { slug: string; tier_id: string; qty?: number; device_token: string; fingerprint?: string | null; promo_code?: string | null; seat_ids?: string[] },
 ): OrderResult {
   const event = db.query("SELECT * FROM events WHERE slug = ?").get(params.slug) as any;
   if (!event) return { ok: false, code: "INVALID_EVENT", message: "event not found", status: 400 };
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(params.tier_id, event.id) as any;
   if (!tier) return { ok: false, code: "INVALID_EVENT", message: "tier not found", status: 400 };
-  const qty = Math.max(1, Math.min(tier.per_order_limit, Number(params.qty ?? 1)));
+  // v2.7 (row 8): explicit seat picks — one tier, capped by the order limit;
+  // qty is the pick count (the fan chose the seats, not a quantity)
+  let seatIds: string[] | null = null;
+  let qty: number;
+  if (Array.isArray(params.seat_ids) && params.seat_ids.length > 0) {
+    const ids = [...new Set(params.seat_ids.map((s) => String(s)))];
+    if (!isSeatedTier(tier.id)) {
+      return { ok: false, code: "SEATS_INVALID", message: "this price tier is not seat-level — use quantity", status: 400 };
+    }
+    if (ids.length > tier.per_order_limit || ids.length < 1) {
+      return { ok: false, code: "SEATS_INVALID", message: `pick between 1 and ${tier.per_order_limit} seats`, status: 400 };
+    }
+    const marks = ids.map(() => "?").join(",");
+    const rows = db.query(`SELECT id, tier_id FROM seats WHERE id IN (${marks})`).all(...ids) as { id: string; tier_id: string }[];
+    if (rows.length !== ids.length || rows.some((r) => r.tier_id !== tier.id)) {
+      return { ok: false, code: "SEATS_INVALID", message: "unknown seat in the pick, or seats outside this price tier", status: 400 };
+    }
+    seatIds = ids;
+    qty = ids.length;
+  } else {
+    qty = Math.max(1, Math.min(tier.per_order_limit, Number(params.qty ?? 1)));
+  }
   // P2-S7: the code's fail-fast battery — creation refuses garbage codes;
   // the per-fan battery re-fires at the intent step with the frozen quote
   let promoCode: string | null = null;
@@ -177,8 +215,8 @@ export function createOrder(
   // threshold) → direct admission, the normal one-fan journey.
   if (activeHolds >= WAITING_ROOM_THRESHOLD || queueDepth > 0) {
     const position = ((db.query("SELECT COUNT(*) AS c FROM queue_tickets WHERE state = 'WAITING'").get() as { c: number }).c) + 1;
-    db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at, promo_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-      [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now(), promoCode]);
+    db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at, promo_code, seat_ids_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now(), promoCode, seatIds ? JSON.stringify(seatIds) : null]);
     const ticketId = `qt_${randomBytes(6).toString("hex")}`;
     // randomized entry (view 28): the entry number is informational; admission
     // order is the private lottery key — arrival order ≠ admission order
@@ -187,8 +225,8 @@ export function createOrder(
     if (fraud.flagged) enqueueReview(orderId, deviceToken, fingerprint, fraud.score, fraud.signals);
     return { ok: true, queued: true, queue_ticket_id: ticketId, position, order_id: orderId, fraud_flagged: fraud.flagged };
   }
-  db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at, promo_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-    [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now(), promoCode]);
+  db.run("INSERT INTO orders (id, correlation_id, event_id, tier_id, qty, state, device_token, fingerprint, fan_user_id, created_at, updated_at, promo_code, seat_ids_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [orderId, correlationId, event.id, tier.id, qty, "NEW", deviceToken, fingerprint, user.id, now(), now(), promoCode, seatIds ? JSON.stringify(seatIds) : null]);
   if (fraud.flagged) enqueueReview(orderId, deviceToken, fingerprint, fraud.score, fraud.signals);
   return { ok: true, queued: false, order: orderView(orderId), fraud_flagged: fraud.flagged };
 }
@@ -232,6 +270,46 @@ export function holdSeats(
     admitQueue(); // limit rejection frees an origin slot — refill admission
     return { ok: false, code: "LIMIT_EXCEEDED", message: `per-payment-token limit is ${PER_TOKEN_LIMIT} per tier`, status: 429 };
   }
+
+  const holdId = `hold_${randomBytes(8).toString("hex")}`;
+  const expiresAt = new Date(Date.now() + HOLD_TTL_SECS * 1000).toISOString();
+  const fencingToken = Date.now();
+
+  // v2.7 (floor row 8): SEAT-LEVEL path — the guarded decrement, the seat
+  // claim (explicit picks or best-available), the hold row and the ledger
+  // memo land in ONE transaction: a lost seat race rolls the decrement back
+  // with everything else (SEATS_TAKEN → the fan re-picks; never a leaked
+  // decrement, never a double-held seat). The unseated path below stays
+  // byte-for-byte the proven one — every existing drill rides it untouched.
+  if (isSeatedTier(order.tier_id)) {
+    class SoldOutSignal extends Error {}
+    const seatPicks = order.seat_ids_json ? (JSON.parse(order.seat_ids_json) as string[]) : undefined;
+    const tx = db.transaction(() => {
+      const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [order.qty, order.tier_id, order.qty]);
+      if (res.changes === 0) throw new SoldOutSignal();
+      const { claimed } = claimSeats({ tierId: order.tier_id, qty: order.qty, ref: holdId, seatIds: seatPicks });
+      db.run("UPDATE captcha SET used = 1 WHERE id = ?", [captcha.id]);
+      db.run("INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        [holdId, order.id, order.event_id, order.tier_id, order.qty, "ACTIVE", fencingToken, expiresAt, now()]);
+      db.run("UPDATE orders SET state = 'HELD', updated_at = ? WHERE id = ?", [now(), order.id]);
+      appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: order.id, seats: claimed.length ? claimed : Array.from({ length: order.qty }, (_, i) => `${order.tier_id}#${i + 1}`), expires_at: expiresAt });
+    });
+    try {
+      tx();
+    } catch (e) {
+      admitQueue(); // the failed attempt freed nothing at origin — refill admission (event-driven pump)
+      if (e instanceof SoldOutSignal) {
+        return { ok: false, code: "SOLD_OUT", message: "insufficient inventory — hold rejected, zero oversell invariant", status: 409 };
+      }
+      if (e instanceof SeatsError) {
+        const status = e.code === "SEATS_TAKEN" ? 409 : e.code === "SEATS_INVALID" ? 400 : 500;
+        return { ok: false, code: e.code, message: e.message, status };
+      }
+      throw e;
+    }
+    return { ok: true, order: orderView(order.id) };
+  }
+
   // atomic reserve — oversell impossible by construction (zero oversell, view 16)
   const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [order.qty, order.tier_id, order.qty]);
   if (res.changes === 0) {
@@ -239,9 +317,6 @@ export function holdSeats(
     return { ok: false, code: "SOLD_OUT", message: "insufficient inventory — hold rejected, zero oversell invariant", status: 409 };
   }
 
-  const holdId = `hold_${randomBytes(8).toString("hex")}`;
-  const expiresAt = new Date(Date.now() + HOLD_TTL_SECS * 1000).toISOString();
-  const fencingToken = Date.now();
   // (the original route body computed a rail quote here and discarded it —
   // pure function, no side effects; pricing happens at the intent step)
   const tx = db.transaction(() => {

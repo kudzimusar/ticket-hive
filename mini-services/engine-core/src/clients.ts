@@ -30,6 +30,7 @@ import { sandboxPay } from "./rails";
 import { appendEvent } from "./ledger";
 import { emitPartnerEvent } from "./partners";
 import type { AuthUser } from "./auth";
+import { claimSeats, releaseSeats } from "./seats";
 
 export const CORPORATE_MIN_QTY = 4;
 export const CORPORATE_MAX_QTY = 50;
@@ -181,11 +182,14 @@ export function createCorporateOrder(
       [orderId, correlationId, event.id, tier.id, qty, `corp:${client.id}`, user.id, now(), now()]);
     db.run("INSERT INTO holds (id, order_id, event_id, tier_id, qty, state, fencing_token, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
       [holdId, orderId, event.id, tier.id, qty, "ACTIVE", Date.now(), holdExpires, now()]);
+    // v2.7 (floor row 8): a corporate hold on a seated tier claims best-available
+    // seats in the same transaction — the invoice's rights carry real seats
+    const claimed = claimSeats({ tierId: tier.id, qty, ref: holdId }).claimed;
     db.run("INSERT INTO corporate_orders (id, order_id, client_id, event_id, tier_id, qty, invoice_number, po_number, terms_days, due_date, amount_minor, ccy, status, quote_json, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'INVOICED',?,?,?)",
       [corpId, orderId, client.id, event.id, tier.id, qty, invoiceNumber,
        params.po_number ? String(params.po_number).trim().slice(0, 60) : null,
        terms, new Date(dueMs).toISOString(), q.total, q.ccy, JSON.stringify({ lines: q.lines, total: q.total, ccy: q.ccy, market: q.market }), user.id, now()]);
-    appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: orderId, seats: Array.from({ length: qty }, (_, i) => `${tier.id}#${i + 1}`), expires_at: holdExpires });
+    appendEvent({ kind: "hold_placed", hold_id: holdId, order_id: orderId, seats: claimed.length ? claimed : Array.from({ length: qty }, (_, i) => `${tier.id}#${i + 1}`), expires_at: holdExpires });
   });
   try {
     tx();
@@ -265,6 +269,7 @@ export function cancelCorporateInvoice(user: AuthUser, corpId: string, params: {
     if (hold) {
       db.run("UPDATE holds SET state = 'EXPIRED' WHERE id = ?", [hold.id]);
       db.run("UPDATE tiers SET remaining = remaining + ? WHERE id = ?", [row.qty, row.tier_id]);
+      releaseSeats(hold.id); // v2.7 (row 8): the claimed seats return to FREE with the counter
       appendEvent({ kind: "hold_expired", hold_id: hold.id, reason_code: "CLIENT_CANCEL", qty: row.qty });
     }
     db.run("UPDATE orders SET state = 'EXPIRED', updated_at = ? WHERE id = ?", [now(), row.order_id]);

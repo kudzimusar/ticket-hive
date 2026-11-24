@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { motion } from "framer-motion";
 import {
-  ArrowUpRight, Clock, HandCoins, Loader2, QrCode as QrIcon, RefreshCcw, Tag, Ticket, WifiOff,
+  Armchair, ArrowUpRight, Clock, HandCoins, Loader2, QrCode as QrIcon, RefreshCcw, Tag, Ticket, WifiOff,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -150,6 +150,12 @@ function PassCard({
               <Ticket className="h-3.5 w-3.5 text-th-gold" aria-hidden />
               {display.holder_label} · {display.tier_id.replace(/^tier_/, "").replace(/_/g, " ")}
             </p>
+            {display.seat_label && (
+              <p className="flex items-center gap-1.5">
+                <Armchair className="h-3.5 w-3.5 text-th-gold" aria-hidden />
+                <span className="font-mono">{display.seat_label}</span>
+              </p>
+            )}
           </div>
           <div className="mt-3 flex gap-2 flex-wrap">
             <Button

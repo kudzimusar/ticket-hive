@@ -27,6 +27,9 @@ import { posReceipt, posSale as posSaleCore, posShiftClose, posShiftOpen, posShi
 import { approvePayout, listPayouts, payoutMetrics, preparePayout, PayoutError } from "./payout";
 import { checkOrderVelocity, fraudMetrics, fraudQueue, resolveReview } from "./fraud";
 import { DRILL_CATALOG, runDrill } from "./drills";
+// v2.7 (floor row 8): seat-level pick — the seats layer of the ONE order
+// state machine (interactive seat maps, seat-carrying rights)
+import { eventIsSeated, isSeatedTier, releaseSeats, seatConservation, seatMapForEvent, seedSeatsForEvent } from "./seats";
 // P2-S1 (view 32): the ONE order state machine — the web routes and the
 // conversational channels (channels.ts) share these exact functions.
 import {
@@ -137,6 +140,7 @@ function sweepExpired() {
     const tx = db.transaction(() => {
       db.run("UPDATE holds SET state = 'EXPIRED' WHERE id = ?", [hold.id]);
       db.run("UPDATE tiers SET remaining = remaining + ? WHERE id = ?", [hold.qty, hold.tier_id]);
+      releaseSeats(hold.id); // v2.7 (row 8): the claimed seats return to FREE with the counter
       appendEvent({ kind: "hold_expired", hold_id: hold.id, reason_code: "TTL", qty: hold.qty });
       if (hold.order_state === "HELD" || hold.order_state === "PAYMENT_PENDING") {
         db.run("UPDATE orders SET state = 'EXPIRED', updated_at = ? WHERE id = ?", [now(), hold.order_id]);
@@ -273,8 +277,18 @@ route("GET", "/api/events/:slug", ({ params }) => {
     ...evt,
     zones: zones.map((z) => ({ id: z.id, name: z.name })),
     venue_map: venueMap,
+    seat_level: eventIsSeated(row.id), // v2.7 (row 8): tiers carry per-seat rows → the fan picks seats on the map
     rails: railsForMarket(row.market).map((r) => ({ id: r.id, label: r.label, method: r.method, capture: r.capture })),
   });
+});
+
+/* -- v2.7 (floor row 8): the LIVE seat map — structured JSON map data with
+ * per-seat status, the fan-facing selection surface (and the drill's). -- */
+
+route("GET", "/api/events/:slug/seats", ({ params }) => {
+  const map = seatMapForEvent(params.slug);
+  if (!map) return err("NOT_FOUND", "no seat-level map for this event", 404);
+  return json(map);
 });
 
 /* -- captcha gate (view 12: hold is captcha-gated) -- */
@@ -315,6 +329,7 @@ route("POST", "/api/orders", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
   // P2-S1 (view 32): the web surface renders the ONE order state machine
   // (order-core.ts) — the conversational channels call the same functions.
+  // v2.7 (floor row 8): seat_ids rides from the web fan's map picks.
   const result = createOrder(user, {
     slug: body?.slug,
     tier_id: body?.tier_id,
@@ -322,6 +337,7 @@ route("POST", "/api/orders", ({ body, user }) => {
     device_token: body?.device_token,
     fingerprint: body?.fingerprint,
     promo_code: body?.promo_code ?? null,
+    seat_ids: Array.isArray(body?.seat_ids) ? body.seat_ids.map((s: unknown) => String(s)) : undefined,
   });
   if (!result.ok) return err(result.code, result.message, result.status);
   if (result.queued) {
@@ -872,9 +888,17 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
   const market = body?.market === "ZA" ? "ZA" : "ZW";
   const id = `evt_${randomBytes(4).toString("hex")}`;
   const startsAt = String(body?.starts_at ?? "2027-05-01T18:00:00+02:00");
-  const zonesIn: { name: string }[] = Array.isArray(body?.zones) && body.zones.length
-    ? body.zones.map((z: any) => ({ name: String(z?.name ?? "Main") }))
-    : [{ name: "Main" }];
+  // v2.7 (floor row 8): seat-level houses — when body.seat_level is true the
+  // venue map's seat geometry (per-zone rows/seats_per_row) derives REAL seat
+  // rows and the map IS the inventory: tier remaining == its seat count
+  const seatLevel = body?.seat_level === true && body?.venue_map_kind === "seated";
+  const zonesIn: { name: string; rows?: number; seats_per_row?: number }[] = Array.isArray(body?.zones) && body.zones.length
+    ? body.zones.map((z: any) => ({
+        name: String(z?.name ?? "Main"),
+        rows: Math.min(20, Math.max(1, Math.floor(Number(z?.rows ?? 8)))),
+        seats_per_row: Math.min(30, Math.max(1, Math.floor(Number(z?.seats_per_row ?? 12)))),
+      }))
+    : [{ name: "Main", ...(seatLevel ? { rows: 8, seats_per_row: 12 } : {}) }];
   const tiersIn: { name: string; zone?: string; price_minor: number; remaining: number; per_order_limit?: number }[] =
     Array.isArray(body?.tiers) && body.tiers.length
       ? body.tiers.map((t: any) => ({
@@ -892,9 +916,10 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
   const venueMap = {
     version: 1,
     kind: body?.venue_map_kind === "seated" ? "seated" : "ga",
+    ...(seatLevel ? { seat_level: true } : {}),
     sections: zonesIn.map((z, i) => ({
       id: `s${i + 1}`, name: z.name, kind: body?.venue_map_kind === "seated" ? "seated" : "ga",
-      ...(body?.venue_map_kind === "seated" ? { rows: 12, seats_per_row: 24 } : {}),
+      ...(body?.venue_map_kind === "seated" ? { rows: z.rows ?? 12, seats_per_row: z.seats_per_row ?? 24 } : {}),
       zone: z.name,
     })),
   };
@@ -913,6 +938,9 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
       db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,?)",
         [`tier_${randomBytes(3).toString("hex")}`, id, zoneIds[zoneIdx] ?? zoneIds[0], t.name, t.price_minor, t.remaining, t.remaining, t.per_order_limit ?? 4]);
     }
+    // v2.7 (row 8): the seat rows derive from the map — remaining == seat
+    // count per seated tier (seedSeatsForEvent sets both together)
+    if (seatLevel) seedSeatsForEvent(id, venueMap as Parameters<typeof seedSeatsForEvent>[1]);
   });
   tx();
   // Amendment 01: the event.published partner event — self-service event
@@ -996,6 +1024,12 @@ route("POST", "/api/promoter/allocations", ({ body, user }) => {
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(tierId, eventId) as any;
   if (!tier) return err("NOT_FOUND", "tier not found for this event", 404);
   if (!Number.isInteger(qty) || qty < 1) return err("VALIDATION", "qty must be a positive integer", 400);
+  // v2.7 (row 8) named residual: pooled allocations refuse on seat-level
+  // tiers — seating a pooled comp/holdback house is a later landing (the
+  // refusal is the honest answer; conservation is never approximated)
+  if (isSeatedTier(tierId)) {
+    return err("SEATS_INVALID", "seat-level houses don't take pooled allocations yet — comp pools ride GA houses (named residual, row 8)", 409);
+  }
   // guarded move out of saleable — same construction that makes oversell impossible
   const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [qty, tierId, qty]);
   if (res.changes === 0) {
@@ -1390,6 +1424,7 @@ route("GET", "/api/ops/stats", () => {
     .query("SELECT id, remaining FROM tiers WHERE remaining < 0")
     .all() as any[];
   const inventory = inventoryIntegrity();
+  const seats = seatConservation();
   return json({
     now: now(),
     orders: orderStates,
@@ -1397,6 +1432,7 @@ route("GET", "/api/ops/stats", () => {
     rails: rails.map((r) => ({ rail: r.rail, intents: r.intents, captures: r.captures, deduped_webhooks: r.deduped_webhooks, rejected_webhooks: r.rejected_webhooks, declines: r.declines })),
     passes: Object.fromEntries(rights.map((r) => [r.status, r.c])),
     gate: Object.fromEntries(scans.map((s) => [s.result, s.c])),
+    seats, // v2.7 (row 8): FREE == remaining per seated tier — the standing seat invariant
     ledger: { journal_len: invariants.details.journal_len, invariants },
     jobs: { ticks: jobsHeartbeat.ticks, last_tick_at: new Date(jobsHeartbeat.lastTickAt).toISOString(), alive: Date.now() - jobsHeartbeat.lastTickAt < 3000 },
     engine: {
@@ -1406,6 +1442,7 @@ route("GET", "/api/ops/stats", () => {
       per_token_limit: PER_TOKEN_LIMIT,
       negative_inventory_rows: tierIntegrity.length,
       holds_le_inventory: tierIntegrity.length === 0,
+      seat_conservation_ok: seats.conservation_ok, // v2.7: red indicator for the gate review / chaos day
       inventory_integrity: {
         tiers_checked: inventory.tiers_checked,
         violations: inventory.violations.length,

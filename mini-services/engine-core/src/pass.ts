@@ -5,6 +5,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { assignSeatsToOrder } from "./seats";
 
 export const ROTATION_WINDOW_SECS = 30;
 export const OFFLINE_VALIDITY_SECS = 600;
@@ -82,7 +83,11 @@ export function nextRotationIn(at: Date = new Date()): number {
   return ROTATION_WINDOW_SECS - (Math.floor(at.getTime() / 1000) % ROTATION_WINDOW_SECS);
 }
 
-/** Issue one admission right per ticket at PAID/ISSUED (view 13). */
+/** Issue one admission right per ticket at PAID/ISSUED (view 13).
+ * v2.7 (floor row 8): on a seated tier each issued right CLAIMS ITS SEAT —
+ * the order's held (or free — the POS shape) seats flip SOLD, one per right,
+ * and the right carries its seat_label. Runs inside the caller-owned
+ * capture transaction (web wall · POS · group per-holder — every issuer). */
 export function issueRights(orderId: string, eventId: string, tierId: string, qty: number, holderLabel: string): string[] {
   const rights: string[] = [];
   for (let i = 0; i < qty; i++) {
@@ -94,6 +99,7 @@ export function issueRights(orderId: string, eventId: string, tierId: string, qt
     invalidateCodeIndex(); // a new code exists this window — the index rebuilds on the next scan
     rights.push(id);
   }
+  assignSeatsToOrder(orderId, rights); // v2.7: the pass carries its seat
   return rights;
 }
 
@@ -139,6 +145,7 @@ export interface DisplayPass {
   event_id: string;
   tier_id: string;
   holder_label: string;
+  seat_label: string | null; // v2.7 (row 8): the pass carries its seat
   code: string;
   window_remaining: number;
   offline_expires_at: string;
@@ -149,13 +156,14 @@ export interface DisplayPass {
 export function displayFor(rightId: string): DisplayPass | null {
   const right = db
     .query("SELECT * FROM admission_rights WHERE id = ?")
-    .get(rightId) as { id: string; event_id: string; tier_id: string; holder_seed: string; status: string; holder_label: string; chain_count: number } | undefined;
+    .get(rightId) as { id: string; event_id: string; tier_id: string; holder_seed: string; status: string; holder_label: string; chain_count: number; seat_label: string | null } | undefined;
   if (!right) return null;
   return {
     right_id: right.id,
     event_id: right.event_id,
     tier_id: right.tier_id,
     holder_label: right.holder_label,
+    seat_label: right.seat_label ?? null, // v2.7 (row 8): the pass carries its seat
     code: displayCode(right.holder_seed),
     window_remaining: nextRotationIn(),
     offline_expires_at: offlineExpiresAt(),

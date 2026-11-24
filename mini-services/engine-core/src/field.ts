@@ -25,6 +25,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { db, now } from "./db";
 import { ISSUER_KEY, OFFLINE_VALIDITY_SECS, verifyCode } from "./pass";
 import { posSale } from "./pos";
+import { isSeatedTier } from "./seats";
 
 export const FIELD_CONFLICT_WINDOW_SECS = 120; // edge/sync.rs CONFLICT_WINDOW_SECS
 const MANIFEST_VALIDITY_HOURS = 6; // pass/manifest.rs test posture: event-length window
@@ -173,6 +174,12 @@ export function fieldBootstrap(eventId: string, lane: string, stewardId: string,
     if (floatRow && posSeats > floatRow.pos_seats) {
       const tier = db.query("SELECT id, name FROM tiers WHERE event_id = ? ORDER BY price_minor LIMIT 1").get(eventId) as { id: string; name: string } | undefined;
       if (tier) {
+        // v2.7 (row 8) named residual: the walk-up pool reservation rides
+        // unseated GA houses — a seat-level tier refuses (seating a pooled
+        // walk-up house is a later landing; the refusal is the honest answer)
+        if (isSeatedTier(tier.id)) {
+          throw new Error(`lane ${lane} walk-up pool: tier ${tier.name} is seat-level — pooled POS floats don't ride seated houses yet (named residual, row 8)`);
+        }
         const want = posSeats - floatRow.pos_seats;
         const res = db.run("UPDATE tiers SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", [want, tier.id, want]);
         if (res.changes === 1) {

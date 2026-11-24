@@ -121,7 +121,31 @@ export interface VenueMap {
 export interface EventDetail extends EventSummary {
   zones: { id: string; name: string }[];
   venue_map: VenueMap | null;
+  /** v2.7 (floor row 8): tiers carry per-seat rows — the fan picks seats
+   * on the interactive map (GET /api/events/:slug/seats for the live
+   * statuses). */
+  seat_level?: boolean;
   rails: { id: string; label: string; method: string; capture: string }[];
+}
+
+/* ---- v2.7 (floor row 8): the live seat map — structured JSON map data ---- */
+
+export interface SeatMapSection {
+  name: string;
+  tier_id: string;
+  tier_name: string;
+  price_minor: number;
+  per_order_limit: number;
+  remaining: number;
+  rows: { label: string; seats: { id: string; num: number; status: "FREE" | "HELD" | "SOLD" }[] }[];
+}
+
+export interface SeatMapResponse {
+  event_id: string;
+  slug: string;
+  seat_level: true;
+  sections: SeatMapSection[];
+  summary: { free: number; held: number; sold: number };
 }
 
 export interface QuoteLine {
@@ -164,7 +188,10 @@ export interface OrderView {
   hold: { id: string; expires_at: string; state: string } | null;
   intent: { id: string; rail: string; provider_txn_id: string; state: string; amount_minor: number; ccy: string } | null;
   payment_expires_at: string | null;
-  passes: { right_id: string; status: string; holder_label: string }[];
+  passes: { right_id: string; status: string; holder_label: string; seat_label?: string | null }[];
+  /** v2.7 (floor row 8): the order's seats — the picks/claims behind the
+   * hold (HELD) and the issued ones behind the rights (SOLD) */
+  seats?: { id: string; label: string; status: string }[];
   event: { slug: string; title: string; market: string; currency: string; venue: string; city: string; starts_at: string; cover: string };
   created_at: string;
   updated_at: string;
@@ -262,6 +289,8 @@ export interface DisplayPass {
   event_id: string;
   tier_id: string;
   holder_label: string;
+  /** v2.7 (floor row 8): the pass carries its seat ("Stalls · Row B · Seat 4") */
+  seat_label?: string | null;
   code: string;
   window_remaining: number;
   offline_expires_at: string;

@@ -1655,6 +1655,48 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.6 live: the artifact run log (Step 4 of 4 — one-click, evidence-filing generation for the four dated families)");
 }
 
+/* ---- additive migration (schema v2.7 — floor row 8, seat-level pick,
+ * 2026-11-24) ----
+ *
+ * The seats table: one row per physical seat on a SEATED tier (the venue_map
+ * flag `seat_level: true` derives them). tier.remaining stays the single
+ * guarded counter (the money-side invariant is unchanged); the seats are the
+ * per-seat display layer of that same inventory, and FREE seats == remaining
+ * is the conservation law seats.ts asserts everywhere it can drift. `ref`
+ * names the owning entity: a hold id while HELD, an admission-right id once
+ * SOLD. admission_rights gains seat_label (the pass carries its seat);
+ * orders gains seat_ids_json (the fan's explicit picks, bound at the atomic
+ * hold — never before).
+ */
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS seats (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id),
+      tier_id TEXT NOT NULL REFERENCES tiers(id),
+      section TEXT NOT NULL,
+      row_label TEXT NOT NULL,
+      seat_num INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'FREE' CHECK (status IN ('FREE','HELD','SOLD')),
+      ref TEXT,
+      UNIQUE (event_id, section, row_label, seat_num)
+    );
+    CREATE INDEX IF NOT EXISTS idx_seats_tier ON seats (tier_id, status);
+    CREATE INDEX IF NOT EXISTS idx_seats_ref ON seats (ref);
+  `);
+  const rightsCols = db.query("PRAGMA table_info(admission_rights)").all() as { name: string }[];
+  if (!rightsCols.some((c) => c.name === "seat_label")) {
+    db.run("ALTER TABLE admission_rights ADD COLUMN seat_label TEXT");
+    console.log("[migrate] admission_rights gains seat_label (schema v2.7 — the rotating pass carries its seat)");
+  }
+  const orderCols = db.query("PRAGMA table_info(orders)").all() as { name: string }[];
+  if (!orderCols.some((c) => c.name === "seat_ids_json")) {
+    db.run("ALTER TABLE orders ADD COLUMN seat_ids_json TEXT");
+    console.log("[migrate] orders gains seat_ids_json (schema v2.7 — the fan's explicit picks, bound at the hold)");
+  }
+  console.log("[migrate] schema v2.7 live: seats + seat-carrying rights (row 8 — interactive seat maps, seat-level selection)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)
