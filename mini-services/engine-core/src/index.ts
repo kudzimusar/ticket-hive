@@ -254,6 +254,15 @@ function extractParams(pathTemplate: string, pathname: string): Record<string, s
   return params;
 }
 
+/* -- back-of-house sign-in (2026-11-25): the staff gate validates an access
+ * token before any console surface renders (master plan view 14 S1 — auth +
+ * RBAC roles fan / promoter / staff / admin). Public by design: it reveals
+ * only the caller's own identity, never any platform data. */
+route("GET", "/api/auth/whoami", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "invalid or missing access token", 401);
+  return json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+});
+
 /* -- public discovery -- */
 
 route("GET", "/api/events", ({ url }) => {

@@ -4,6 +4,8 @@
  * URL-driven (`/?event=<slug>`) with server-fetched detail + all-in price
  * preview. Interactive layers (tabs, checkout, consoles) live in the AppShell
  * client component. One route, per the operating baseline.
+ * Surface separation (2026-11-25): `/?staff=1` opens the back-of-house
+ * staff gate — the public menu stays fan-only (TM benchmark).
  */
 
 import { AppShell } from "@/components/app-shell";
@@ -16,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ event?: string; claim?: string; group?: string; share?: string; t?: string }>;
+  searchParams: Promise<{ event?: string; claim?: string; group?: string; share?: string; t?: string; staff?: string }>;
 }) {
   const params = await searchParams;
   const slug = params.event?.trim() || null;
@@ -26,6 +28,9 @@ export default async function Home({
   const shareLink = params.group && params.share && params.t
     ? { orderId: params.group.trim(), shareId: params.share.trim(), token: params.t.trim() }
     : null;
+  // surface separation: `/?staff=1` — the back-of-house entry (the gate
+  // cleans the URL after handoff so a refresh lands back on the fan site)
+  const staffOpen = params.staff === "1";
 
   let initialEvents: EventSummary[] | null = null;
   let initialEvent: EventDetail | null = null;
@@ -60,6 +65,7 @@ export default async function Home({
       eventSlug={slug}
       initialClaimCode={claimCode}
       initialShareLink={shareLink}
+      initialStaffOpen={staffOpen}
     />
   );
 }
