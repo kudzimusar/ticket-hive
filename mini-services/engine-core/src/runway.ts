@@ -40,7 +40,7 @@ export const RUNWAY = {
   steps: [
     {
       id: "S1", title: "Unblock round — re-verification + re-deploy evidence", status: "done",
-      note: "deploy-ready evidence at HEAD; the re-deploy (generation page) + the GitLab PAT push are owner-side one-commands",
+      note: "deploy-ready evidence at HEAD; the GitLab PAT push LANDED 2026-11-24 (the 11-commit stack on the mirror, CI green); the re-deploy (generation page) remains the owner-side one-command",
       evidence: "platform/ops/reports/verify-tree-2026-11-25.md",
     },
     {
