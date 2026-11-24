@@ -6,7 +6,7 @@ import { ThemeProvider } from "@/components/theme/theme-provider";
 export const metadata: Metadata = {
   title: "TicketHive — Where Africa Gathers | Phase 2 Open · Home v3",
   description:
-    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 CLOSED at the exit review (Nov 22, 2026, 311 days early): 4/4 exit criteria, 3/3 go-lives, 8/8 lighthouses GREEN. Phase 2 is open with home page v3 past the Ticketmaster benchmark: Kenya, Nigeria, Ghana + WhatsApp/USSD ordering + resale.",
+    "TicketHive is Africa's live-events operating system: discovery, all-in pricing, server-authoritative holds, mobile-money-to-card payments and rotating offline passes — engineered for Zimbabwe + South Africa. Phase 1 CLOSED at the exit review (Nov 22, 2026, 311 days early): 4/4 exit criteria, 3/3 go-lives, 8/8 lighthouses GREEN. Phase 2 is open with home page v3 at the global standard for ticketing: Kenya, Nigeria, Ghana + WhatsApp/USSD ordering + resale.",
   keywords: [
     "TicketHive",
     "ticketing",

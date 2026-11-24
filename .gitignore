@@ -64,3 +64,8 @@ db/*.db
 mini-services/engine-core/data/
 platform/remotes/
 /upload/
+
+# R5 audit refresh 2026-11-24: runtime files never track — the .env (initial-
+# commit legacy holding only the local SQLite path) and the dev PID file
+# untracked in-pass; .env* is covered by the rule above.
+.zscripts/*.pid

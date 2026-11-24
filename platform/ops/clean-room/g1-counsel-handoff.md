@@ -1,6 +1,6 @@
 # G1 counsel kickoff — handoff bundle
 
-**Status:** READY FOR KICKOFF · staged 2026-11-21 · Build side → Counsel
+**Status:** READY FOR KICKOFF · staged 2026-11-21 · audit input refreshed **2026-11-24** (pre-Phase-0 opening pass) · Build side → Counsel
 **Gate:** G1 — Legal & clean-room (master plan view 24) · closes W5–6 (Jan 4–17, 2027)
 **Kickoff window:** W1–2 (Dec 1–14, 2026) — founder action
 
@@ -13,7 +13,7 @@ G1 closes on **three deliverables, all counsel-owned**:
 
 | # | Deliverable | Input in this bundle | Status |
 |---|---|---|---|
-| 1 | **Clean-room program approval** | Repo hygiene audit (PASS, 2026-11-20) + tree policy | Awaiting review |
+| 1 | **Clean-room program approval** | Repo hygiene audit (**PASS, 2026-11-24 refresh** — 488-file tree, the full runway delta classified; supersedes the 11-20 file) + tree policy | Awaiting review |
 | 2 | **Teardown target matrix sign-off** | Draft matrix (this bundle, §3) | Awaiting sign-off |
 | 3 | **Pass FTO memo** | FTO review item (matrix §5) — rotating entry codes | Awaiting analysis |
 
@@ -25,7 +25,8 @@ packs (`platform/ops/psp-agreements/`) target **legal review by Dec 18,
 
 | Document | Path | What it is |
 |---|---|---|
-| Repo hygiene audit | `platform/ops/clean-room/audit-2026-11-20.md` | Full-tree R5 audit: 214 files classified, method reproducible, 4 findings remediated same-day, verdict PASS |
+| Repo hygiene audit (**current**) | `platform/ops/clean-room/audit-2026-11-24.md` | Full-tree R5 refresh: **488 files classified** (the 4-step runway + v2.4 + V6 delta), method reproducible, 4 findings (3 remediated in-pass, 1 discipline note), verdict PASS |
+| Repo hygiene audit (first) | `platform/ops/clean-room/audit-2026-11-20.md` | The original 214-file baseline audit — retained in the evidence record; superseded by the 2026-11-24 refresh |
 | Teardown target matrix | `platform/ops/clean-room/teardown-target-matrix.md` | The defined clean-room scope: what was studied vs. how it is re-expressed, prohibited classes, enforcement, sign-off block |
 | **Pass FTO tech brief** | `platform/ops/clean-room/pass-fto-tech-brief.md` | The rotating-code construction documented for the FTO memo (deliverable 3): exact math from `pass/` source, claim-chart distinctions, WCAG contingency, source map — no Rust reading required |
 | Governing rules | `RULES.md` | Founder directives R1–R7 (R5 = clean-room floor; R7 = plan-is-the-floor + proof rule, added 2026-11-21) |
