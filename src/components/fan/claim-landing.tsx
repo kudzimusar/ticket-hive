@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { motion } from "framer-motion";
 import {
-  AlertCircle, Armchair, ArrowRight, Loader2, MessageCircle, QrCode, RefreshCcw,
+  AlertCircle, Armchair, ArrowRight, ArrowUpRight, Loader2, MessageCircle, QrCode, RefreshCcw,
   Search, ShieldCheck, Smartphone, TicketCheck, WifiOff,
 } from "lucide-react";
 
@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { HiveMark } from "@/components/brand/logo";
 import { ClaimCodeField } from "@/components/fan/claim-code-field";
+import { WalletDialog } from "@/components/fan/wallet-dialog";
 import { EngineError, engineFetch, fmtDate, fmtMinor, type DisplayPass, type OrderView } from "@/lib/engine";
 import { normalizeClaimCode, normalizeClaimPhone } from "@/lib/claim-code";
 
@@ -93,10 +94,11 @@ function errorCopy(e: EngineError): { title: string; body: string } {
 
 /* ---------------- the live rotating wallet card (view 13) ---------------- */
 
-function LandingPassCard({ pass, index }: { pass: ClaimPass; index: number }) {
+function LandingPassCard({ pass, index, eventTitle }: { pass: ClaimPass; index: number; eventTitle: string }) {
   const [display, setDisplay] = useState(pass.display);
   const [remaining, setRemaining] = useState(pass.display.window_remaining);
   const [qr, setQr] = useState<string | null>(null);
+  const [walletOpen, setWalletOpen] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -185,6 +187,23 @@ function LandingPassCard({ pass, index }: { pass: ClaimPass; index: number }) {
         >
           <RefreshCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Refresh code
         </Button>
+        {display.status === "ACTIVE" && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2.5 ml-0 sm:ml-2 border-th-gold-fill/50 text-th-gold hover:bg-th-gold-fill/10"
+            onClick={() => setWalletOpen(true)}
+            title="Server-generated .pkpass + Save-to-Google-Wallet link — web-first, no store app needed"
+          >
+            <ArrowUpRight className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Add to wallet
+          </Button>
+        )}
+        <WalletDialog
+          pass={display}
+          eventTitle={eventTitle}
+          open={walletOpen}
+          onOpenChange={setWalletOpen}
+        />
       </div>
     </motion.li>
   );
@@ -394,7 +413,7 @@ export function ClaimLanding({
 
               <ul className="mt-4 space-y-3">
                 {result.passes.map((p, i) => (
-                  <LandingPassCard key={p.right_id} pass={p} index={i} />
+                  <LandingPassCard key={p.right_id} pass={p} index={i} eventTitle={order.event.title} />
                 ))}
               </ul>
 

@@ -1697,6 +1697,29 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.7 live: seats + seat-carrying rights (row 8 — interactive seat maps, seat-level selection)");
 }
 
+/* ---- additive migration (schema v2.8 — floor row 30, wallet passes
+ * web-first, 2026-11-24) ----
+ *
+ * The Apple pass-update web-service registration table: which device holds
+ * which pass (serial == admission right id), its push token, and when it
+ * registered — the row behind POST/GET/DELETE /api/wallet/v1/devices/…
+ * (the real Apple Wallet contract). Purely operational state, never
+ * financial — deliberately NOT ledger events (R3). */
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS wallet_registrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id TEXT NOT NULL,
+      pass_type_id TEXT NOT NULL,
+      right_id TEXT NOT NULL,
+      push_token TEXT,
+      registered_at TEXT NOT NULL,
+      UNIQUE (device_id, right_id)
+    );
+  `);
+  console.log("[migrate] schema v2.8 live: wallet_registrations (row 30 — wallet passes web-first, the Apple web-service contract)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

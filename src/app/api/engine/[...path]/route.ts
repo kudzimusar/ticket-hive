@@ -58,11 +58,22 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
       signal: AbortSignal.timeout(20_000),
     });
     const contentType = res.headers.get("content-type") ?? "application/json";
-    const payload = await res.text();
-    return new NextResponse(payload, {
-      status: res.status,
-      headers: { "content-type": contentType, "cache-control": "no-store" },
-    });
+    // Binary pass-through (floor row 30, found live in the wallet E2E
+    // 2026-11-24): `res.text()` UTF-8-decodes the body — fine for JSON, but
+    // it CORRUPTS binary responses (the .pkpass zip arrived through this
+    // proxy with replacement bytes and a broken central directory). Binary
+    // content types ride an ArrayBuffer untouched; text keeps the string
+    // path. The attachment filename rides along (content-disposition).
+    const isTextual = /^(text\/|application\/(json|xml|javascript|x-yaml|toml))/i.test(contentType);
+    const responseHeaders: Record<string, string> = { "content-type": contentType, "cache-control": "no-store" };
+    const disposition = res.headers.get("content-disposition");
+    if (disposition) responseHeaders["content-disposition"] = disposition;
+    if (isTextual) {
+      const payload = await res.text();
+      return new NextResponse(payload, { status: res.status, headers: responseHeaders });
+    }
+    const payload = await res.arrayBuffer();
+    return new NextResponse(payload, { status: res.status, headers: responseHeaders });
   } catch (e) {
     const message =
       e instanceof Error && e.name === "TimeoutError"

@@ -87,6 +87,13 @@ import { recordDecision, runwayState } from "./runway";
 // pack). Live engine data → dated markdown pack filed under
 // platform/ops/reports/ → append-only artifact_runs row (schema v2.6).
 import { latestArtifactRun, runArtifact } from "./artifacts";
+// Floor row 30 (V6 memo §3, 2026-11-24): wallet passes web-first — the
+// server-generated .pkpass + Save-to-Google-Wallet link + the Apple
+// pass-update web-service contract, all from live engine data.
+import {
+  buildGoogleSaveLink, buildPkpass, changedSerials, registerWalletDevice,
+  unregisterWalletDevice, verifyPassToken, walletStatus, WalletRefusal,
+} from "./wallet";
 import type { AuthUser } from "./auth";
 
 const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
@@ -524,6 +531,81 @@ route("POST", "/api/passes/:id/revoke", ({ params, body, user }) => {
   const id = params.id;
   const ok = revokeRight(id, body?.reason ?? "ops");
   return ok ? json({ revoked: id }) : err("NOT_FOUND", "active pass not found", 404);
+});
+
+/* -- wallet passes (floor row 30 — V6 memo §3: web-first, no store app in
+ * the path; live-data generation, fail-closed on non-ACTIVE rights) -- */
+
+route("GET", "/api/wallet/status", () => json(walletStatus()));
+
+const pkpassResponse = (rightId: string) => {
+  const p = buildPkpass(rightId);
+  return new Response(new Uint8Array(p.bytes), {
+    headers: {
+      "content-type": "application/vnd.apple.pkpass",
+      "content-disposition": `attachment; filename="tickethive-${rightId.slice(-8)}.pkpass"`,
+      "content-length": String(p.bytes.length),
+    },
+  });
+};
+
+route("GET", "/api/passes/:id/wallet/apple", ({ params }) => {
+  try {
+    return pkpassResponse(params.id);
+  } catch (e) {
+    if (e instanceof WalletRefusal) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("GET", "/api/passes/:id/wallet/google", ({ params }) => {
+  try {
+    const g = buildGoogleSaveLink(params.id);
+    return json({
+      url: g.url,
+      expires_at: g.expiresAt,
+      rehearsal: true,
+      note: "ES256-signed save link on rehearsal material — production issuance lands with the V6 GO (issuer account owner-side)",
+    });
+  } catch (e) {
+    if (e instanceof WalletRefusal) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+/* Apple pass-update web service — the real contract (auth per-right via
+ * the `ApplePass <token>` header, the deterministic KMS-derived token). */
+
+route("POST", "/api/wallet/v1/devices/:device_id/registrations/:pass_type/:serial", async ({ params, req, body }) => {
+  const serial = params.serial;
+  if (!verifyPassToken(serial, req.headers.get("authorization"))) return err("UNAUTHORIZED", "ApplePass token invalid", 401);
+  registerWalletDevice(params.device_id, params.pass_type, serial, body?.pushToken ? String(body.pushToken) : null);
+  return json({ device_id: params.device_id, registered: serial }, 200);
+});
+
+route("GET", "/api/wallet/v1/devices/:device_id/registrations/:pass_type", ({ params, url, req }) => {
+  const regs = db.query("SELECT right_id FROM wallet_registrations WHERE device_id = ?").all(params.device_id) as { right_id: string }[];
+  const token = req.headers.get("authorization")?.replace(/^ApplePass\s+/i, "").trim() ?? "";
+  const authed = regs.some((r) => verifyPassToken(r.right_id, `ApplePass ${token}`));
+  if (!authed) return err("UNAUTHORIZED", "ApplePass token invalid", 401);
+  const current = (url.searchParams.get("passesCurrent") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return json({ lastUpdated: now(), serialNumbers: changedSerials(params.device_id, current) });
+});
+
+route("DELETE", "/api/wallet/v1/devices/:device_id/registrations/:pass_type/:serial", ({ params, req }) => {
+  if (!verifyPassToken(params.serial, req.headers.get("authorization"))) return err("UNAUTHORIZED", "ApplePass token invalid", 401);
+  const removed = unregisterWalletDevice(params.device_id, params.serial);
+  return json({ device_id: params.device_id, unregistered: params.serial, removed }, 200);
+});
+
+route("GET", "/api/wallet/v1/passes/:pass_type/:serial", ({ params, req }) => {
+  if (!verifyPassToken(params.serial, req.headers.get("authorization"))) return err("UNAUTHORIZED", "ApplePass token invalid", 401);
+  try {
+    return pkpassResponse(params.serial);
+  } catch (e) {
+    if (e instanceof WalletRefusal) return err(e.code, e.message, e.status);
+    throw e;
+  }
 });
 
 /* -- conversational channels (P2-S1 — WhatsApp Cloud API + USSD, view 32) -- */

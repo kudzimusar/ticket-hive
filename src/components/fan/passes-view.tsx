@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { SellPassDialog } from "@/components/resale/resale-market";
+import { WalletDialog } from "@/components/fan/wallet-dialog";
 import { engineFetch, fmtMinor, type DisplayPass, type OrderView, type ResaleListing } from "@/lib/engine";
 
 function PassCard({
@@ -27,6 +28,7 @@ function PassCard({
   listing,
   onSell,
   onCancelListing,
+  onAddWallet,
   cancelling,
 }: {
   pass: DisplayPass;
@@ -34,6 +36,7 @@ function PassCard({
   listing?: ResaleListing;
   onSell?: (tierId: string) => void;
   onCancelListing?: (listing: ResaleListing) => void;
+  onAddWallet?: (pass: DisplayPass, eventTitle: string) => void;
   cancelling?: string | null;
 }) {
   const [display, setDisplay] = useState<DisplayPass>(pass);
@@ -166,15 +169,21 @@ function PassCard({
             >
               <RefreshCcw className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Refresh code
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-th-line text-th-ghost cursor-not-allowed"
-              disabled
-              title="Save-to-Google-Wallet / Apple .pkpass links ship with the V6 TWA store build — founder GO pending (decision memo 2026-11-24)"
-            >
-              <ArrowUpRight className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Add to wallet
-            </Button>
+            {/* Floor row 30 (V6 memo §3): the wallet generators are LIVE — a
+ *              signed .pkpass + an ES256 save-to-wallet link, generated from
+ *              this pass's live code/seat. Non-ACTIVE passes hide it (the
+ *              engine refuses them fail-closed anyway). */}
+            {display.status === "ACTIVE" && onAddWallet && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-th-gold-fill/50 text-th-gold hover:bg-th-gold-fill/10"
+                onClick={() => onAddWallet(display, event.title)}
+                title="Server-generated .pkpass + Save-to-Google-Wallet link — web-first, no store app needed"
+              >
+                <ArrowUpRight className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Add to wallet
+              </Button>
+            )}
             {/* P2-S2: the resale surface — a listed pass shows its listing state
  *              (fail-closed while on the market); an unlisted ACTIVE pass can
  *              list at ≤ face (the anti-scalper cap) */}
@@ -223,6 +232,8 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
   const [myListings, setMyListings] = useState<ResaleListing[]>([]);
   const [selling, setSelling] = useState<{ rightId: string; eventTitle: string; tierName: string; faceMinor: number; ccy: string } | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  // Floor row 30: the wallet-pass dialog target (live .pkpass + save link)
+  const [wallet, setWallet] = useState<{ pass: DisplayPass; eventTitle: string } | null>(null);
 
   const loadListings = useCallback(async () => {
     try {
@@ -323,6 +334,7 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
               listing={myListings.find((l) => l.right_id === p.right_id)}
               onSell={(tierId) => void openSell(p.right_id, order.event, tierId)}
               onCancelListing={(l) => void cancelListing(l)}
+              onAddWallet={(pass, eventTitle) => setWallet({ pass, eventTitle })}
               cancelling={cancelling}
             />
           ))}
@@ -364,6 +376,15 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
           onListed={() => void loadListings()}
         />
       )}
+
+      {wallet && (
+        <WalletDialog
+          pass={wallet.pass}
+          eventTitle={wallet.eventTitle}
+          open
+          onOpenChange={(o) => { if (!o) setWallet(null); }}
+        />
+      )}
     </div>
   );
 }
@@ -374,6 +395,7 @@ function PassCardLoader({
   listing,
   onSell,
   onCancelListing,
+  onAddWallet,
   cancelling,
 }: {
   rightId: string;
@@ -381,6 +403,7 @@ function PassCardLoader({
   listing?: ResaleListing;
   onSell?: (tierId: string) => void;
   onCancelListing?: (listing: ResaleListing) => void;
+  onAddWallet?: (pass: DisplayPass, eventTitle: string) => void;
   cancelling?: string | null;
 }) {
   const [pass, setPass] = useState<DisplayPass | null>(null);
@@ -399,5 +422,5 @@ function PassCardLoader({
       </div>
     );
   }
-  return <PassCard pass={pass} event={event} listing={listing} onSell={onSell} onCancelListing={onCancelListing} cancelling={cancelling} />;
+  return <PassCard pass={pass} event={event} listing={listing} onSell={onSell} onCancelListing={onCancelListing} onAddWallet={onAddWallet} cancelling={cancelling} />;
 }

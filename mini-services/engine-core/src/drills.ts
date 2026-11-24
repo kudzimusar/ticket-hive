@@ -22,6 +22,9 @@ import { settlementExactness, settlementSheet } from "./settlement";
 import { payoutMetrics } from "./payout";
 import { bps, VAT_BPS, type Market, type RailId } from "./pricing";
 import { displayCode, displayFor, OFFLINE_VALIDITY_SECS, ROTATION_WINDOW_SECS, verifyCode } from "./pass";
+import {
+  APPLE_PASS_TYPE, GOOGLE_ISSUER_ID, readZip, verifyGoogleJwt, verifyPkpassSignature,
+} from "./wallet";
 import { releaseSeats, seatConservation, seedSeatsForEvent } from "./seats";
 import { buildWhatsAppPayload, signWhatsAppPayload, USSD_GATEWAY_KEY } from "./channels";
 import { canonicalRecords, FieldDevice, verifyAdmissionManifest, type BootstrapResponse, type FieldRecord, type SignedBatch } from "./field";
@@ -189,9 +192,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "sprint",
   },
+  {
+    id: "P2V1",
+    name: "Wallet passes drill — server-generated .pkpass + Save-to-Google-Wallet links, web-first at sprint depth",
+    runbook: "platform/ops/runbooks/wallet-passes-runbook.md",
+    description:
+      "THE .PKPASS (real package: pass.json + manifest.json SHA1-per-file + DETACHED CMS signature + the reproducible brand images; signature VERIFIES, manifest hashes EXACT, the QR carries the LIVE rotating code, the pass carries event/venue/tier/SEAT/holder from live tables, expires with the 10-minute offline validity — minutes, not months, view 13) → THE GOOGLE LINK (ES256-signed savetowallet JWT, signature verifies against the rehearsal key, aud google, the eventTicketObject carries the same live code + seat + validity interval, class reviewStatus honestly UNDER_REVIEW) → THE APPLE WEB SERVICE (the real contract: device registration 200 / wrong ApplePass token 401 / latest-pass regeneration with the CURRENT code and a LATER expiry / changed-serials semantics / unregister) → FAIL-CLOSED HONESTY (a REVOKED right refuses both generators 409; a pass listed for resale carries the fail-closed marketplace note in BOTH formats) → THE CREDENTIAL (the .pkpass QR code scanned at the gate ADMITS — the wallet pass IS the pass) → invariants + conservation + three-way recon green at rest",
+    gate: "G7",
+    cadence: "sprint",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1" | "P2V1";
 
 export interface DrillStep {
   name: string;
@@ -3779,6 +3791,211 @@ async function drillP2M1(rec: Recorder, runId: string): Promise<string> {
   return "seat-level pick at sprint depth — the seated house (map IS the inventory) · the live map API (sections/rows/per-seat status, detail declares seat_level) · the explicit pick held ATOMICALLY (decrement + claim + hold + real-seat memo in one tx) · the race refused 409 SEATS_TAKEN with zero side effects · capture flipping seats SOLD with seat-carrying rights · channel parity (pick-less orders claim deterministic best-available) · the seated pass ADMITTING at the gate · TTL release returning seats with the counter · invariants + capacity + seat conservation + recon green";
 }
 
+/* ---------------- P2V1: wallet passes (floor row 30 — V6 memo §3 web-first, schema v2.8) ---------------- */
+
+async function drillP2V1(rec: Recorder, runId: string): Promise<string> {
+  const stamp = runId.slice(4, 10);
+  // THE WALLET FIXTURE: a small seated house (row-8 parity — the wallet pass
+  // must carry its seat exactly like the web pass does)
+  const eventId = `evt_drill_p2v1_${stamp}`;
+  const slug = `drill-p2v1-${stamp}`;
+  const zoneId = `z_p2v1_${stamp}`;
+  const tierId = `t_p2v1_${stamp}`;
+  const venueMap = {
+    version: 1,
+    kind: "seated",
+    seat_level: true,
+    sections: [{ id: "s1", name: "Stalls", kind: "seated", rows: 2, seats_per_row: 4, zone: "Stalls" }],
+  };
+  db.run(
+    `INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status, venue_map_json)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [eventId, slug, "G7 Drill — P2V1 Wallet House (sandbox fixture)", "drill", "Harare", "ZW", "ZW", "Reprieve Theatre (drill)", "2027-06-01T18:00:00+02:00", "TicketHive Ops Drill", "/events/art-jazz.png", "Wallet-pass drill fixture — not a public event.", "USD", "DRILL", JSON.stringify(venueMap)],
+  );
+  db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, eventId, "Stalls"]);
+  db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,4)",
+    [tierId, eventId, zoneId, "Stalls", 3000, 8, 8]);
+  seedSeatsForEvent(eventId, venueMap as Parameters<typeof seedSeatsForEvent>[1]);
+
+  const rightSeed = (id: string) =>
+    db.query("SELECT holder_seed, seat_label, holder_label, status FROM admission_rights WHERE id = ?").get(id) as
+      { holder_seed: string; seat_label: string | null; holder_label: string; status: string };
+
+  let rights: string[] = [];
+  let orderJson = "";
+  await rec.step("FIXTURE + PAID ORDER — the seated wallet house: three explicit picks, paynow capture, three seat-carrying rights", async () => {
+    const map = await call("GET", `/api/events/${slug}/seats`);
+    const picks = (map.data?.sections?.[0]?.rows?.[0]?.seats ?? []).slice(0, 3).map((s: any) => s.id);
+    const o = await call("POST", "/api/orders", { body: { slug, tier_id: tierId, seat_ids: picks, device_token: `p2v1-${stamp}` }, actor: "fan" });
+    assert(o.status === 201, `order=${o.status}: ${o.data?.message}`);
+    orderJson = o.data.order.order_id;
+    const cap = await solveCaptcha();
+    const h = await call("POST", "/api/holds", { body: { order_id: orderJson, ...cap }, actor: "fan" });
+    assert(h.status === 201, `hold=${h.status}: ${h.data?.message}`);
+    const { orderView, captured } = await payOrder(orderJson, "paynow");
+    rights = (orderView?.passes ?? []).map((p: any) => p.right_id);
+    assert(
+      captured && rights.length === 3 && rights.every((r) => rightSeed(r).seat_label?.startsWith("Stalls · Row A")),
+      `captured=${captured} rights=${rights.length} seats=${rights.map((r) => rightSeed(r).seat_label).join(",")}`,
+      "the paid order issues three ACTIVE rights (Stalls · Row A · Seats 1–3) — the exact live-table base the wallet generators must read",
+    );
+    return "";
+  });
+
+  let pk1: { code: string; exp: number; token: string } = { code: "", exp: 0, token: "" };
+  await rec.step("THE .PKPASS — real package: manifest SHA1-per-file EXACT, DETACHED CMS signature VERIFIES, live code + seat + expiry from live tables", async () => {
+    const res = await fetch(`http://localhost:${PORT}/api/passes/${rights[0]}/wallet/apple`);
+    const ct = res.headers.get("content-type") ?? "";
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert(res.status === 200 && ct.startsWith("application/vnd.apple.pkpass"), `status=${res.status} ct=${ct}`);
+    const entries = readZip(bytes);
+    const names = [...entries.keys()].sort();
+    assert(
+      ["icon.png", "icon@2x.png", "logo.png", "logo@2x.png", "manifest.json", "pass.json", "signature"].every((n) => names.includes(n)),
+      `zip entries: ${names.join(", ")}`,
+    );
+    const manifest = JSON.parse(entries.get("manifest.json")!.toString("utf8"));
+    // Apple's manifest contract: SHA1 over every file except manifest.json + signature
+    for (const name of ["pass.json", "icon.png", "icon@2x.png", "logo.png", "logo@2x.png"]) {
+      const sha = createHash("sha1").update(entries.get(name)!).digest("hex");
+      assert(sha === manifest[name], `manifest sha1 mismatch for ${name}: ${sha} != ${manifest[name]}`);
+    }
+    assert(verifyPkpassSignature(entries.get("signature")!, entries.get("manifest.json")!), "signature failed openssl CMS verification");
+    const pass = JSON.parse(entries.get("pass.json")!.toString("utf8"));
+    const seed = rightSeed(rights[0]);
+    const exp = Date.parse(pass.expirationDate);
+    assert(
+      pass.formatVersion === 1 && pass.serialNumber === rights[0] && pass.passTypeIdentifier === APPLE_PASS_TYPE &&
+        pass.barcodes?.[0]?.message === displayCode(seed.holder_seed) && pass.barcodes?.[0]?.altText === displayCode(seed.holder_seed) &&
+        pass.barcodes?.[0]?.format === "QR" &&
+        pass.eventTicket?.primaryFields?.[0]?.value === "G7 Drill — P2V1 Wallet House (sandbox fixture)" &&
+        pass.eventTicket?.secondaryFields?.[0]?.value === "Reprieve Theatre (drill) — Harare" &&
+        pass.eventTicket?.auxiliaryFields?.find((f: any) => f.key === "seat")?.value === seed.seat_label &&
+        typeof pass.webServiceURL === "string" && pass.webServiceURL.includes("/api/engine/wallet/v1") &&
+        typeof pass.authenticationToken === "string" && pass.authenticationToken.length >= 16 &&
+        Date.now() < exp && exp <= Date.now() + (OFFLINE_VALIDITY_SECS + 15) * 1000,
+      `serial=${pass.serialNumber} code=${pass.barcodes?.[0]?.message}/${displayCode(seed.holder_seed)} seat=${pass.eventTicket?.auxiliaryFields?.find((f: any) => f.key === "seat")?.value} exp=${pass.expirationDate}`,
+      `the .pkpass is REAL: 7 entries, manifest SHA1 EXACT per file, the detached CMS signature verifies (openssl), the QR carries the LIVE rotating code, the pass carries event/venue/tier/SEAT/holder from live tables and expires with the ${Math.floor(OFFLINE_VALIDITY_SECS / 60)}-minute offline validity — minutes, not months (view 13)`,
+    );
+    pk1 = { code: pass.barcodes[0].message, exp, token: pass.authenticationToken };
+    return "";
+  });
+
+  await rec.step("THE GOOGLE LINK — ES256 savetowallet JWT: signature verifies, live code + parsed seat + validity interval, class honestly UNDER_REVIEW", async () => {
+    const g = await call("GET", `/api/passes/${rights[1]}/wallet/google`);
+    assert(g.status === 200 && String(g.data?.url ?? "").startsWith("https://pay.google.com/gp/v/save/"), `status=${g.status} url=${String(g.data?.url).slice(0, 40)}`);
+    const jwt = String(g.data.url).split("/save/")[1];
+    const { valid, claims } = verifyGoogleJwt(jwt);
+    const seed = rightSeed(rights[1]);
+    const obj = (claims as any)?.payload?.eventTicketObjects?.[0];
+    const cls = (claims as any)?.payload?.eventTicketClasses?.[0];
+    const end = Date.parse(obj?.validityTimeIntervals?.[0]?.end);
+    assert(
+      valid && claims?.aud === "google" && claims?.typ === "savetowallet" && claims?.iss === GOOGLE_ISSUER_ID &&
+        obj?.barcode?.value === displayCode(seed.holder_seed) && obj?.barcode?.type === "QR_CODE" &&
+        obj?.seats?.section === "Stalls" && obj?.seats?.row === "A" && obj?.seats?.seat === "2" &&
+        obj?.ticketHolderName === seed.holder_label && obj?.event?.name === "G7 Drill — P2V1 Wallet House (sandbox fixture)" &&
+        String(obj?.id ?? "").startsWith(`${GOOGLE_ISSUER_ID}.`) && String(obj?.classId ?? "").startsWith(`${GOOGLE_ISSUER_ID}.`) &&
+        cls?.reviewStatus === "UNDER_REVIEW" && Date.now() < end && end <= Date.now() + (OFFLINE_VALIDITY_SECS + 15) * 1000,
+      `valid=${valid} aud=${claims?.aud} code=${obj?.barcode?.value}/${displayCode(seed.holder_seed)} seats=${JSON.stringify(obj?.seats)} review=${cls?.reviewStatus}`,
+      `the save link is a REAL ES256-signed JWT (verified against the rehearsal public key): aud google · typ savetowallet · the eventTicketObject carries the same LIVE code, the parsed seat (section/row/seat), the 10-minute validity interval, and the class states reviewStatus UNDER_REVIEW — the honest un-reviewed-issuer posture`,
+    );
+    return "";
+  });
+
+  await rec.step("THE APPLE WEB SERVICE — the real update contract: register 200 · wrong token 401 · latest-pass regenerates with the CURRENT code · changed-serials semantics · unregister", async () => {
+    const dev = `dev_p2v1_${stamp}`;
+    const token = pk1.token;
+    const reg = await call("POST", `/api/wallet/v1/devices/${dev}/registrations/${APPLE_PASS_TYPE}/${rights[0]}`, {
+      body: { pushToken: `apns-${stamp}` }, headers: { authorization: `ApplePass ${token}` },
+    });
+    const wrong = await call("POST", `/api/wallet/v1/devices/${dev}/registrations/${APPLE_PASS_TYPE}/${rights[0]}`, {
+      headers: { authorization: "ApplePass deadbeefdeadbeef" },
+    });
+    const regRow = db.query("SELECT right_id, push_token FROM wallet_registrations WHERE device_id = ?").get(dev) as { right_id: string; push_token: string } | undefined;
+    // latest-pass: the pull-refresh path a push would drive
+    const freshRes = await fetch(`http://localhost:${PORT}/api/wallet/v1/passes/${APPLE_PASS_TYPE}/${rights[0]}`, { headers: { authorization: `ApplePass ${token}` } });
+    const unauth = await fetch(`http://localhost:${PORT}/api/wallet/v1/passes/${APPLE_PASS_TYPE}/${rights[0]}`);
+    const freshEntries = readZip(Buffer.from(await freshRes.arrayBuffer()));
+    const freshPass = JSON.parse(freshEntries.get("pass.json")!.toString("utf8"));
+    const seed = rightSeed(rights[0]);
+    const freshExp = Date.parse(freshPass.expirationDate);
+    // changed-serials: the device says what it has; we answer what needs a pull
+    const cur = await call("GET", `/api/wallet/v1/devices/${dev}/registrations/${APPLE_PASS_TYPE}?passesCurrent=${rights[0]}`, { headers: { authorization: `ApplePass ${token}` } });
+    const other = await call("GET", `/api/wallet/v1/devices/${dev}/registrations/${APPLE_PASS_TYPE}?passesCurrent=aright_other`, { headers: { authorization: `ApplePass ${token}` } });
+    const del = await call("DELETE", `/api/wallet/v1/devices/${dev}/registrations/${APPLE_PASS_TYPE}/${rights[0]}`, { headers: { authorization: `ApplePass ${token}` } });
+    const afterDel = await call("GET", `/api/wallet/v1/devices/${dev}/registrations/${APPLE_PASS_TYPE}?passesCurrent=x`, { headers: { authorization: `ApplePass ${token}` } });
+    assert(
+      reg.status === 200 && wrong.status === 401 && regRow?.right_id === rights[0] && regRow?.push_token === `apns-${stamp}` &&
+        freshRes.status === 200 && freshPass.barcodes?.[0]?.message === displayCode(seed.holder_seed) && freshExp > pk1.exp &&
+        unauth.status === 401 &&
+        cur.status === 200 && JSON.stringify(cur.data?.serialNumbers) === "[]" &&
+        other.data?.serialNumbers?.includes(rights[0]) &&
+        del.status === 200 && afterDel.status === 401,
+      `reg=${reg.status}/${wrong.status} fresh=${freshRes.status}/${freshPass.barcodes?.[0]?.message} cur=${JSON.stringify(cur.data?.serialNumbers)} other=${JSON.stringify(other.data?.serialNumbers)} del=${del.status}/${afterDel.status}`,
+      "the Apple web-service contract is live and authed: registration 200 (wrong ApplePass token 401), the latest-pass endpoint REGENERATES with the current derivation and a later expiry (the pull path a push would drive; pushes need owner certs — the named boundary), changed-serials answers honestly, and unregister revokes the device's standing (the next device-level call 401s — the device no longer holds any pass)",
+    );
+    return "";
+  });
+
+  await rec.step("FAIL-CLOSED HONESTY — a REVOKED right refuses both generators 409; a pass listed for resale carries the fail-closed note in BOTH formats", async () => {
+    const rev = await call("POST", `/api/passes/${rights[2]}/revoke`, { body: { reason: "drill P2V1 revocation honesty" }, actor: "admin" });
+    const aRev = await call("GET", `/api/passes/${rights[2]}/wallet/apple`);
+    const gRev = await call("GET", `/api/passes/${rights[2]}/wallet/google`);
+    // list the middle right for resale at a discount — its pass must SAY so
+    const list = await call("POST", "/api/resale/list", { body: { right_id: rights[1], ask_minor: 2500, device_token: `p2v1-resale-${stamp}` }, actor: "fan" });
+    const aList = await fetch(`http://localhost:${PORT}/api/passes/${rights[1]}/wallet/apple`);
+    const listedEntries = readZip(Buffer.from(await aList.arrayBuffer()));
+    const listedPass = JSON.parse(listedEntries.get("pass.json")!.toString("utf8"));
+    const resaleBack = (listedPass.eventTicket?.backFields ?? []).find((f: any) => f.key === "resale");
+    const gList = await call("GET", `/api/passes/${rights[1]}/wallet/google`);
+    const gObj = verifyGoogleJwt(String(gList.data?.url ?? "").split("/save/")[1]).claims as any;
+    const resaleModule = (gObj?.payload?.eventTicketObjects?.[0]?.textModulesData ?? []).find((m: any) => m.id === "resale");
+    assert(
+      rev.status === 200 && aRev.status === 409 && aRev.data?.error === "PASS_NOT_ACTIVE" && gRev.status === 409 &&
+        list.status === 201 && aList.status === 200 &&
+        typeof resaleBack?.value === "string" && /fails closed at the gate/i.test(resaleBack.value) &&
+        typeof resaleModule?.body === "string" && /fails closed/i.test(resaleModule.body),
+      `revoked: apple=${aRev.status}/${aRev.data?.error} google=${gRev.status} · listed=${list.status} back=${!!resaleBack} module=${!!resaleModule}`,
+      "honesty both ways: the revoked right is refused by BOTH generators (409 PASS_NOT_ACTIVE — not a credential, fail-closed), and the right listed for resale still generates a pass that CARRIES the fail-closed marketplace note in the .pkpass back fields and the Google text modules — the web-card parity",
+    );
+    // delist so the fixture rolls back clean
+    const listingId = (list.data?.listing as any)?.listing_id ?? (list.data?.listing as any)?.id;
+    if (listingId) await call("POST", `/api/resale/listings/${listingId}/cancel`, { body: { reason: "drill teardown" }, actor: "fan" });
+    return "";
+  });
+
+  await rec.step("THE CREDENTIAL — the .pkpass QR code scanned at the gate ADMITS (the wallet pass IS the pass)", async () => {
+    const s = await call("POST", "/api/gate/scan", { body: { code: pk1.code, lane: "wallet-lane", steward_id: "u_staff" }, actor: "staff" });
+    assert(
+      s.status === 200 && s.data?.result === "ADMITTED" && s.data?.right_id === rights[0],
+      `scan=${s.status}/${s.data?.result}/${s.data?.right_id}`,
+      `the QR message from the .pkpass scans ADMITTED at a real lane — the wallet pass carries the SAME credential the web pass does, not a stub`,
+    );
+    return "";
+  });
+
+  await rec.step("AT REST — ledger invariants + capacity conservation + seat conservation + recon all green", () => {
+    const inv = checkInvariants();
+    const tiers = inventoryIntegrity();
+    const seats = seatConservation();
+    const recon = reconcile();
+    const drillViolations = tiers.violations.filter((v) => v.tier_id === tierId);
+    assert(
+      inv.journal_monotonic && inv.postings_balanced && inv.no_negative_balances && inv.refunds_within_captured &&
+        tiers.violations.length === 0 && drillViolations.length === 0 &&
+        seats.conservation_ok && seats.seated_tiers >= 3 && recon.ok,
+      `inv=${inv.postings_balanced}/${inv.no_negative_balances} tiers=${tiers.violations.length} seats=${JSON.stringify(seats.violations)}/${seats.seated_tiers} recon=${recon.ok}`,
+      "ledger invariants 0 violations · per-tier capacity conservation EXACT · seat conservation green (the public seated house + this drill's tier) · three-way recon green — the wallet surface generated evidence, never ledger drift",
+    );
+    return "";
+  });
+
+  // fixture hygiene: the wallet drill house dies with its holds released
+  rollbackDrillEvent(eventId);
+  return "wallet passes web-first at sprint depth — the .pkpass is a REAL package (manifest SHA1 exact, detached CMS signature verified, live code + seat + 10-minute expiry from live tables) · the Google link is a REAL ES256 savetowallet JWT (verified, live code + parsed seat + validity interval, class honestly UNDER_REVIEW) · the Apple web-service contract live and authed (register · 401 wrong-token · latest-pass regeneration · changed-serials · unregister) · revocation fail-closed both generators · listed-for-resale carries its note both formats · the .pkpass QR ADMITS at the gate · invariants + conservation + recon green";
+}
+
 /* ---------------- runner + evidence vault ---------------- */
 
 export async function runDrill(drillId: string): Promise<DrillReport> {
@@ -3808,6 +4025,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "P2G1") summary = await drillP2G1(rec, runId);
     else if (drillId === "P2C1") summary = await drillP2C1(rec, runId);
     else if (drillId === "P2M1") summary = await drillP2M1(rec, runId);
+    else if (drillId === "P2V1") summary = await drillP2V1(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });
