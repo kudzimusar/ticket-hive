@@ -4,10 +4,17 @@
  * authority-of-record + pass/gate/ops tables.
  */
 import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
 import { seedMarketEntries } from "./market-entries";
 
 export const PORT = 3021;
 
+// Boot hardening (2026-11-24, found live: sandbox recycle wiped data/): SQLite
+// { create: true } creates the FILE but not the parent directory — a missing
+// data/ crashed every engine boot with SQLITE_CANTOPEN until the dir was
+// hand-made. The engine DB is ephemeral by design (ensure-engine wipes data/);
+// its DIRECTORY must always exist. Recreate on boot, no-op when present.
+mkdirSync("data", { recursive: true });
 export const db = new Database("data/engine.db", { create: true });
 db.exec("PRAGMA journal_mode = WAL;");
 // GA-scale hardening (2026-11-22, found live during the GA month replay):

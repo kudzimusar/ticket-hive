@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Runway panel — Step 2 of 4 (2026-11-23): the phase/next-steps surface.
+ * Runway panel — Steps 2 + 4 of 4 (2026-11-23/24): the phase/next-steps
+ * surface, now with the one-click artifact machinery wired in.
  *
  * The founder's standing complaint, answered structurally: "reports are not
  * clear what is coming next and what phase we are; followup is difficult."
@@ -16,7 +17,13 @@
  *      recordable into the append-only decision log (POST /api/runway/
  *      decisions; the decision stays founder-side, the console records it).
  *   4. The 13-week owner-side calendar + the armed automation.
- *   5. The four dated artifact families (W4 · W7–8 · W9–10 · W13).
+ *   5. The four dated artifact families (W4 · W7–8 · W9–10 · W13) — each a
+ *      ONE-CLICK Run/Download card (Step 4): "Run pack now" gathers LIVE
+ *      engine data, files a dated markdown pack under platform/ops/reports/
+ *      and appends the honest GREEN/RED run row (POST /api/runway/artifacts/
+ *      :id/run); "Download latest" pulls the newest filed pack as .md
+ *      (GET /api/runway/artifacts/:id/latest). A RED pack is surfaced RED —
+ *      the staged-CLI discipline, never passing silently.
  *
  * The gates table is deliberately NOT repeated here — the console's own
  * "Master acceptance gates" card (view 24) owns that surface.
@@ -24,7 +31,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  CalendarDays, FileText, ListChecks, RadioTower, ShieldQuestion, Stamp, Timer,
+  CalendarDays, Download, FileText, ListChecks, Play, RadioTower, ShieldQuestion, Stamp, Timer,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -54,13 +61,26 @@ interface RunwayWeek {
   state: "done" | "current" | "upcoming" | "up_next";
 }
 
+interface ArtifactLastRun {
+  run_id: string;
+  verdict: "GREEN" | "RED";
+  summary: string;
+  trigger: string;
+  file: string;
+  created_at: string;
+  generated_by_name: string;
+}
+
 interface RunwayArtifact {
   id: string;
   family: string;
   window: string;
   status: string;
+  generates: string;
   next: string;
   evidence: string;
+  runs_total: number;
+  last_run: ArtifactLastRun | null;
 }
 
 interface RunwayAutomation {
@@ -141,6 +161,8 @@ export function RunwayPanel({ onViewProof }: { onViewProof: (path: string) => vo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [artifactBusy, setArtifactBusy] = useState<string | null>(null);
+  const [artifactError, setArtifactError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -170,6 +192,54 @@ export function RunwayPanel({ onViewProof }: { onViewProof: (path: string) => vo
       setError(e instanceof Error ? e.message : "failed to record the decision");
     } finally {
       setBusy(null);
+    }
+  };
+
+  /* Step 4: one-click generation — gathers LIVE engine data, files the dated
+   * pack under platform/ops/reports/, appends the honest run row; the reload
+   * brings the new latest-verdict + count back into the card. */
+  const runPack = async (artifactId: string) => {
+    setArtifactBusy(artifactId);
+    setArtifactError(null);
+    try {
+      await engineFetch(`/api/runway/artifacts/${artifactId}/run`, {
+        method: "POST",
+        role: "admin",
+        body: { trigger: "runway panel one-click" },
+      });
+      await load();
+    } catch (e) {
+      setArtifactError(e instanceof Error ? e.message : "failed to run the pack");
+    } finally {
+      setArtifactBusy(null);
+    }
+  };
+
+  /* Step 4: download the newest filed pack as .md (staff read; the run row is
+   * the record — if the engine rebooted and the ephemeral DB wiped, the pack
+   * is regenerated in one click before it can be downloaded). */
+  const downloadLatest = async (artifactId: string) => {
+    setArtifactBusy(artifactId);
+    setArtifactError(null);
+    try {
+      const r = await engineFetch<{ run: { file: string }; markdown: string | null }>(
+        `/api/runway/artifacts/${artifactId}/latest`,
+        { role: "admin" },
+      );
+      if (!r.markdown) throw new Error("the filed pack is no longer on disk — regenerate it (the run row remains the record)");
+      const blob = new Blob([r.markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = r.run.file.split("/").pop() ?? `${artifactId}.md`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setArtifactError(e instanceof Error ? e.message : "failed to download the pack");
+    } finally {
+      setArtifactBusy(null);
     }
   };
 
@@ -422,7 +492,7 @@ export function RunwayPanel({ onViewProof }: { onViewProof: (path: string) => vo
         </CardContent>
       </Card>
 
-      {/* ---------- the four dated artifact families ---------- */}
+      {/* ---------- the four dated artifact families — Run/Download cards ---------- */}
       <Card className="border-th-line bg-th-surface">
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -430,39 +500,108 @@ export function RunwayPanel({ onViewProof }: { onViewProof: (path: string) => vo
               <ListChecks className="h-4 w-4 text-th-gold" aria-hidden /> Owner-side artifacts — the four dated families
             </CardTitle>
             <p className="text-[11px] font-mono text-th-faint">
-              first due: W4 baseline export — Dec 22–28 lock · one-click generation lands with Step 4
+              one-click: live engine data → dated pack under ops/reports/ → honest GREEN/RED verdict
             </p>
           </div>
         </CardHeader>
         <CardContent>
           <div className="grid gap-2.5 grid-cols-1 md:grid-cols-2">
-            {artifacts.map((a) => (
-              <div key={a.id} className="rounded-xl border border-th-line bg-th-bg p-3.5 flex flex-col gap-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-semibold text-th-ink leading-snug">
-                    <span className="font-mono text-th-soft mr-1.5">{a.id}</span>
-                    {a.family}
-                  </p>
-                  <Badge variant="outline" className="text-[9px] font-mono uppercase tracking-[0.12em] border-th-line text-th-soft shrink-0">
-                    {a.window}
-                  </Badge>
+            {artifacts.map((a) => {
+              const running = artifactBusy === a.id;
+              const last = a.last_run;
+              return (
+                <div key={a.id} className="rounded-xl border border-th-line bg-th-bg p-3.5 flex flex-col gap-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-semibold text-th-ink leading-snug">
+                      <span className="font-mono text-th-soft mr-1.5">{a.id}</span>
+                      {a.family}
+                    </p>
+                    <Badge variant="outline" className="text-[9px] font-mono uppercase tracking-[0.12em] border-th-line text-th-soft shrink-0">
+                      {a.window}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] font-mono text-th-eyebrow">{a.status}</p>
+                  <p className="text-[11px] text-th-faint leading-relaxed">{a.generates}</p>
+                  <p className="text-[10px] text-th-ghost leading-relaxed">{a.next}</p>
+
+                  {/* the latest run — GREEN/RED surfaced honestly */}
+                  {last ? (
+                    <div className={`mt-1 rounded-lg border px-2.5 py-2 ${last.verdict === "GREEN" ? "border-th-ok/40 bg-th-ok/5" : "border-destructive/40 bg-destructive/5"}`}>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-mono">
+                        <span
+                          className={`font-semibold uppercase tracking-[0.14em] border rounded px-1.5 py-0.5 ${last.verdict === "GREEN" ? "text-th-ok border-th-ok/60" : "text-destructive border-destructive/60"}`}
+                          aria-label={`latest verdict ${last.verdict}`}
+                        >
+                          {last.verdict}
+                        </span>
+                        <span className="text-th-faint">{last.run_id}</span>
+                        <span className="text-th-faint">{fmtDate(last.created_at)}</span>
+                        <span className="text-th-faint">{a.runs_total} run{a.runs_total === 1 ? "" : "s"} on record</span>
+                      </div>
+                      <p className={`text-[11px] leading-relaxed mt-1 ${last.verdict === "GREEN" ? "text-th-soft" : "text-destructive"}`}>{last.summary}</p>
+                      <p className="text-[10px] text-th-ghost mt-0.5 font-mono">trigger: {last.trigger} · by {last.generated_by_name || "admin"}</p>
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-th-faint font-mono mt-1">
+                      no run recorded yet — run the pack to file the first dated evidence
+                    </p>
+                  )}
+
+                  {/* the one-click actions */}
+                  <div className="mt-auto pt-2 border-t border-th-line flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={running}
+                      onClick={() => void runPack(a.id)}
+                      className="h-7 px-2.5 text-[11px] font-semibold border-th-gold-fill/60 text-th-eyebrow hover:bg-th-gold-fill/10"
+                      aria-label={`Run the ${a.id} pack now (gathers live engine data, files a dated pack)`}
+                    >
+                      <Play className="h-3 w-3" aria-hidden /> {running ? "Running…" : "Run pack now"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={running || !last}
+                      onClick={() => void downloadLatest(a.id)}
+                      className="h-7 px-2.5 text-[11px] border-th-line text-th-soft hover:bg-th-surface"
+                      aria-label={`Download the latest filed ${a.id} pack as markdown`}
+                    >
+                      <Download className="h-3 w-3" aria-hidden /> Download latest
+                    </Button>
+                    {last && (
+                      <button
+                        type="button"
+                        onClick={() => onViewProof(last.file)}
+                        className="text-[10px] font-mono text-th-soft hover:text-th-ink inline-flex items-center gap-1 transition-colors"
+                        aria-label={`View the filed pack: ${evidenceLabel(last.file)}`}
+                      >
+                        <FileText className="h-3 w-3" aria-hidden /> view the filed pack
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onViewProof(a.evidence)}
+                      className="text-[10px] font-mono text-th-faint hover:text-th-ink inline-flex items-center gap-1 transition-colors ml-auto"
+                      aria-label={`View the staged source: ${evidenceLabel(a.evidence)}`}
+                    >
+                      source: {evidenceLabel(a.evidence)}
+                    </button>
+                  </div>
                 </div>
-                <p className="text-[11px] font-mono text-th-ok">{a.status}</p>
-                <p className="text-[11px] text-th-faint leading-relaxed">{a.next}</p>
-                <button
-                  type="button"
-                  onClick={() => onViewProof(a.evidence)}
-                  className="mt-auto pt-1.5 border-t border-th-line text-left text-[10px] font-mono text-th-soft hover:text-th-ink inline-flex items-center gap-1 transition-colors w-fit"
-                  aria-label={`View evidence: ${evidenceLabel(a.evidence)}`}
-                >
-                  <FileText className="h-3 w-3" aria-hidden /> {evidenceLabel(a.evidence)}
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
+          {artifactError && (
+            <p className="text-[11px] text-th-warn mt-3 font-mono" role="alert">
+              artifact run: {artifactError}
+            </p>
+          )}
           <p className="text-[11px] text-th-ghost mt-3 flex items-center gap-1.5">
             <Timer className="h-3 w-3" aria-hidden />
-            Every family lands as a one-click, evidence-filing generation action on this panel when Step 4 ships — followup on any dated deliverable becomes “open the runway, download the pack.”
+            Every dated deliverable is a one-click, evidence-filing action on this panel — followup on any of them is now “open the runway, download the pack.” A RED posture files RED and is surfaced RED: it cannot pass silently.
           </p>
         </CardContent>
       </Card>

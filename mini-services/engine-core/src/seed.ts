@@ -548,6 +548,19 @@ export function seed() {
   const all = [...EVENTS, ...MARKET_EVENTS, ...GEN];
   const tx = db.transaction(() => {
     for (const table of [
+      // schema v2.4 children (Amendments 01 + 02 — partner keys + usage log,
+      // webhook subscriptions + deliveries + sink, clients + corporate_orders
+      // + client_notes) — MUST lead the reset for the same reason as v2.2
+      // below: corporate_orders references orders + clients, client_notes
+      // references clients. Found 2026-11-24 (Step 4 battery prep): after the
+      // corporate-console demo placed real rows, POST /api/admin/reseed threw
+      // SQLITE_CONSTRAINT_FOREIGNKEY on DELETE FROM orders — the v2.4 tables
+      // were never added to this reset, so any reseed after corporate usage
+      // 500'd forever. Children first; the vaults (drill_runs, recon_runs,
+      // runway_decisions, artifact_runs) stay immune as designed.
+      "corporate_orders", "client_notes", "clients",
+      "partner_key_calls", "partner_keys",
+      "webhook_deliveries", "webhook_subscriptions", "webhook_sink_log",
       // schema v2.2 children (P2-S7: promo codes + group shares) — MUST lead
       // the reset: group_share_rights → group_shares/admission_rights,
       // promo_redemptions → promo_codes/orders, promo_codes → events. Found
@@ -627,6 +640,13 @@ export function seed() {
     for (const rail of ["paynow", "paystack", "stripe", "paypal", "ozow", "cash", "mpesa", "flutterwave", "paystack_ng", "momo"]) {
       db.run("INSERT INTO rails_state (rail) VALUES (?)", [rail]);
     }
+    // The conversational-channel webhook wall (channels.ts initChannelState
+    // creates this row at module load — but THIS reset just wiped rails_state,
+    // and a hot reload does not re-run module init, so without recreating it
+    // here every bumpWall() UPDATE no-ops and P2W1's forged/dedup counter
+    // reads crash on a missing row. Found 2026-11-24 during the Step 4
+    // battery: post-reseed P2W1 FAILed 2/10 steps on exactly this).
+    db.run("INSERT OR IGNORE INTO rails_state (rail, captures, deduped_webhooks, intents, rejected_webhooks) VALUES ('whatsapp',0,0,0,0)");
   });
   tx();
   const seated = all.filter((e) => e.venue_map?.kind === "seated").length;
