@@ -69,6 +69,9 @@ export function createClient(
 export function clientView(id: string) {
   const c = db.query("SELECT * FROM clients WHERE id = ?").get(id) as any;
   if (!c) return null;
+  // LR03 §3/§5: never hand the code hash or raw epoch to ANY reader (staff
+  // included) — the boolean + a readable expiry are the whole surface
+  const { portal_code_hash, portal_code_expires, ...safe } = c;
   const stats = db.query(
     `SELECT
        COUNT(*) AS invoices,
@@ -80,7 +83,7 @@ export function clientView(id: string) {
        COALESCE(SUM(CASE WHEN status = 'INVOICED' AND due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count
      FROM corporate_orders WHERE client_id = ?`,
   ).get(now(), now(), id) as any;
-  return { ...c, stats };
+  return { ...safe, has_code: !!portal_code_hash, code_expires_at: portal_code_expires ? new Date(portal_code_expires).toISOString() : null, stats };
 }
 
 export function listClients() {
@@ -390,8 +393,10 @@ export function ensureCorporateDemoData() {
        ORDER BY e.starts_at ASC LIMIT 1`,
     ).get(market) as { slug: string; tier_id: string } | undefined;
   const zw = pick("ZW");
-  const za = pick("ZA") ?? pick("ZW");
   if (!zw) return; // no live ZW inventory — skip (the console still works empty)
+  // za falls back to the (now-guarded, non-null) ZW pick — the pure SELECT
+  // moving after the guard only skips it on the already-returning path
+  const za = pick("ZA") ?? zw;
 
   const mk = (name: string, contact: string, email: string, phone: string, market: string, segment: string, am: string) => {
     const res = createClient(admin, { name, contact_name: contact, contact_email: email, contact_phone: phone, market, segment, account_manager: am });

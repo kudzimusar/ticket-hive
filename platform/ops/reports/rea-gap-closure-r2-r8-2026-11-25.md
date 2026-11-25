@@ -95,3 +95,60 @@ No merge to remote main; no production deployment; no real payment activation (s
 ## K. One final decision request
 
 **REMEDIATE (narrowed):** engineering scope is complete (A7/A8 delivered+verified; 68/68 battery). The remaining correctables are credential/ceremony, not code: (1) founder-side push + Draft MR (script provided); (2) independent reviewer appointment at the exact remote HEAD. Disposition per the directive's acceptance rules after those land.
+
+---
+
+## LR03 POST-REVIEW ADDENDUM — TH-REA-GAP-CLOSURE-R2-R8-01-LR03 (2026-11-25 ~14:10 UTC)
+
+Moderator disposition received: **BLOCK** — remote custody and independent acceptance not yet established. This addendum records the sustained LR03 recovery-and-review pass. No restart, no recreation: the nine-commit chain is preserved verbatim; LR03 corrections landed as one additional commit on top (commit identities preserved, no rewrites, no force, main untouched remotely).
+
+### Remote custody (state at LR03 filing)
+- Remote GitLab main re-verified by API readback: `bb284f641b6d3b5ab57477664bf6a0093fe096f5` (pipeline #3111450084 SUCCESS — main only).
+- `feat/th-rea-gap-closure-r2-r8` ABSENT remotely; MR !1 remains the CI-custody draft (`chore/gitlab-ci-frozen-lockfile-20261125`, head `07abad8`) — not an R2–R8 MR. No pipeline can exist for the candidate until the branch lands.
+- Local candidate verified before any edit: all nine reported commits exist, `ANCESTRY_OK` from bb284f6, `git fsck` clean, working tree clean at `ee0a5c3`.
+
+### Security containment (LR03 §3) — executed
+- `public/downloads` holds ONLY the two tracked paper documents (b9c26ca, paper-only by design); bundles/archives/manifests absent. `platform/ops/ci/artifact-leak-check.sh` → PASS (tracked sensitive classes, public static root, ignore-rule presence). Ignore hardening: global `*.bundle`, `.lr03-*.md`.
+- Exposure window: the previously-reported public artifacts dated ~2026-11-25 04:13Z and were removed by the workspace recycle before this pass; no request-level logs are retained (dev.log carries zero `/downloads/` requests) — exposure treated as possible-by-default, mitigations executed.
+- Integrity: fresh preservation set regenerated from the verified repo into access-controlled storage `/home/z/tickethive-preservation/` (0700/0600): full bundle + thin bundle + source tar.gz + SHA-256 manifest (final names in § Founder delivery).
+- History scan `bb284f6..candidate`: no credentials, keys, PII or database records in any commit (sole hit: a `<partner token>` doc placeholder); no `.db/.sqlite/.env/.pem/.bundle/.tar.gz` tracked; the engine runtime DB never enters git.
+- Portal demonstration codes: runtime DB holds ZERO live codes (admin-surface enumeration; seeded demo clients carry none; verifier test records cleaned). The one raw demo code printed in the A10 battery evidence (line 102) is REDACTED and was already not live (pre-reseed client, no sha256 holder); the token prefix on line 103 redacted. Never-publish rule enforced in evidence text.
+
+### Independent verification outcomes (§5/§6)
+- **A7** (verifier T4, `.lr03-a7-verify.md`): persistence PASS; inventory mapping PASS (FREE==remaining conserved through every drill; `/api/ops/stats conservation_ok:true` throughout); locked-map 409 PASS with byte-identical state; a11y PASS; POS/admission/settlement regression PASS. Defects found → fixed: cross-promoter scoping, optimistic concurrency, pulse feed, touch targets.
+- **A8** (verifier T5, `.lr03-a8-verify.md`): tenant branding, session TTL/revocation/replay, sha256-only secret storage, cross-client isolation (404 no-leak), unauthorized shapes, corporate-order reuse, settle boundary, brute-force 429, session-change scoping — all PASS. Contract divergence found → fixed: portal codes now CONSUMED on first session start.
+- **R2–R7 delta audit** (auditor T7): matrix v2 substantially truthful; corrections recorded in the matrix doc's "LR03 independent audit" section: fan-demand registration NOT IMPLEMENTED (overclaim corrected; "84/84 covered" falsified); staff gate PRE_EXISTING (demo-token posture is an outstanding production gate, not new work); two underclaims reclassified. Final classifications: PRE_EXISTING 15 · EXTENDED 10 · NEWLY_IMPLEMENTED 18 · DEFECT_CORRECTED 2 · NOT_IMPLEMENTED/gated 5. Twelve API classes verified live; the 13th (Data Feeds) truthfully UNAVAILABLE.
+
+### Defect corrections landed this pass (each verified live — see battery S8)
+1. **Duplicate-hold 500 → 409 (§7):** root cause — a hold retry on a HELD order passed the state check and violated the `holds.order_id` UNIQUE constraint (unhandled → 500). The surrounding transaction rolled back fully (zero allocation, zero ledger movement): classification-only, not release-blocking. Fix: idempotent 409 `HOLD_EXISTS` guard + `SEATS_TAKEN`/`SEAT_CONSERVATION` → 409 mapping. Evidence: duplicate → 409 with byte-identical state; fresh-order retry → 201; conservation ok.
+2. **A7-D1 cross-promoter scoping:** additive `event_owners` table (module-owned DDL, frozen db.ts untouched) — creator-owned at birth, first PUT claims house events, non-owner 403, promoter list scoped.
+3. **A7-D2 optimistic concurrency:** PUT requires `base_revision` (GET's `revision_seq`); stale base → 409 `VENUE_MAP_REVISION_CONFLICT`; race re-checks inside the write transaction. Parallel PUTs → exactly one 200 + one 409, winner's map survives.
+4. **A7-D3:** venue-map revisions now ride the promoter pulse (kind VENUE, actor + note).
+5. **A8 hardening:** one-time portal-code consumption (hash cleared on use; replay → 401); staff clients view no longer returns `portal_code_hash`; 429 carries `Retry-After`.
+6. **Fan-session checkout attribution:** checkout (orders/holds/intents/sandbox-pay) now uses the real fan session (`fanFetch`) — paid orders land on the signed-in fan (browser-battery finding: wallet was empty after purchase).
+7. **Latent defects surfaced by the type sweep, fixed for real:** `/api/promos` role guard was a no-op (checkRole array→string coercion) — real promoter-class guard now (fan 403 live); partner webhook HMAC signed the EMPTY input (message in the options slot) — now message-bound via `.update()` (live round-trip `match:true`; pre-fix deliveries honestly answer `match:false`); dnd-kit live-region announcements were inert (top-level prop ignored by @dnd-kit 6.3.1) — activated via `accessibility={{ announcements }}`.
+
+### Quality gates (§8) — re-run on the exact working tree
+- `bun run lint` PASS (0 problems); `bunx tsc --noEmit` root PASS + engine PASS (38 pre-existing type errors cleared by a type-only, behavior-preserving sweep; conservation counts identical before/after).
+- Dependencies: `bun.lock` untouched (no installs).
+- Browser battery at 375/768/1280 (agent T8): home, footer law (short + long), fan golden path (register → hold → pay → passes), BOH venue editor (save accepted on the current revision; honest locked-409 alert on engaged events), client portal surface, dark mode — ALL PASS; 19 screenshots `platform/ops/reports/assets/lr03-browser-*.png`. One console warning class remains (Radix `useId` hydration attribute mismatch on event deep-links — dev-only, documented, not fixed).
+- Production build: NOT RUN — this sandbox's environment policy forbids the build command; dev-server compilation + tsc + lint are the stated proxies (honest limitation, not a pass).
+- Rust platform: no Rust changes this pass (format/clippy/tests N/A for this delta).
+- GitLab pipeline on the integration SHA: BLOCKED until the founder-side push. Main pipeline #3111450084 (bb284f6) remains the last green remote run.
+
+### Custody delta
+- `ee0a5c3` (verified nine-commit chain) + one LR03 correction commit on `main`; `feat/th-rea-gap-closure-r2-r8` advanced by fast-forward pointer move only (this repo's established pattern; the post-commit autopush hook SKIPs — no token on disk, chat-paste prohibited).
+
+### Founder delivery (the one blocked gate)
+- Access-controlled artifacts at `/home/z/tickethive-preservation/` (mode 0700): full bundle, thin bundle (`main ^bb284f6`), source tar.gz, SHA-256 manifest — file names carry the final commit SHA.
+- Secure founder-side push from an authenticated client: (1) `git fetch` and confirm `origin/main == bb284f641b6d3b5ab57477664bf6a0093fe096f5`; (2) plain `git push gitlab feat/th-rea-gap-closure-r2-r8` (branch CREATE — never force, never overwrite main, never merge); (3) Draft MR targeting `main` via push options (`-o merge_request.create -o merge_request.draft -o merge_request.target=main`) or the GitLab UI. Alternative: clone the full bundle on the authenticated machine and push from there. Publication is NOT claimed complete until the API readback confirms branch + MR + pipeline.
+
+### Outstanding defects / accepted deviations (post-fix)
+- Demo static tokens remain live staff/admin credentials in the sandbox posture — the production auth gate (real SSO + token removal) stays open.
+- Session tokens in localStorage (XSS tradeoff); in-memory auth rate limiters (restart clears); portal limiter trusts `X-Forwarded-For`.
+- Radix useId hydration attribute mismatch (dev noise); reminders without delivery; gift cards not a checkout tender; client-side date filtering (pre-existing, catalogued).
+- 13th API class (Data Feeds) not implemented. Production gates unchanged: PSP, banking, regulatory, SSO, app-store, commercial approvals outstanding.
+
+### Continuity / agent register (handoff record)
+- Agents this pass: A0 integrator (containment, corrections, custody, this addendum); verifier T4 (A7); verifier T5 (A8); auditor T7 (delta matrix); browser T8; type-sweep T9. Evidence: `.lr03-a7-verify.md`, `.lr03-a8-verify.md` (untracked scratch), 19 `lr03-browser-*.png`, the matrix LR03-audit section, battery S8.
+- Work-package accounting (post-audit): PRE_EXISTING 15 / EXTENDED 10 / NEWLY_IMPLEMENTED 18 / DEFECT_CORRECTED 2 / NOT_IMPLEMENTED 5 — reported as these accepted counts; completion percentage is NOT_BASELINED (no invented figure).

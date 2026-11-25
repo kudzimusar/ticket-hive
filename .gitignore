@@ -83,6 +83,12 @@ public/.well-known/assetlinks.json
 public/downloads/*.bundle
 public/downloads/*.tar.gz
 public/downloads/th-rea-r2-r8-checksums-*.txt
+
+# LR03 containment hardening (2026-11-25): git bundles never track anywhere
+# in the tree (repo is public — bundles would re-publish object history);
+# LR03 verification scratch logs stay untracked.
+*.bundle
+.lr03-*.md
 .a7-progress.md
 .a8-progress.md
 .a10-progress.md

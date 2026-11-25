@@ -110,6 +110,10 @@ export interface VenueMapResponse {
     capacity_total: number;
     note: string;
   }[];
+  /** LR03 D2: current revision seq (the base for the next PUT's base_revision) */
+  revision_seq: number;
+  /** LR03 D1: owning principal (null = house/unowned event) */
+  owner: { owner_id: string; owner_name: string } | null;
 }
 
 /** PUT /api/promoter/events/:slug/venue-map response (success shape). */
@@ -121,6 +125,8 @@ export interface VenueMapSaveResponse {
   capacity: VenueMapResponse["capacity"];
   seats_seeded: number;
   tiers_rebuilt: number | null;
+  revision_seq: number;
+  owner: { owner_id: string; owner_name: string } | null;
   revision: { at: string; actor_id: string; actor: string; note: string; sections: number; capacity_total: number };
   conservation: { seated_tiers: number; note: string };
 }

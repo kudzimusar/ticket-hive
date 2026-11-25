@@ -812,7 +812,14 @@ route("POST", "/api/promos/validate", ({ body, user }) => {
 
 /** Admin/promoter: create a code against one of the promoter's own events. */
 route("POST", "/api/promos", ({ body, user }) => {
-  if (!user || !checkRole(user, ["admin", "promoter", "staff"])) return err("UNAUTHORIZED", "admin/promoter only", 401);
+  // LR03 (T9-flagged defect, fixed): checkRole takes a REQUIRED_ROLE route
+  // KEY, not a role list — the old array coerced to the non-matching key
+  // "admin,promoter,staff", so the role part was a historical no-op (any
+  // authenticated user, fans included, passed). Real promoter-class guard:
+  if (!user) return err("UNAUTHORIZED", "admin/promoter only", 401);
+  if (user.role !== "admin" && user.role !== "promoter" && user.role !== "staff") {
+    return err("FORBIDDEN", "admin/promoter only (RBAC matrix, view 14 S1)", 403, { required_role: "promoter", your_role: user.role });
+  }
   try {
     const { promo } = createPromo(user, body ?? {});
     return json({ promo }, 201);
@@ -823,7 +830,12 @@ route("POST", "/api/promos", ({ body, user }) => {
 });
 
 route("GET", "/api/promos", ({ url, user }) => {
-  if (!user || !checkRole(user, ["admin", "promoter", "staff"])) return err("UNAUTHORIZED", "admin/promoter only", 401);
+  // LR03 (T9-flagged defect, fixed): same no-op-array guard as POST above —
+  // replaced with a real promoter-class rank check.
+  if (!user) return err("UNAUTHORIZED", "admin/promoter only", 401);
+  if (user.role !== "admin" && user.role !== "promoter" && user.role !== "staff") {
+    return err("FORBIDDEN", "admin/promoter only (RBAC matrix, view 14 S1)", 403, { required_role: "promoter", your_role: user.role });
+  }
   const all = listPromos();
   const eventSlug = url.searchParams.get("event_slug");
   const mine = eventSlug
@@ -983,10 +995,22 @@ route("POST", "/api/field/exceptions/:id/adjudicate", ({ params, body }) => {
 /* -- promoter (RBAC demo) -- */
 
 route("GET", "/api/promoter/events", ({ user }) => {
-  void user;
-  const rows = db
-    .query("SELECT id, slug, title, category, city, country, market, venue, starts_at, status, organizer, currency, cover FROM events WHERE status != 'DRILL' ORDER BY starts_at")
-    .all() as any[];
+  // LR03 D1: promoter scope — an OWNED event is listed only to its owner
+  // (staff/admin back-of-house see everything). House/unowned (seeded)
+  // events stay open to the promoter class, so the demo posture is intact.
+  const unscoped = !user || user.role === "staff" || user.role === "admin";
+  const rows = (
+    unscoped
+      ? db.query("SELECT id, slug, title, category, city, country, market, venue, starts_at, status, organizer, currency, cover FROM events WHERE status != 'DRILL' ORDER BY starts_at").all()
+      : db
+          .query(
+            `SELECT e.id, e.slug, e.title, e.category, e.city, e.country, e.market, e.venue, e.starts_at, e.status, e.organizer, e.currency, e.cover
+             FROM events e LEFT JOIN event_owners o ON o.event_id = e.id
+             WHERE e.status != 'DRILL' AND (o.event_id IS NULL OR o.owner_id = ?)
+             ORDER BY e.starts_at`,
+          )
+          .all(user!.id)
+  ) as any[];
   const events = rows.map((row) => {
     const tiers = db.query("SELECT id, name, price_minor, remaining FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];
     const sold = (db.query("SELECT COALESCE(SUM(qty),0) AS c FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED'").get(row.id) as { c: number }).c;
@@ -1008,6 +1032,7 @@ route("GET", "/api/promoter/events", ({ user }) => {
  * call — a created event is live in discovery immediately (no approval step:
  * status ON_SALE from the start, per the ≤1-min acceptance demo). */
 route("POST", "/api/promoter/events", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "promoter authentication required", 401);
   const title = String(body?.title ?? "").trim();
   if (title.length < 3) return err("VALIDATION", "title must be at least 3 characters", 400);
   const baseSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "event";
@@ -1056,6 +1081,9 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
       [id, slug, title, String(body?.category ?? "music"), String(body?.city ?? (market === "ZW" ? "Harare" : "Johannesburg")), market, market,
        String(body?.venue ?? "TBA"), startsAt, String(body?.organizer ?? user?.name ?? "Promoter"),
        String(body?.cover ?? "/brand/cat-music.png"), String(body?.description ?? ""), String(body?.currency ?? (market === "ZW" ? "USD" : "ZAR")), JSON.stringify(venueMap)]);
+    // LR03 D1: the creating principal owns the venue-map surface from birth
+    // (additive event_owners row — module-owned schema; db.ts stays frozen)
+    db.run("INSERT OR IGNORE INTO event_owners (event_id, owner_id, owner_name, claimed_at) VALUES (?,?,?,?)", [id, user.id, user.name, now()]);
     for (const z of zonesIn) {
       const zoneId = `zone_${randomBytes(3).toString("hex")}`;
       zoneIds.push(zoneId);
@@ -1092,9 +1120,9 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
  * /api/promoter/events" has no REQUIRED_ROLE entry (auth.ts is a frozen
  * contract), so the 401/403 pair is enforced here with the same matrix
  * semantics (fan 403; promoter/staff/admin pass). */
-route("GET", "/api/promoter/events/:slug/venue-map", ({ params }) => {
+route("GET", "/api/promoter/events/:slug/venue-map", ({ params, user }) => {
   try {
-    return json(getVenueMap(params.slug));
+    return json(getVenueMap(user ?? null, params.slug));
   } catch (e) {
     if (e instanceof VenueEditorError) return err(e.code, e.message, e.status);
     throw e;
@@ -2406,7 +2434,16 @@ route("GET", "/api/portal/brand", ({ url }) => {
 
 route("POST", "/api/portal/session", ({ req, body }) => {
   const res = startPortalSession(req, { code: body?.code });
-  if (!res.ok) return err(res.code, res.message, res.status);
+  if (!res.ok) {
+    // LR03: the brute-force 429 carries the machine-readable retry window
+    if (res.retry_after) {
+      return new Response(JSON.stringify({ error: res.code, message: res.message }), {
+        status: res.status,
+        headers: { "content-type": "application/json", "retry-after": String(res.retry_after) },
+      });
+    }
+    return err(res.code, res.message, res.status);
+  }
   return json(res.value);
 });
 

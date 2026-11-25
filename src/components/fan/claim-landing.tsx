@@ -50,7 +50,8 @@ interface ClaimPass {
   holder_label: string;
   /** v2.7 (floor row 8): the pass carries its seat ("Stalls · Row B · Seat 4") */
   seat_label?: string | null;
-  display: { code: string; window_remaining: number; status: string };
+  /** the engine claim receipt embeds the full rotating-code pass (displayFor) */
+  display: DisplayPass;
 }
 
 interface ClaimSuccess {
@@ -416,7 +417,7 @@ export function ClaimLanding({
 
               <ul className="mt-4 space-y-3">
                 {result.passes.map((p, i) => (
-                  <LandingPassCard key={p.right_id} pass={p} index={i} eventTitle={order.event.title} />
+                  <LandingPassCard key={p.right_id} pass={p} index={i} eventTitle={order?.event.title ?? ""} />
                 ))}
               </ul>
 

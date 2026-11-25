@@ -233,7 +233,7 @@ export function createPromo(user: AuthUser, params: {
 }): { promo: PromoRow } {
   const event = params.event_slug
     ? (db.query("SELECT id FROM events WHERE slug = ?").get(params.event_slug) as { id: string } | undefined)
-    : (db.query("SELECT id FROM events WHERE id = ?").get(params.event_id) as { id: string } | undefined);
+    : (db.query("SELECT id FROM events WHERE id = ?").get(params.event_id ?? "") as { id: string } | undefined);
   if (!event) throw new PromoAdminError("NOT_FOUND", "event not found", 404);
   const code = String(params.code ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9]{3,20}$/.test(code)) throw new PromoAdminError("PROMO_CODE_INVALID", "codes are 3–20 letters/digits (A–Z, 0–9)", 422);

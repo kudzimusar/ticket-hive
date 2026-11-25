@@ -36,6 +36,7 @@
  * gateway did not send); WhatsApp sessions persist per phone.
  */
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import type { SQLQueryBindings } from "bun:sqlite";
 import { db, now } from "./db";
 import type { AuthUser } from "./auth";
 import { createOrder, holdSeats, startPayment, orderView, admitQueue } from "./order-core";
@@ -140,7 +141,7 @@ function setSession(id: string, patch: Record<string, unknown> & { browse?: Brow
   const keys = Object.keys(rest);
   if (keys.length) {
     const sets = keys.map((k) => `${k} = ?`).join(", ");
-    db.run(`UPDATE channel_sessions SET ${sets}, updated_at = ? WHERE id = ?`, [...keys.map((k) => (rest as Record<string, unknown>)[k]), now(), id]);
+    db.run(`UPDATE channel_sessions SET ${sets}, updated_at = ? WHERE id = ?`, [...keys.map((k) => (rest as Record<string, unknown>)[k]), now(), id] as SQLQueryBindings[]);
   }
   if (browse) db.run("UPDATE channel_sessions SET browse_json = ?, updated_at = ? WHERE id = ?", [JSON.stringify(browse), now(), id]);
   if (!keys.length && !browse) db.run("UPDATE channel_sessions SET updated_at = ? WHERE id = ?", [now(), id]);
@@ -201,7 +202,7 @@ function whatsappOut(session: Session, text: string, opts: { template?: string; 
     : { messaging_product: "whatsapp", to: session.phone, type: "text", text: { body: text, preview_url: false } };
   record(session, "outbound", text, {
     kind: opts.template ? "template" : "text",
-    template: opts.template ?? null,
+    template: opts.template ?? undefined,
     meta: {
       transport: "recorded", // the H10 BSP landing swaps this for the live Graph call
       graph: { endpoint: `https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`, method: "POST", body: graphBody, display_number: WHATSAPP_DISPLAY_NUMBER },
@@ -564,7 +565,7 @@ export function converse(channel: Channel, phone: string, inbound: string, opts:
       break;
     }
     case "WAIT_QUEUE": {
-      const t = db.query("SELECT * FROM queue_tickets WHERE id = ?").get(ctx.queue_ticket_id) as any;
+      const t = db.query("SELECT * FROM queue_tickets WHERE id = ?").get(ctx.queue_ticket_id ?? "") as any;
       if (!t) {
         setSession(session.id, { state: "DEAD" });
         say("Your queue ticket is gone — reply MENU to start fresh.", { end: true });
@@ -593,7 +594,7 @@ export function converse(channel: Channel, phone: string, inbound: string, opts:
         { order_id: session.order_id!, captcha_id: session.captcha_id!, captcha_answer: text },
       );
       if (result.ok) {
-        const order = result.order as ReturnType<typeof orderView>;
+        const order = result.order as NonNullable<ReturnType<typeof orderView>>;
         const tierRow = db.query("SELECT * FROM tiers WHERE id = ?").get(session.tier_id!) as any;
         const tierName = tierRow.name as string;
         // the same honest from-price the discovery cards show (web quote_json

@@ -41,7 +41,7 @@ export interface MarketAnchorEvent {
   venue_share_bps?: number;
   transfer_enabled?: boolean;
   status?: string;
-  venue_map?: { version: number; kind: string; sections: { id: string; name: string; kind: string; rows?: number; seats_per_row?: number; zone: string }[] };
+  venue_map?: { version: number; kind: string; seat_level?: boolean; sections: { id: string; name: string; kind: string; rows?: number; seats_per_row?: number; zone: string }[] };
   zones: { id: string; name: string }[];
   tiers: MarketTier[];
 }

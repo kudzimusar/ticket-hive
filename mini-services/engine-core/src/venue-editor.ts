@@ -15,6 +15,15 @@
  *     tier), optionally rebuilds tiers (identical creation semantics), and
  *     files a venue_map_revisions row that feeds the S7 promoter pulse.
  *
+ * LR03 (2026-11-25) hardening, from independent inspection:
+ *   D1 — the surface is promoter-scoped via the additive event_owners table
+ *   (below): POST /api/promoter/events records the creator at birth; a
+ *   house/unowned (seeded) event is claimed by the first PUT; a promoter
+ *   who is not the owner gets 403 (staff/admin retain read access for the
+ *   box-office collaboration surface).
+ *   D2 — PUT carries base_revision (GET's revision_seq): a stale base is a
+ *   409 VENUE_MAP_REVISION_CONFLICT, never a silent overwrite.
+ *
  * The standing invariant (watched by the ops runners via GET /api/ops/stats
  * → seats.conservation_ok) is preserved BY CONSTRUCTION: a map replacement
  * is only accepted on a house with ZERO engagement — no non-FREE seats, no
@@ -51,7 +60,7 @@ import type { AuthUser } from "./auth";
 
 export class VenueEditorError extends Error {
   constructor(
-    public code: "NOT_FOUND" | "VALIDATION" | "VENUE_MAP_LOCKED",
+    public code: "NOT_FOUND" | "VALIDATION" | "VENUE_MAP_LOCKED" | "FORBIDDEN" | "VENUE_MAP_REVISION_CONFLICT",
     message: string,
     public status: number,
   ) {
@@ -59,8 +68,11 @@ export class VenueEditorError extends Error {
   }
 }
 
-const fail = (code: "NOT_FOUND" | "VALIDATION" | "VENUE_MAP_LOCKED", message: string, status: number) =>
-  new VenueEditorError(code, message, status);
+const fail = (
+  code: "NOT_FOUND" | "VALIDATION" | "VENUE_MAP_LOCKED" | "FORBIDDEN" | "VENUE_MAP_REVISION_CONFLICT",
+  message: string,
+  status: number,
+) => new VenueEditorError(code, message, status);
 
 /** The changelog behind the pulse entries (additive; module-load DDL, the
  * engine's own pattern for self-owned state). One row per accepted PUT. */
@@ -76,6 +88,12 @@ CREATE TABLE IF NOT EXISTS venue_map_revisions (
   note TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_venue_map_revisions_event ON venue_map_revisions (event_id, id DESC);
+CREATE TABLE IF NOT EXISTS event_owners (
+  event_id TEXT PRIMARY KEY REFERENCES events(id),
+  owner_id TEXT NOT NULL,
+  owner_name TEXT NOT NULL,
+  claimed_at TEXT NOT NULL
+);
 `);
 
 /* ---------------- shapes (mirror what POST /api/promoter/events builds) ---------------- */
@@ -254,6 +272,50 @@ function findEvent(slugOrId: string): EventRow {
   return row;
 }
 
+/* ---------------- LR03 D1: promoter scoping + D2: revision base ----------------
+ *
+ * The events table carries no owner column (frozen contract, db.ts) — so
+ * ownership lives in this module's own additive table above. POST
+ * /api/promoter/events writes the creator row at birth; a PUT on a
+ * HOUSE/unowned (seeded) event claims it for the acting principal (first
+ * writer wins, races 403). Read scope: owner + staff (box-office
+ * collaboration) + admin; a promoter who is not the owner gets 403 on the
+ * venue-map surface (the event itself remains public discovery data — its
+ * map/pricing console is not).
+ * D2: revisionSeqOf is the optimistic-concurrency base — GET returns it as
+ * revision_seq and PUT must echo it as base_revision. */
+
+interface OwnerRow {
+  owner_id: string;
+  owner_name: string;
+}
+
+function ownerOf(eventId: string): OwnerRow | null {
+  return (db.query("SELECT owner_id, owner_name FROM event_owners WHERE event_id = ?").get(eventId) as OwnerRow | undefined) ?? null;
+}
+
+/** The optimistic-concurrency base (LR03 D2): MAX(venue_map_revisions.id)
+ * for the event; 0 = never PUT since creation. */
+function revisionSeqOf(eventId: string): number {
+  return (db.query("SELECT COALESCE(MAX(id),0) AS s FROM venue_map_revisions WHERE event_id = ?").get(eventId) as { s: number }).s;
+}
+
+function assertReadScope(user: AuthUser | null, event: EventRow): void {
+  const owner = ownerOf(event.id);
+  if (!owner) return; // house/unowned event — open to the promoter class
+  if (!user) throw fail("NOT_FOUND", "event not found", 404);
+  if (user.id === owner.owner_id) return;
+  if (user.role === "staff" || user.role === "admin") return;
+  throw fail("FORBIDDEN", "venue map is scoped to the owning promoter (cross-promoter isolation)", 403);
+}
+
+function assertWriteScope(user: AuthUser, event: EventRow): void {
+  const owner = ownerOf(event.id);
+  if (owner && owner.owner_id !== user.id && user.role !== "admin") {
+    throw fail("FORBIDDEN", "venue map is scoped to the owning promoter (cross-promoter isolation)", 403);
+  }
+}
+
 interface TierView {
   id: string;
   name: string;
@@ -334,8 +396,9 @@ export function venueMapRevisions(eventId: string, limit = 8) {
   }[];
 }
 
-export function getVenueMap(slugOrId: string) {
+export function getVenueMap(user: AuthUser | null, slugOrId: string) {
   const event = findEvent(slugOrId);
+  assertReadScope(user, event);
   let map: VenueMapInput | null = null;
   try {
     map = event.venue_map_json ? (JSON.parse(event.venue_map_json) as VenueMapInput) : null;
@@ -362,6 +425,8 @@ export function getVenueMap(slugOrId: string) {
     tiers,
     capacity: capacityMath(event.id, map, tiers),
     revisions: venueMapRevisions(event.id),
+    revision_seq: revisionSeqOf(event.id),
+    owner: ownerOf(event.id),
   };
 }
 
@@ -372,6 +437,23 @@ export function putVenueMap(user: AuthUser, slugOrId: string, body: any) {
   const map = parseMap(body);
   const zoneNames = [...new Set(map.sections.map((s) => s.zone))];
   const tiersIn = parseTiers(body, zoneNames);
+
+  // LR03 D2 — optimistic concurrency: the PUT must carry the revision seq
+  // it was based on (GET's revision_seq; 0 = never PUT since creation). A
+  // stale base is a 409, never a silent overwrite — two promoters editing
+  // the same map cannot both land their writes.
+  const baseRevision = Number(body?.base_revision);
+  if (!Number.isInteger(baseRevision) || baseRevision < 0) {
+    throw fail(
+      "VALIDATION",
+      "base_revision is required (integer >= 0) — GET the map first, then PUT with the revision_seq you saw (optimistic concurrency)",
+      400,
+    );
+  }
+
+  // LR03 D1 — write scope: owner or admin only. An unowned HOUSE event is
+  // CLAIMED by this PUT's principal (first writer becomes owner).
+  assertWriteScope(user, event);
 
   // THE conservation precondition — refuse any house with engagement, with
   // the exact counters named (this is what keeps FREE == remaining true
@@ -413,6 +495,30 @@ export function putVenueMap(user: AuthUser, slugOrId: string, body: any) {
   const seatLevel = map.seat_level === true;
   const revision = { at: now(), actor_id: user.id, actor: user.name, note: "", sections: map.sections.length, capacity_total: 0 };
   const tx = db.transaction(() => {
+    // 0. LR03 D1/D2 race re-checks INSIDE the write lock: a concurrent PUT
+    // that claimed ownership or advanced the revision between the pre-checks
+    // and this transaction aborts here — everything below rolls back
+    // untouched (zero partial side effects).
+    const ownerNow = ownerOf(event.id);
+    if (ownerNow && ownerNow.owner_id !== user.id && user.role !== "admin") {
+      throw fail("FORBIDDEN", "venue map was claimed by another promoter while you were editing — re-fetch", 403);
+    }
+    const seqNow = revisionSeqOf(event.id);
+    if (seqNow !== baseRevision) {
+      throw fail(
+        "VENUE_MAP_REVISION_CONFLICT",
+        `the venue map changed while you were editing (base revision ${baseRevision}, current ${seqNow}) — re-fetch and retry`,
+        409,
+      );
+    }
+    if (!ownerNow) {
+      db.run("INSERT OR IGNORE INTO event_owners (event_id, owner_id, owner_name, claimed_at) VALUES (?,?,?,?)", [
+        event.id,
+        user.id,
+        user.name,
+        now(),
+      ]);
+    }
     // 1. seats FIRST (they FK the tiers): old rows go before any tier
     // rebuild — the house is virgin, so no seat is owned by anyone. The
     // seeder re-derives rows from the new map below; a non-seat-level map
@@ -502,6 +608,8 @@ export function putVenueMap(user: AuthUser, slugOrId: string, body: any) {
     capacity,
     seats_seeded: (db.query("SELECT COUNT(*) AS c FROM seats WHERE event_id = ?").get(event.id) as { c: number }).c,
     tiers_rebuilt: tiersIn ? tiersIn.length : null,
+    revision_seq: revisionSeqOf(event.id),
+    owner: ownerOf(event.id),
     revision,
     conservation: {
       seated_tiers: seatedTiers,

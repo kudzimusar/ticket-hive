@@ -162,7 +162,11 @@ export async function emitPartnerEvent(type: string, data: unknown): Promise<num
   for (const sub of subs) {
     const payload = JSON.stringify({ id: `evt_${randomBytes(8).toString("hex")}`, type, created_at: now(), data });
     const t = Math.floor(Date.now() / 1000);
-    const signature = `t=${t},v1=${createHmac("sha256", sub.secret, `${t}.${payload}`).digest("hex")}`;
+    // LR03 (T9-flagged defect, fixed): the message previously sat in the
+    // TransformOptions slot — node:crypto ignored it, so the HMAC covered the
+    // EMPTY input (self-consistently on emit and verify). It now rides
+    // .update(): every signature is message-bound.
+    const signature = `t=${t},v1=${createHmac("sha256", sub.secret).update(`${t}.${payload}`).digest("hex")}`;
     const deliveryId = `whd_${randomBytes(6).toString("hex")}`;
     db.run("INSERT INTO webhook_deliveries (id, subscription_id, event_type, payload_json, signature, status, attempts, created_at) VALUES (?,?,?,?,?,'PENDING',1,?)",
       [deliveryId, sub.id, type, payload, signature, now()]);
@@ -224,7 +228,11 @@ export function verifyDelivery(deliveryId: string) {
   ).get(deliveryId) as any;
   if (!row) return null;
   const m = /^t=(\d+),v1=([0-9a-f]+)$/.exec(row.signature ?? "");
-  const expected = m ? `t=${m[1]},v1=${createHmac("sha256", row.secret, `${m[1]}.${row.payload_json}`).digest("hex")}` : null;
+  // LR03 (T9-flagged defect, fixed): message-bound recompute — the same
+  // .update() shape emitPartnerEvent now signs with. Deliveries signed
+  // before this fix honestly answer match:false (their HMAC covered the
+  // empty input); every delivery signed after it matches.
+  const expected = m ? `t=${m[1]},v1=${createHmac("sha256", row.secret).update(`${m[1]}.${row.payload_json}`).digest("hex")}` : null;
   return { id: row.id, subscription: row.subscription_name, event_type: row.event_type, provided: row.signature, expected, match: expected === row.signature };
 }
 

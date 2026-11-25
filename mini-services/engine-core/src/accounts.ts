@@ -105,7 +105,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/i;
 
 /* ---------------- register / login / logout ---------------- */
 
-export async function registerFan(req: Request, params: { email?: string; password?: string; name?: string }): AccountsResult<SessionIssued> {
+export async function registerFan(req: Request, params: { email?: string; password?: string; name?: string }): Promise<AccountsResult<SessionIssued>> {
   const email = String(params.email ?? "").trim().toLowerCase();
   const password = String(params.password ?? "");
   const name = String(params.name ?? "").trim().slice(0, 80);
@@ -146,7 +146,7 @@ export async function registerFan(req: Request, params: { email?: string; passwo
   return { ok: true, value: issueSession(id) };
 }
 
-export async function loginFan(req: Request, params: { email?: string; password?: string }): AccountsResult<SessionIssued> {
+export async function loginFan(req: Request, params: { email?: string; password?: string }): Promise<AccountsResult<SessionIssued>> {
   const email = String(params.email ?? "").trim().toLowerCase();
   const password = String(params.password ?? "");
   if (!email || !password) {

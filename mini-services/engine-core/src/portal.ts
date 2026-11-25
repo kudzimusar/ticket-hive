@@ -17,7 +17,10 @@
  *
  *  - access code: 9 chars from the readable alphabet (no 0/1/O/I), stored
  *    ONLY as sha256(normalized code) with an epoch expiry; shown ONCE to the
- *    issuing admin, delivered to the client out-of-band. Revoking clears the
+ *    issuing admin, delivered to the client out-of-band, and CONSUMED by the
+ *    first successful session start (LR03 §5 — one code buys exactly one
+ *    sign-in; the 30-day session carries the client, and a new sign-in needs
+ *    a freshly issued code). Revoking clears the
  *    hash (live sessions survive a code revoke — suspending the CLIENT
  *    (status PROSPECT) is what closes the door; stated in the response);
  *  - code attempts: in-memory 5-failures/min limiter per client IP (the
@@ -49,7 +52,9 @@ const CODE_FAILURE_WINDOW_MS = 60_000;
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // the readable set (no 0/1/O/I)
 const CODE_BODY_LEN = 9;
 
-export type PortalResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string; status: number };
+export type PortalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message: string; status: number; retry_after?: number };
 const fail = (code: string, message: string, status: number) => ({ ok: false as const, code, message, status });
 
 /* ---------------- code-attempt rate limiting (the accounts.ts pattern) ---------------- */
@@ -110,6 +115,9 @@ interface ClientRow {
   status: string;
   created_at: string;
   brand_accent: string | null;
+  /** R8 portal codes — schema v2.11 columns (nullable: one-time consumption nulls the hash) */
+  portal_code_hash: string | null;
+  portal_code_expires: number | null;
 }
 
 function clientById(clientId: string): ClientRow | null {
@@ -229,10 +237,12 @@ export interface PortalBrandCard {
 }
 
 /** code → { token, expires, client } (the demo-fan loginFan shape). */
-export function startPortalSession(req: Request, params: { code?: string }): PortalResult<{ token: string; expires_at: string; client: PortalBrandCard }> {
+export function startPortalSession(req: Request, params: { code?: string }): PortalResult<{ token: string; expires_at: string; code_consumed: boolean; client: PortalBrandCard }> {
   const limited = codeRateLimited(req);
   if (limited !== null) {
-    return fail("PORTAL_RATE_LIMITED", `too many failed portal code attempts — try again in ${limited}s`, 429);
+    // LR03: the machine-readable retry window rides the 429 (the route sets
+    // the Retry-After header from retry_after) alongside the message
+    return { ok: false as const, code: "PORTAL_RATE_LIMITED", message: `too many failed portal code attempts — try again in ${limited}s`, status: 429, retry_after: limited };
   }
   const code = normalizeCode(params.code);
   if (!code) {
@@ -254,6 +264,11 @@ export function startPortalSession(req: Request, params: { code?: string }): Por
     return fail("PORTAL_CLIENT_SUSPENDED", `portal access for '${client.name}' is suspended (${client.status}) — contact your account manager`, 403);
   }
   clearCodeFailures(req);
+  // LR03 §5 (A8 item 2) — ONE-TIME consumption: a portal code buys exactly
+  // ONE session start. The live 30-day session carries the client from here;
+  // replaying the code answers the generic PORTAL_CODE_INVALID (the hash is
+  // gone), and a new sign-in needs a freshly issued code.
+  db.run("UPDATE clients SET portal_code_hash = NULL WHERE id = ?", [client.id]);
   const token = randomBytes(32).toString("hex");
   const id = `psess_${randomBytes(9).toString("hex")}`;
   const expiresAt = new Date(Date.now() + PORTAL_SESSION_TTL_DAYS * 86_400_000).toISOString();
@@ -261,12 +276,13 @@ export function startPortalSession(req: Request, params: { code?: string }): Por
     "INSERT INTO portal_sessions (id, client_id, token_hash, created_at, expires_at, revoked_at) VALUES (?,?,?,?,?,NULL)",
     [id, client.id, sessionTokenHash(token), now(), expiresAt],
   );
-  console.log(`[portal] session opened for ${client.name} (${client.id}) — 30-day expiry, sha256-stored`);
+  console.log(`[portal] session opened for ${client.name} (${client.id}) — 30-day expiry, sha256-stored; access code consumed (one-time)`);
   return {
     ok: true,
     value: {
       token,
       expires_at: expiresAt,
+      code_consumed: true,
       client: {
         id: client.id,
         name: client.name,
@@ -346,9 +362,9 @@ export function portalPurchase(session: PortalSession, params: { slug?: string; 
   const client = clientById(session.client_id)!;
   return createCorporateOrder(portalActor(client), {
     client_id: session.client_id,
-    slug: params.slug,
-    tier_id: params.tier_id,
-    qty: params.qty,
+    slug: params.slug ?? "",
+    tier_id: params.tier_id ?? "",
+    qty: params.qty ?? 0,
     po_number: params.po_number,
     terms_days: params.terms_days,
   });

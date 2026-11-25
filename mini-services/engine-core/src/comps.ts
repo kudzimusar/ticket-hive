@@ -360,7 +360,9 @@ export function doorList(eventId: string): DoorList {
 }
 
 /** S7 pulse — the <5s live-sales tick (view 8: "Live sales tick <5s").
- * Cheap single-pass reads the promoter dashboard polls every 3s. */
+ * Cheap single-pass reads the promoter dashboard polls every 3s.
+ * LR03 D3: venue-map revisions (the promoter↔box-office changelog) ride the
+ * same recent feed — a layout change is a collaboration event. */
 export function promoterPulse(eventId: string) {
   const event = db.query("SELECT id, slug, title, currency FROM events WHERE id = ?").get(eventId) as any;
   if (!event) throw fail("NOT_FOUND", "event not found", 404);
@@ -377,7 +379,7 @@ export function promoterPulse(eventId: string) {
     .query("SELECT COALESCE(SUM(h.qty),0) AS c FROM holds h JOIN orders o ON o.id = h.order_id WHERE o.event_id = ? AND h.state = 'ACTIVE'")
     .get(eventId) as { c: number }).c;
 
-  const recent: { at: string; kind: "SALE" | "COMP" | "SCAN" | "REFUND"; label: string; amount_minor?: number }[] = [];
+  const recent: { at: string; kind: "SALE" | "COMP" | "SCAN" | "REFUND" | "VENUE"; label: string; amount_minor?: number }[] = [];
   for (const o of db
     .query("SELECT updated_at AS at, qty, total_minor FROM orders WHERE event_id = ? AND state = 'PAID_ISSUED' ORDER BY updated_at DESC LIMIT 6")
     .all(eventId) as any[]) {
@@ -397,6 +399,12 @@ export function promoterPulse(eventId: string) {
     .query("SELECT created_at AS at, amount_minor FROM refunds WHERE order_id IN (SELECT id FROM orders WHERE event_id = ?) ORDER BY created_at DESC LIMIT 4")
     .all(eventId) as any[]) {
     recent.push({ at: r.at, kind: "REFUND", label: `refund issued`, amount_minor: r.amount_minor });
+  }
+  // LR03 D3: the venue-map changelog feeds the pulse (actor + note per row)
+  for (const v of db
+    .query("SELECT at, actor_name, note FROM venue_map_revisions WHERE event_id = ? ORDER BY id DESC LIMIT 4")
+    .all(eventId) as { at: string; actor_name: string; note: string }[]) {
+    recent.push({ at: v.at, kind: "VENUE", label: `venue map — ${v.note} (${v.actor_name})` });
   }
   recent.sort((a, b) => (a.at < b.at ? 1 : -1));
 

@@ -1060,7 +1060,7 @@ export function Checkout({
     setBusy(true);
     setError(null);
     try {
-      const data = await engineFetch<{ queued: boolean; order?: OrderView; queue_ticket_id?: string; position?: number; order_id?: string; fraud_flagged?: boolean }>("/api/orders", {
+      const data = await fanFetch<{ queued: boolean; order?: OrderView; queue_ticket_id?: string; position?: number; order_id?: string; fraud_flagged?: boolean }>("/api/orders", {
         method: "POST",
         body: { slug: event.slug, tier_id: tier.id, qty: initialQty, device_token: deviceToken(), ...(promoCode ? { promo_code: promoCode } : {}), ...(seatIds?.length ? { seat_ids: seatIds } : {}) },
       });
@@ -1109,7 +1109,7 @@ export function Checkout({
           // effect re-ran. (Found live in the S3 browser demo, 2026-11-21.)
           if (!admittedRef.current) {
             admittedRef.current = true;
-            const o = await engineFetch<{ order: OrderView }>(`/api/orders/${queue.orderId}`);
+            const o = await fanFetch<{ order: OrderView }>(`/api/orders/${queue.orderId}`);
             setOrder(o.order);
             onOrderUpdated?.(o.order);
             const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
@@ -1131,7 +1131,7 @@ export function Checkout({
   }, [queue, onOrderUpdated]);
 
   const refreshOrder = useCallback(async (orderId: string) => {
-    const data = await engineFetch<{ order: OrderView }>(`/api/orders/${orderId}`);
+    const data = await fanFetch<{ order: OrderView }>(`/api/orders/${orderId}`);
     setOrder(data.order);
     onOrderUpdated?.(data.order);
     return data.order;
@@ -1204,7 +1204,7 @@ export function Checkout({
     setBusy(true);
     setError(null);
     try {
-      const data = await engineFetch<{ order: OrderView }>("/api/holds", {
+      const data = await fanFetch<{ order: OrderView }>("/api/holds", {
         method: "POST",
         body: { order_id: order.order_id, captcha_id: captcha.captcha_id, captcha_answer: answer },
       });
@@ -1239,7 +1239,7 @@ export function Checkout({
     setBusy(true);
     setError(null);
     try {
-      const data = await engineFetch<{ order: OrderView }>("/api/payments/intents", {
+      const data = await fanFetch<{ order: OrderView }>("/api/payments/intents", {
         method: "POST",
         body: { order_id: order.order_id, rail },
       });
@@ -1273,7 +1273,7 @@ export function Checkout({
     setBusy(true);
     setSandboxMsg(null);
     try {
-      const data = await engineFetch<{ message: string; order: OrderView }>("/api/sandbox/pay", {
+      const data = await fanFetch<{ message: string; order: OrderView }>("/api/sandbox/pay", {
         method: "POST",
         body: { intent_id: order.intent.id, outcome },
       });

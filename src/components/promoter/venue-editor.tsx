@@ -26,7 +26,7 @@
  * Responsive: single-column cards from 375px up; no horizontal scroll.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type NamedExoticComponent } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -35,6 +35,7 @@ import {
   useSensor,
   useSensors,
   type Announcements,
+  type DndContextProps,
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -47,7 +48,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { engineFetch, fmtMinor, fmtTime, type EventDetail, type PriceQuote } from "@/lib/engine";
+import { EngineError, engineFetch, fmtMinor, fmtTime, type EventDetail, type PriceQuote } from "@/lib/engine";
 import type { VenueDraft, VenueExtraTier, VenueMapResponse, VenueMapSaveResponse, VenueSectionDraft } from "./venue-editor-types";
 
 /* ---------------- constants & helpers ---------------- */
@@ -322,6 +323,20 @@ function SectionCard({ section, index, mode, kind, currency, tiers, quote, probl
 
 /* ---------------- the editor ---------------- */
 
+/**
+ * @dnd-kit/core 6.3.1 typings expose live-region announcements only under
+ * `accessibility.announcements` — and at runtime DndContext ignores a
+ * top-level `announcements` prop entirely. This typed alias keeps the call
+ * site typechecking WITHOUT changing what the runtime receives (the prop is
+ * still typed). LR03 fix: the live region is ACTIVATED through the
+ * runtime-supported `accessibility={{ announcements }}` prop (dnd-kit
+ * 6.3.1 spreads only props.accessibility; the alias stays as a harmless
+ * compatibility type).
+ */
+const DndContextWithAnnouncements = DndContext as unknown as NamedExoticComponent<
+  DndContextProps & { announcements?: Announcements }
+>;
+
 export interface VenueLayoutEditorProps {
   mode: "create" | "edit";
   /** create mode: the console-owned draft (controlled). */
@@ -351,6 +366,7 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [revisions, setRevisions] = useState<VenueMapResponse["revisions"]>([]);
+  const [revisionSeq, setRevisionSeq] = useState(0);
   const loadSeq = useRef(0);
 
   const draft = mode === "create" ? (controlledDraft ?? defaultCreateDraft()) : (editDraft ?? EMPTY_DRAFT);
@@ -374,6 +390,7 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
       setLoadError(null);
       setQuotes({});
       setRevisions([]);
+      setRevisionSeq(0);
       setSaveError(null);
       setSaveSuccess(null);
       return;
@@ -422,6 +439,7 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
         );
         setMeta({ title: vm.title, status: vm.status, editable: vm.editable, reason: vm.edit_blocked_reason });
         setRevisions(vm.revisions);
+        setRevisionSeq(vm.revision_seq ?? 0);
         setQuotes({});
         const railOptions = (detail.rails ?? []).map((r) => ({ id: r.id, label: r.label }));
         setRails(railOptions);
@@ -583,7 +601,51 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
     [draft],
   );
 
-  /* ---- save (edit mode): the guarded PUT ---- */
+  /* ---- edit mode: re-sync the read model (the engine is the authority) ---- */
+
+  const resync = useCallback(async () => {
+    if (!slug) return;
+    loadSeq.current += 1;
+    const seq = loadSeq.current;
+    try {
+      const vm = await engineFetch<VenueMapResponse>(`/api/promoter/events/${encodeURIComponent(slug)}/venue-map`, { role: "promoter" });
+      if (seq !== loadSeq.current) return;
+      const usedTierIds = new Set<string>();
+      const sections: VenueSectionDraft[] = (vm.venue_map?.sections ?? []).map((s) => {
+        const tier = vm.tiers.find((t) => t.zone_name === s.zone || t.zone_id === s.zone);
+        if (tier) usedTierIds.add(tier.id);
+        return {
+          id: s.id,
+          name: s.name,
+          zone: tier?.zone_name || s.zone,
+          tierId: tier?.id ?? "",
+          tierName: tier?.name ?? s.name,
+          price: tier ? minorToMajor(tier.price_minor) : "0",
+          qty: String(tier?.remaining ?? 0),
+          rows: String(s.rows ?? 8),
+          seatsPerRow: String(s.seats_per_row ?? 12),
+        };
+      });
+      setEditDraft({
+        kind: vm.venue_map?.kind === "seated" ? "seated" : "ga",
+        seatLevel: vm.venue_map?.seat_level === true,
+        sections,
+      });
+      setTiers(vm.tiers);
+      setExtraTiers(
+        vm.tiers
+          .filter((t) => !usedTierIds.has(t.id))
+          .map((t) => ({ id: t.id, name: t.name, zone: t.zone_name || t.zone_id, price: minorToMajor(t.price_minor), qty: String(t.remaining) })),
+      );
+      setMeta({ title: vm.title, status: vm.status, editable: vm.editable, reason: vm.edit_blocked_reason });
+      setRevisions(vm.revisions);
+      setRevisionSeq(vm.revision_seq ?? 0);
+    } catch {
+      /* a re-read failure is non-fatal — the reported save outcome stays on screen */
+    }
+  }, [slug]);
+
+  /* ---- save (edit mode): the guarded PUT (base_revision = what we saw) ---- */
 
   const save = useCallback(async () => {
     if (mode !== "edit" || !slug || problems.length || saveBusy) return;
@@ -592,6 +654,9 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
     setSaveSuccess(null);
     try {
       const payload = {
+        // LR03 D2: optimistic concurrency — PUT the revision seq this edit
+        // was based on; a concurrent save answers 409 VENUE_MAP_REVISION_CONFLICT
+        base_revision: revisionSeq,
         venue_map: {
           version: 1 as const,
           kind: draft.kind,
@@ -627,52 +692,19 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
         body: payload,
       });
       setSaveSuccess(`Venue layout saved — ${res.revision.note} · by ${res.revision.actor} · ${res.conservation.note}`);
+      setRevisionSeq(res.revision_seq ?? 0);
       onSaved?.();
       // re-sync the read model (tiers may have new ids; locked state, feed)
-      loadSeq.current += 1;
-      const seq = loadSeq.current;
-      try {
-        const vm = await engineFetch<VenueMapResponse>(`/api/promoter/events/${encodeURIComponent(slug)}/venue-map`, { role: "promoter" });
-        if (seq !== loadSeq.current) return;
-        const usedTierIds = new Set<string>();
-        const sections: VenueSectionDraft[] = (vm.venue_map?.sections ?? []).map((s) => {
-          const tier = vm.tiers.find((t) => t.zone_name === s.zone || t.zone_id === s.zone);
-          if (tier) usedTierIds.add(tier.id);
-          return {
-            id: s.id,
-            name: s.name,
-            zone: tier?.zone_name || s.zone,
-            tierId: tier?.id ?? "",
-            tierName: tier?.name ?? s.name,
-            price: tier ? minorToMajor(tier.price_minor) : "0",
-            qty: String(tier?.remaining ?? 0),
-            rows: String(s.rows ?? 8),
-            seatsPerRow: String(s.seats_per_row ?? 12),
-          };
-        });
-        setEditDraft({
-          kind: vm.venue_map?.kind === "seated" ? "seated" : "ga",
-          seatLevel: vm.venue_map?.seat_level === true,
-          sections,
-        });
-        setTiers(vm.tiers);
-        setExtraTiers(
-          vm.tiers
-            .filter((t) => !usedTierIds.has(t.id))
-            .map((t) => ({ id: t.id, name: t.name, zone: t.zone_name || t.zone_id, price: minorToMajor(t.price_minor), qty: String(t.remaining) })),
-        );
-        setMeta({ title: vm.title, status: vm.status, editable: vm.editable, reason: vm.edit_blocked_reason });
-        setRevisions(vm.revisions);
-      } catch {
-        /* the save already succeeded — a re-read failure is non-fatal */
-      }
+      await resync();
     } catch (e) {
-      // the honest 409s land here and are shown, never hidden
+      // the honest 409s land here and are shown, never hidden; a revision
+      // conflict also re-syncs so the editor adopts the winner's map
       setSaveError(e instanceof Error ? e.message : "Save failed");
+      if (e instanceof EngineError && (e.code === "VENUE_MAP_REVISION_CONFLICT" || e.status === 409)) void resync();
     } finally {
       setSaveBusy(false);
     }
-  }, [mode, slug, problems, saveBusy, draft, extraTiers, onSaved]);
+  }, [mode, slug, problems, saveBusy, draft, extraTiers, revisionSeq, onSaved, resync]);
 
   /* ---------------- render ---------------- */
 
@@ -785,7 +817,7 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
           ) : mode === "edit" && !slug ? (
             <p className="rounded-xl border border-th-line bg-th-tile-soft p-4 text-sm text-th-muted">Select an event to edit its floor plan.</p>
           ) : (
-            <DndContext sensors={sensors} collisionDetection={closestCenter} announcements={announcements} onDragEnd={onDragEnd}>
+            <DndContextWithAnnouncements sensors={sensors} collisionDetection={closestCenter} accessibility={{ announcements }} onDragEnd={onDragEnd}>
               <SortableContext items={draft.sections.map((s) => s.id)} strategy={verticalListSortingStrategy}>
                 <div role="list" aria-label="Venue sections in order" className="space-y-2.5">
                   {draft.sections.map((s, i) => (
@@ -811,7 +843,7 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
                   )}
                 </div>
               </SortableContext>
-            </DndContext>
+            </DndContextWithAnnouncements>
           )}
 
           {/* add + live totals */}
@@ -845,21 +877,21 @@ export function VenueLayoutEditor({ mode, draft: controlledDraft, onChange, slug
                     aria-label={`Tier ${t.name} name`}
                     value={t.name}
                     onChange={(e) => setExtraTiers((xs) => xs.map((x) => (x.id === t.id ? { ...x, name: e.target.value } : x)))}
-                    className="h-10 bg-th-bg border-th-line text-th-ink text-sm"
+                    className="h-11 bg-th-bg border-th-line text-th-ink text-sm"
                   />
                   <Input
                     aria-label={`Tier ${t.name} price`}
                     value={t.price}
                     inputMode="decimal"
                     onChange={(e) => setExtraTiers((xs) => xs.map((x) => (x.id === t.id ? { ...x, price: e.target.value } : x)))}
-                    className="h-10 bg-th-bg border-th-line text-th-ink text-sm"
+                    className="h-11 bg-th-bg border-th-line text-th-ink text-sm"
                   />
                   <Input
                     aria-label={`Tier ${t.name} quantity`}
                     value={t.qty}
                     inputMode="numeric"
                     onChange={(e) => setExtraTiers((xs) => xs.map((x) => (x.id === t.id ? { ...x, qty: e.target.value } : x)))}
-                    className="h-10 bg-th-bg border-th-line text-th-ink text-sm"
+                    className="h-11 bg-th-bg border-th-line text-th-ink text-sm"
                   />
                   <Button
                     type="button"

@@ -106,7 +106,7 @@ function liveState() {
   };
 }
 
-function gatesRegistry(): { phase0_opens: string; sprint_s1_opens: string; gates: { id: string; name: string; owner: string; due: string; status: string; note?: string }[] } {
+function gatesRegistry(): { phase0_opens: string; sprint_s1_opens: string; gates: { id: string; name: string; owner: string; due?: string; window?: string; status: string; note?: string }[] } {
   const root = repoRoot();
   if (root) {
     try {

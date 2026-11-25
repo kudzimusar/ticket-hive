@@ -244,6 +244,29 @@ export function holdSeats(
   const order = db.query("SELECT * FROM orders WHERE id = ?").get(params.order_id) as any;
   if (!order) return { ok: false, code: "NOT_FOUND", message: "order not found", status: 404 };
   if (order.state !== "NEW" && order.state !== "HELD") return { ok: false, code: "INVALID_STATE", message: `cannot hold from ${order.state}`, status: 409 };
+  // LR03 §7 (duplicate-hold defect): one hold row per order (UNIQUE
+  // holds.order_id). A retry while the hold is live used to fall through to
+  // the constraint and surface as HTTP 500; it is now an honest, idempotent
+  // 409 — the guarded transaction below never runs, so a duplicate hold
+  // re-allocates nothing and posts nothing.
+  const priorHold = db.query("SELECT id, qty, state, expires_at FROM holds WHERE order_id = ?").get(order.id) as
+    | { id: string; qty: number; state: string; expires_at: string }
+    | undefined;
+  if (priorHold) {
+    return priorHold.state === "ACTIVE"
+      ? {
+          ok: false,
+          code: "HOLD_EXISTS",
+          message: `this order already holds ${priorHold.qty} seat(s) (hold ${priorHold.id}, expires ${priorHold.expires_at}) — a duplicate hold is a no-op, nothing was re-allocated`,
+          status: 409,
+        }
+      : {
+          ok: false,
+          code: "INVALID_STATE",
+          message: `this order's previous hold is ${priorHold.state} — create a new order to hold again`,
+          status: 409,
+        };
+  }
   // P2-S2: a resale order's inventory is the LISTING (one right), never the
   // tier pool — the seat was sold once on the primary path and holds no
   // second seat. Reserve via POST /api/resale/listings/:id/reserve.
@@ -302,7 +325,12 @@ export function holdSeats(
         return { ok: false, code: "SOLD_OUT", message: "insufficient inventory — hold rejected, zero oversell invariant", status: 409 };
       }
       if (e instanceof SeatsError) {
-        const status = e.code === "SEATS_TAKEN" ? 409 : e.code === "SEATS_INVALID" ? 400 : 500;
+        // LR03 §7: SEATS_TAKEN and SEAT_CONSERVATION are both guard refusals
+        // — state changed under the request. The transaction above rolled
+        // back completely (decrement restored, zero allocation, zero ledger
+        // movement), so the honest classification is a 409 conflict the
+        // client can re-read and retry — never a 500.
+        const status = e.code === "SEATS_INVALID" ? 400 : 409;
         return { ok: false, code: e.code, message: e.message, status };
       }
       throw e;

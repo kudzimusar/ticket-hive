@@ -99,8 +99,8 @@ Real purchase flow discovered from `fan-journey.tsx` + `index.ts`: `POST /api/or
 
 | # | Item | Verdict | Evidence |
 |---|------|---------|----------|
-| 7.1 | admin issues portal code | **PASS** | `GET /api/clients` (demo-admin) → 4 clients (`cl_7a899b37a6` Grace Cathedral Ministries et al.). `POST /api/clients/cl_7a899b37a6/portal-code` → **201** `{"portal_url":"/?view=portal&id=cl_7a899b37a6","code":"THVCYK5Z55V8","code_expires_at":"2027-02-23…","note":"Shown once — deliver to the client out-of-band…"}`. Staff attempting issue → **403** (`required_role":"admin","your_role":"staff"`); fan on `/api/clients` → **403** |
-| 7.2 | portal session with the code | **PASS** | `POST /api/portal/session` → **200** `{"token":"42459ab9…","expires_at":"2026-12-25T12:29:15.272Z","client":{"id":"cl_7a899b37a6","name":"Grace Cathedral Ministries",…}}` (opaque 32-byte bearer, sha256-at-rest in `portal_sessions`) |
+| 7.1 | admin issues portal code | **PASS** | `GET /api/clients` (demo-admin) → 4 clients (`cl_7a899b37a6` Grace Cathedral Ministries et al.). `POST /api/clients/cl_7a899b37a6/portal-code` → **201** `{"portal_url":"/?view=portal&id=cl_7a899b37a6","code":"THVC••••••• (redacted 2026-11-25, LR03 §3 — access codes are never printed in evidence)","code_expires_at":"2027-02-23…","note":"Shown once — deliver to the client out-of-band…"}`. Staff attempting issue → **403** (`required_role":"admin","your_role":"staff"`); fan on `/api/clients` → **403** |
+| 7.2 | portal session with the code | **PASS** | `POST /api/portal/session` → **200** `{"token":"(redacted 2026-11-25, LR03 §3)","expires_at":"2026-12-25T12:29:15.272Z","client":{"id":"cl_7a899b37a6","name":"Grace Cathedral Ministries",…}}` (opaque 32-byte bearer, sha256-at-rest in `portal_sessions`) |
 | 7.3 | portal orders show ONLY that client's orders | **PASS** | `GET /api/portal/orders` (portal bearer) → **200** with exactly one order `cinv_51d147537c`, `client.id == cl_7a899b37a6` on every row; `GET /api/portal/me` returns the client's own profile + scoped stats |
 | 7.4 | another client's order id → 404 (no existence leak) | **PASS** | Staff view found `cinv_ee01eea6aa` (Cape Tech Summit, cl_1297a99e5a); with the Grace portal token: `GET /api/portal/orders/cinv_ee01eea6aa` → **404** `{"error":"PORTAL_NOT_FOUND","message":"no such invoice on this account"}` (404, never 403 — the response must not confirm the id exists) |
 | 7.5 | portal token on /api/clients → 403 | **PASS** | → **403** `{"error":"FORBIDDEN","message":"role 'staff' required (RBAC matrix, view 14 S1)","required_role":"staff","your_role":"anonymous"}` — a portal session is not a user; `auth.ts` never resolves it |
@@ -224,3 +224,23 @@ Screenshots filed under `platform/ops/reports/assets/a10-*.png` (14 files: home-
 ---
 
 *Battery executed 12:24–12:50 UTC 2026-11-25. All evidence quoted from live responses. Agent A10.*
+
+---
+
+## S8 — LR03 POST-REVIEW RE-CHECKS (2026-11-25 ~13:40–14:10 UTC, exact working tree)
+
+| # | Item | Verdict | Evidence |
+|---|------|---------|----------|
+| 8.1 | cross-promoter venue-map access (A7-D1 fix) | **PASS** | `demo-loi-01` GET/PUT on demo-promoter-owned `lr03-verify-hall-seated` → **403** `FORBIDDEN "venue map is scoped to the owning promoter"`; owner GET → 200 with `owner:{owner_id:"u_promoter"}`; list scope: loi01 115 events (owned event excluded) vs promoter 116 |
+| 8.2 | concurrent venue-map PUTs (A7-D2 fix) | **PASS** | Two simultaneous PUTs from base_revision 0 → **A:200** (20 seats, revision_seq 6) + **B:409** `VENUE_MAP_REVISION_CONFLICT "base revision 0, current 6 — re-fetch and retry"`; surviving map = winner's; conservation ok |
+| 8.3 | missing base_revision | **PASS** | PUT without base_revision → **400** `VALIDATION "base_revision is required (integer >= 0)"` |
+| 8.4 | duplicate hold on a HELD order (§7 defect) | **PASS** | 2nd `POST /api/holds` same order → **409** `HOLD_EXISTS "…nothing was re-allocated"`; tiers/seat summary byte-identical pre/post; fresh-order retry → **201** HELD (pre-fix this path answered HTTP 500 — unhandled `holds.order_id` UNIQUE) |
+| 8.5 | locked-map refusal regression | **PASS** | PUT (valid base_revision) on engaged event → **409** `VENUE_MAP_LOCKED` (4 seats, 3 orders, 3 holds named); venue-map md5 identical before/after |
+| 8.6 | promoter pulse venue entries (A7-D3 fix) | **PASS** | `GET /api/promoter/pulse?event_id=evt_d02ac2d0` → recent carries `{kind:"VENUE","venue map — 2 sections · capacity 20 · 2 tiers rebuilt · 20 seat rows derived (Kudzai (Promoter))"}` |
+| 8.7 | portal code one-time consumption + rate limit (A8 fix) | **PASS** | issue → start → **200** `code_consumed:true` → end session → replay same code → **401** `PORTAL_CODE_INVALID`; brute force: w1–w4 401, w5/w6 **429** with `retry-after: 60` header |
+| 8.8 | staff clients view secret hygiene | **PASS** | `GET /api/clients` (demo-staff) rows: `has_code:false, code_expires_at:<ISO>, hash_leaked:false` — `portal_code_hash` stripped from every reader |
+| 8.9 | /api/promos RBAC (T9-flagged fix) | **PASS** | fan GET/POST → **403** `FORBIDDEN {your_role:"fan"}`; staff GET → **200** (pre-fix the role guard was a no-op for any authed user) |
+| 8.10 | webhook HMAC message-bound (T9-flagged fix) | **PASS** | test delivery `whd_02969d59f304` → `GET /api/partners/webhooks/verify/…` → **`match:true`** (emit `.update()` == recompute; deliveries signed pre-fix honestly answer match:false) |
+| 8.11 | gates | **PASS** | `bun run lint` 0 problems; `bunx tsc --noEmit` root + engine clean; engine health ok; `/api/ops/stats` `conservation_ok:true` (free 302 / held 4 / sold 0, stable across the type sweep) |
+
+**S8 = PASS (11/11)**. Full command logs: `.lr03-a7-verify.md`, `.lr03-a8-verify.md` (untracked scratch) and the LR03 addendum in `rea-gap-closure-r2-r8-2026-11-25.md`.

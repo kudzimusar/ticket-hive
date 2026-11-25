@@ -2378,7 +2378,7 @@ async function drillP2W1(rec: Recorder, runId: string): Promise<string> {
       }
       const m = /(\d+) \+ (\d+) = \?/.exec(capText);
       assert(m, `no captcha challenge in: ${capText.slice(0, 120)}`);
-      const answer = String(Number(m[1]) + Number(m[2]));
+      const answer = String(Number(m![1]) + Number(m![2]));
       const held = await waSend(waPhone, answer);
       const heldText = lastReply(held);
       lastWamid = String(held.data?.wamid ?? "");
@@ -2402,7 +2402,7 @@ async function drillP2W1(rec: Recorder, runId: string): Promise<string> {
       const payText = lastReply(pay);
       const cm = /Claim code:\s*([A-Z0-9]{8})/.exec(payText);
       assert(cm, `no claim code in delivery: ${payText.slice(0, 160)}`);
-      waClaimCode = cm[1];
+      waClaimCode = cm![1];
       const order = (await call("GET", `/api/orders/${waOrderId}`)).data?.order;
       assert(order?.state === "PAID_ISSUED" && order.passes?.length === 2, `order=${order?.state} passes=${order.passes?.length}`);
       // LEDGER PARITY — the conversational order replays the EXACT web event
@@ -2493,14 +2493,14 @@ async function drillP2W1(rec: Recorder, runId: string): Promise<string> {
       const capMenu = await turn("1");
       const cm = /(\d+) \+ (\d+) = \?/.exec(capMenu);
       assert(cm, `no captcha in: ${capMenu.slice(0, 100)}`);
-      const heldMenu = await turn(String(Number(cm[1]) + Number(cm[2])));
+      const heldMenu = await turn(String(Number(cm![1]) + Number(cm![2])));
       assert(heldMenu.includes("Held 8:00") && heldMenu.includes("Pay how?"), `held menu: ${heldMenu.slice(0, 100)}`);
       const ecoMenu = await turn("1"); // paynow (first ZW rail)
       assert(ecoMenu.includes("EcoCash prompt sent"), `eco menu: ${ecoMenu.slice(0, 100)}`);
       const paidMenu = await turn("P");
       const claim = /Claim code:?\s*\n?([A-Z0-9]{8})/.exec(paidMenu);
       assert(claim && paidMenu.includes("Paid!"), `no claim at session end: ${paidMenu.slice(0, 120)}`);
-      ussdClaimCode = claim[1];
+      ussdClaimCode = claim![1];
       const turnsTaken = ussdMenus.length;
       const maxMenu = Math.max(...ussdMenus);
       const dbMax = (db.query(`SELECT MAX(LENGTH(text)) AS m FROM channel_messages WHERE session_id = ? AND direction = 'outbound' AND kind = 'menu'`).get(ussdSession) as { m: number }).m;
@@ -2982,7 +2982,7 @@ async function drillMarketEntry(rec: Recorder, runId: string, cfg: MarketDrillCf
 /* ---------------- P2G1: split-pay group checkout (P2-S7 — floor row 23) ---------------- */
 
 const groupShareCount = (orderId: string, state?: string) =>
-  (db.query(state ? "SELECT COUNT(*) AS c FROM group_shares WHERE order_id = ? AND state = ?" : "SELECT COUNT(*) AS c FROM group_shares WHERE order_id = ?").get(state ? [orderId, state] : [orderId]) as { c: number }).c;
+  (db.query(state ? "SELECT COUNT(*) AS c FROM group_shares WHERE order_id = ? AND state = ?" : "SELECT COUNT(*) AS c FROM group_shares WHERE order_id = ?").get(...(state ? [orderId, state] : [orderId])) as { c: number }).c;
 const rightsOfGroupOrder = (orderId: string) =>
   (db.query("SELECT COUNT(*) AS c FROM admission_rights WHERE order_id = ?").get(orderId) as { c: number }).c;
 const shareRightsCount = (shareId: string) =>
@@ -3172,7 +3172,7 @@ async function drillP2G1(rec: Recorder, runId: string): Promise<string> {
   await rec.step("THE GATE — each payer's OWN code ADMITS (the split issued real individual passes)", () => {
     return (async () => {
       const rights = rightsOfOrder(orderId);
-      const results = [];
+      const results: unknown[] = [];
       for (const r of rights.slice(0, 3)) {
         const scan = await gateScanCall(codeOf(r.id), "group-lane");
         results.push(scan.data?.result);
@@ -3219,7 +3219,7 @@ async function drillP2G1(rec: Recorder, runId: string): Promise<string> {
         console.log("[P2G1-diag] refund failed — group state:", JSON.stringify(cap2.shares));
       }
       const share2Rights = db.query("SELECT ar.id, ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id = ?").all(shareIds[1]) as { id: string; status: string }[];
-      const others = db.query("SELECT ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id != ? AND ar.order_id = ?", [shareIds[1], orderId]).all() as { status: string }[];
+      const others = db.query("SELECT ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id != ? AND ar.order_id = ?").all(shareIds[1], orderId) as { status: string }[];
       const orderState = (db.query("SELECT state FROM orders WHERE id = ?").get(orderId) as { state: string }).state;
       assert(
         share2Rights.length === 2 && share2Rights.every((r) => r.status === "REVOKED") && others.every((o) => o.status === "ACTIVE") && orderState === "PAID_ISSUED",
@@ -4086,7 +4086,7 @@ async function drillTwa(rec: Recorder, _runId: string): Promise<string> {
   await rec.step("THE PAIR — the origin serves /.well-known/assetlinks.json carrying the APK signer's SHA-256 EXACT", async () => {
     const r = await fetch(`${APP}/.well-known/assetlinks.json`);
     assert(r.status === 200, `assetlinks HTTP ${r.status}`);
-    const arr: any[] = await r.json();
+    const arr = (await r.json()) as any[];
     const t = arr[0]?.target ?? {};
     assert(arr[0]?.relation?.includes("delegate_permission/common.handle_all_urls"), "relation missing");
     assert(t.namespace === "android_app", `namespace ${t.namespace}`);
