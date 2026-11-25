@@ -9,9 +9,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowLeft, ArrowRight, Banknote, CalendarDays, CheckCircle2, ChevronLeft, Clock,
-  Hourglass, Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
-  Timer, User, Users, Wallet, XCircle, Zap,
+  ArrowLeft, ArrowRight, Banknote, Bell, CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, Clock,
+  Heart, Hourglass, Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
+  Timer, Users, Wallet, XCircle, Zap,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -22,9 +22,10 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { SeatMap } from "@/components/fan/seat-map";
 import {
-  EngineError, engineFetch, fmtDate, fmtMinor, fmtTime, LINE_LABELS,
+  EngineError, engineFetch, fmtDate, fmtMinor, fmtMinorRetail, fmtTime, LINE_LABELS,
   type EventDetail, type EventSummary, type OrderView, type PriceQuote, type QueueStatus, type SeatMapResponse, type Tier,
 } from "@/lib/engine";
+import { fanFetch, getFanSession, type FanSession } from "@/lib/fan-auth";
 
 const CITIES = ["All", "Harare", "Bulawayo", "Johannesburg", "Cape Town"];
 const CATEGORIES = [
@@ -241,6 +242,88 @@ export function Discover({
 
 /* ================= Event detail ================= */
 
+/** E11 (status eyebrow): honest, human words for the engine's event status —
+ * unknown values render as the raw code rather than a guess. */
+const STATUS_LABELS: Record<string, string> = {
+  ON_SALE: "On sale now",
+  SALES_ENDED: "Sales ended",
+  SCHEDULED: "Not on sale yet",
+  POSTPONED: "Postponed",
+  CANCELLED: "Cancelled",
+};
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}
+
+/** E11 (countdown): compact live countdown copy — d/h/m/s, no invented precision. */
+function fmtCountdown(secs: number): string {
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+/** E11 (age guidance): surface ONLY what the organizer actually wrote —
+ * a narrow pattern scan of the real description; absent text stays absent. */
+function ageGuidanceFromDescription(description: string): string | null {
+  if (/18\+/.test(description)) return "Ages 18+ (per the organizer's notes)";
+  if (/u-?12|under[ -]?12/i.test(description)) return "Under-12s free with an adult pass (per the organizer's notes)";
+  if (/all[ -]?ages/i.test(description)) return "All ages (per the organizer's notes)";
+  return null;
+}
+
+/** E11 (.ics): RFC 5545 text escaping. */
+function icsEscape(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r?\n/g, "\\n");
+}
+
+/** E11 (.ics): a real calendar entry from the real fields — starts_at, venue,
+ * title, description. No DTEND is emitted because the engine carries no end
+ * time (inventing one would be a lie the calendar would repeat back). */
+function buildIcs(event: EventDetail): string {
+  const dt = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const url =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/?event=${encodeURIComponent(event.slug)}`
+      : `/?event=${encodeURIComponent(event.slug)}`;
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//TicketHive//Fan Event//EN",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${event.id}@tickethive`,
+    `DTSTAMP:${dt(new Date().toISOString())}`,
+    `DTSTART:${dt(event.starts_at)}`,
+    `SUMMARY:${icsEscape(event.title)}`,
+    `LOCATION:${icsEscape(`${event.venue}, ${event.city}`)}`,
+    `DESCRIPTION:${icsEscape(event.description)}`,
+    `URL:${url}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+}
+
+function useCountdown(target: string | null | undefined): number {
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!target) return;
+    const tick = () => setRemaining(Math.max(0, Math.floor((new Date(target).getTime() - Date.now()) / 1000)));
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [target]);
+  return remaining;
+}
+
 export function EventScreen({
   slug,
   onBack,
@@ -275,6 +358,144 @@ export function EventScreen({
   const [promoCode, setPromoCode] = useState("");
   const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
+  // R6 E11/E13: per-tier all-in totals (qty-1 pricing preview per tier, default
+  // rail) — the tier list and seat-map legend say "all-in from X" from REAL
+  // quotes; a failed fetch leaves the honest ticket-price line instead
+  const [tierAllIn, setTierAllIn] = useState<Record<string, number | null>>({});
+  // R6 E11 (.ics): the calendar file URL — built client-side from the real
+  // starts_at/venue/title; SSR paints no link, the mount swaps it in
+  const [icsUrl, setIcsUrl] = useState<string | null>(null);
+  // R6 E11 (favorites/alerts): the fan's session + saved state. localStorage
+  // is client-only — SSR renders the signed-out posture, the mount corrects.
+  const [fanSession, setFanSession] = useState<FanSession | null>(null);
+  const [fanSessionKnown, setFanSessionKnown] = useState(false);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [hasAlert, setHasAlert] = useState(false);
+  const [alertRowId, setAlertRowId] = useState<string | null>(null);
+  const [favBusy, setFavBusy] = useState(false);
+  const [alertBusy, setAlertBusy] = useState(false);
+  const [accountMsg, setAccountMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    // hydrate the client-only session (same pattern as the shell's staff session)
+    setFanSession(getFanSession());
+    setFanSessionKnown(true);
+  }, []);
+
+  // E13 (all-in from, per tier): one qty-1 preview per tier — the honest
+  // per-tier all-in the event page advertises (rail varies the payment line,
+  // so "from" rides the default rail and the panel re-quotes on rail change)
+  useEffect(() => {
+    if (!event) return;
+    let cancelled = false;
+    const rail = event.rails[0]?.id;
+    (async () => {
+      const entries: [string, number | null][] = await Promise.all(
+        event.tiers.map(async (t): Promise<[string, number | null]> => {
+          try {
+            const data = await engineFetch<{ quote: PriceQuote }>("/api/pricing/preview", {
+              method: "POST",
+              body: { slug: event.slug, tier_id: t.id, qty: 1, rail },
+            });
+            return [t.id, data.quote.total];
+          } catch {
+            return [t.id, null];
+          }
+        })
+      );
+      if (!cancelled) setTierAllIn(Object.fromEntries(entries));
+    })();
+    return () => { cancelled = true; };
+  }, [event?.slug, event]);
+
+  // E11 (.ics): the download URL is a Blob URL, revoked when it changes/unmounts
+  useEffect(() => {
+    if (!event || typeof window === "undefined") return;
+    const blob = new Blob([buildIcs(event)], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    setIcsUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [event?.id, event]);
+
+  // E11 (favorites/alerts): when signed in, read the fan's REAL saved rows —
+  // the toggles render what the engine returned for THIS fan, nothing guessed
+  useEffect(() => {
+    if (!fanSession || !event) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [f, a] = await Promise.all([
+          fanFetch<{ favorites: { event_id: string }[] }>("/api/favorites"),
+          fanFetch<{ alerts: { id: string; event_id: string; kind: string }[] }>("/api/alerts"),
+        ]);
+        if (cancelled) return;
+        setIsFavorite(f.favorites.some((x) => x.event_id === event.id));
+        const mine = a.alerts.find((x) => x.event_id === event.id && x.kind === "ALERT");
+        setHasAlert(!!mine);
+        setAlertRowId(mine?.id ?? null);
+      } catch {
+        // membership unknown — the toggles still act, the engine answers
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [fanSession, event?.id, event]);
+
+  /** E11: save/unsave this event for the signed-in fan (fanFetch — real session). */
+  const toggleFavorite = async () => {
+    if (!event || favBusy) return;
+    setFavBusy(true);
+    setAccountMsg(null);
+    try {
+      if (isFavorite) {
+        await fanFetch(`/api/favorites/${encodeURIComponent(event.id)}`, { method: "DELETE" });
+        setIsFavorite(false);
+        setAccountMsg({ ok: true, text: "Removed from your favorites." });
+      } else {
+        await fanFetch("/api/favorites", { method: "POST", body: { event_id: event.id } });
+        setIsFavorite(true);
+        setAccountMsg({ ok: true, text: "Saved — it waits under Favorites in My Account." });
+      }
+    } catch (e) {
+      setAccountMsg({ ok: false, text: e instanceof EngineError ? e.message : "Could not reach the server — try again." });
+    } finally {
+      setFavBusy(false);
+    }
+  };
+
+  /** E11: ticket alerts on/off for this event (kind ALERT — low-inventory and
+   * drop notices; the engine dedupes per fan + event + kind). */
+  const toggleTicketAlert = async () => {
+    if (!event || alertBusy) return;
+    setAlertBusy(true);
+    setAccountMsg(null);
+    try {
+      if (hasAlert && alertRowId) {
+        await fanFetch(`/api/alerts/${encodeURIComponent(alertRowId)}`, { method: "DELETE" });
+        setHasAlert(false);
+        setAlertRowId(null);
+        setAccountMsg({ ok: true, text: "Ticket alerts off for this event." });
+      } else {
+        const data = await fanFetch<{ id: string }>("/api/alerts", {
+          method: "POST",
+          body: { event_id: event.id, kind: "ALERT" },
+        });
+        setHasAlert(true);
+        setAlertRowId(data.id);
+        setAccountMsg({ ok: true, text: "Alerts on — we will tell you when tickets run low or drop." });
+      }
+    } catch (e) {
+      setAccountMsg({ ok: false, text: e instanceof EngineError ? e.message : "Could not reach the server — try again." });
+    } finally {
+      setAlertBusy(false);
+    }
+  };
+
+  // E11: the event screen has no navigate prop (the shell renders it outside
+  // the view system) — the deep-link path is the shell's own restore surface:
+  // /?view=account cold-loads straight into sign-in (same as every ?view link)
+  const goSignIn = () => {
+    window.location.assign("/?view=account");
+  };
 
   useEffect(() => {
     if (initialEvent && initialEvent.slug === slug) return; // SSR data already on screen
@@ -373,6 +594,10 @@ export function EventScreen({
     }
   };
 
+  // E11: the live countdown hook runs before the early return (hooks are
+  // unconditional); the render below decides whether to show it
+  const startsIn = useCountdown(event?.starts_at);
+
   if (!event) {
     return (
       <div className="rounded-2xl border border-th-line bg-th-surface p-10 flex items-center justify-center text-th-faint">
@@ -383,6 +608,12 @@ export function EventScreen({
 
   const tier = event.tiers.find((t) => t.id === tierId) ?? event.tiers[0];
   const soldOut = tier.remaining <= 0;
+  const saleOpen = event.status === "ON_SALE";
+  // E11: the hero countdown — while the event is ON_SALE and starts_at is
+  // still ahead, the page counts to the show, live (recomputed every tick)
+  const startsFuture = new Date(event.starts_at).getTime() > Date.now();
+  const showCountdown = saleOpen && startsFuture;
+  const ageLine = ageGuidanceFromDescription(event.description);
 
   return (
     <div>
@@ -393,28 +624,136 @@ export function EventScreen({
         <ChevronLeft className="h-4 w-4" aria-hidden /> All events
       </button>
 
+      {/* E11 hero band: cover, category badge, city+venue, starts_at with a
+          live countdown while on sale, the honest status eyebrow, all-in from */}
       <div className="rounded-2xl overflow-hidden border border-th-line">
         <div className="th-photo relative aspect-[21/9] max-h-72 bg-th-deep">
             <img src={event.cover} alt={`${event.title} cover art`} className="h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-th-bg via-transparent to-transparent" />
           <div className="absolute bottom-4 left-5 right-5">
+            <p className="text-[11px] uppercase tracking-[0.2em] text-th-eyebrow font-mono mb-1.5">
+              {statusLabel(event.status)}
+            </p>
             <div className="flex flex-wrap gap-2 mb-2">
               <Badge className="bg-th-gold-fill text-th-on-gold border-0 hover:bg-th-gold-fill capitalize">{event.category}</Badge>
-              <Badge variant="outline" className="border-th-ink/30 text-th-ink bg-th-bg/60">{event.market === "ZW" ? "Zimbabwe" : "South Africa"}</Badge>
-              <Badge variant="outline" className="border-th-ok/60 text-th-ok bg-th-bg/60">ON SALE</Badge>
+              <Badge variant="outline" className="border-th-ink/30 text-th-ink bg-th-bg/60">{event.city}</Badge>
             </div>
             <h1 className="font-outfit text-2xl sm:text-3xl font-bold text-th-ink">{event.title}</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-th-soft">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-4 w-4 text-th-gold" aria-hidden /> {event.venue}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4 text-th-gold" aria-hidden /> {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}
+              </span>
+              {showCountdown && (
+                <span className="inline-flex items-center gap-1.5 tabular-nums" aria-live="off">
+                  <Clock className="h-4 w-4 text-th-gold" aria-hidden />
+                  Starts in <span className="font-semibold text-th-ink">{fmtCountdown(startsIn)}</span>
+                </span>
+              )}
+            </div>
+            {/* E13: the from-price is ALL-IN (ticket + fees + payment cost at
+                the default rail) — the same number the checkout will itemize */}
+            <p className="mt-2 text-sm">
+              <span className="text-[10px] uppercase tracking-wider text-th-faint">All-in from</span>{" "}
+              <span className="font-outfit text-xl font-bold text-th-ink tabular-nums">
+                {fmtMinorRetail(event.from_price?.total_minor ?? null, event.currency)}
+              </span>
+              {event.tiers.length > 1 && (
+                <span className="text-xs text-th-faint"> · {event.tiers.length} price tiers</span>
+              )}
+            </p>
           </div>
         </div>
       </div>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_380px]">
         <div>
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-th-soft mb-4">
-            <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-th-gold" aria-hidden /> {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}</span>
-            <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4 text-th-gold" aria-hidden /> {event.venue}, {event.city}</span>
-            <span className="inline-flex items-center gap-1.5"><User className="h-4 w-4 text-th-gold" aria-hidden /> {event.organizer}</span>
+          {/* E11 event info: the real EventDetail fields + age guidance ONLY
+              when the organizer wrote it + calendar/alerts actions */}
+          <div className="rounded-xl border border-th-line bg-th-surface p-4 mb-5">
+            <h2 className="font-outfit text-base font-semibold text-th-ink mb-3">Event information</h2>
+            <dl className="grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-2">
+              <div className="flex items-start gap-2">
+                <dt className="text-th-faint w-28 shrink-0 pt-0.5">Date & time</dt>
+                <dd className="text-th-ink">
+                  {fmtDate(event.starts_at)} · {fmtTime(event.starts_at)}
+                  {showCountdown && (
+                    <span className="block text-xs text-th-faint mt-0.5 tabular-nums">in {fmtCountdown(startsIn)}</span>
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-start gap-2">
+                <dt className="text-th-faint w-28 shrink-0 pt-0.5">Venue</dt>
+                <dd className="text-th-ink">{event.venue}</dd>
+              </div>
+              <div className="flex items-start gap-2">
+                <dt className="text-th-faint w-28 shrink-0 pt-0.5">City</dt>
+                <dd className="text-th-ink">{event.city}</dd>
+              </div>
+              <div className="flex items-start gap-2">
+                <dt className="text-th-faint w-28 shrink-0 pt-0.5">Organizer</dt>
+                <dd className="text-th-ink">{event.organizer}</dd>
+              </div>
+              <div className="flex items-start gap-2 sm:col-span-2">
+                <dt className="text-th-faint w-28 shrink-0 pt-0.5">Age guidance</dt>
+                <dd className={ageLine ? "text-th-ink" : "text-th-faint"}>
+                  {ageLine ?? "Not stated by the organizer"}
+                </dd>
+              </div>
+            </dl>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {/* .ics from the real starts_at/venue/title — no invented end time */}
+              {icsUrl && (
+                <a
+                  href={icsUrl}
+                  download={`${event.slug}.ics`}
+                  className="inline-flex items-center gap-2 rounded-xl border border-th-line bg-th-bg text-th-soft hover:text-th-ink hover:border-th-gold-fill/50 h-11 px-4 text-sm transition-colors"
+                >
+                  <CalendarPlus className="h-4 w-4 text-th-gold" aria-hidden /> Add to calendar
+                </a>
+              )}
+              {fanSessionKnown && !fanSession ? (
+                <Button
+                  variant="outline"
+                  className="h-11 border-th-line text-th-soft hover:text-th-ink hover:border-th-gold-fill/50"
+                  onClick={goSignIn}
+                >
+                  <Bell className="h-4 w-4 mr-2 text-th-gold" aria-hidden /> Sign in for alerts
+                </Button>
+              ) : fanSession ? (
+                <>
+                  <Button
+                    variant="outline"
+                    aria-pressed={isFavorite}
+                    disabled={favBusy}
+                    className={`h-11 border-th-line ${isFavorite ? "text-th-danger border-th-danger/50 hover:bg-th-danger/10" : "text-th-soft hover:text-th-ink hover:border-th-gold-fill/50"}`}
+                    onClick={() => void toggleFavorite()}
+                  >
+                    {favBusy ? <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden /> : <Heart className={`h-4 w-4 mr-2 ${isFavorite ? "fill-current" : ""}`} aria-hidden />}
+                    {isFavorite ? "Saved to favorites" : "Save to favorites"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    aria-pressed={hasAlert}
+                    disabled={alertBusy}
+                    className={`h-11 border-th-line ${hasAlert ? "text-th-ok border-th-ok/50 hover:bg-th-ok/10" : "text-th-soft hover:text-th-ink hover:border-th-gold-fill/50"}`}
+                    onClick={() => void toggleTicketAlert()}
+                  >
+                    {alertBusy ? <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden /> : <Bell className="h-4 w-4 mr-2 text-th-gold" aria-hidden />}
+                    {hasAlert ? "Ticket alerts on" : "Get ticket alerts"}
+                  </Button>
+                </>
+              ) : null}
+            </div>
+            {accountMsg && (
+              <p className={`mt-2 text-xs ${accountMsg.ok ? "text-th-ok" : "text-th-danger-soft"}`} role="status">
+                {accountMsg.text}
+              </p>
+            )}
           </div>
+
           <p className="text-th-muted leading-relaxed max-w-2xl">{event.description}</p>
 
           {/* Venue zones + map (S2: the event page shows zones, tiers and the
@@ -454,7 +793,8 @@ export function EventScreen({
 
           {/* v2.7 (floor row 8): the interactive seat map — the selection
               surface for seat-level houses (replaces the tier card list:
-              the map's sections ARE the price tiers, per-seat status live) */}
+              the map's sections ARE the price tiers, per-seat status live).
+              R6 E11: tierAllIn feeds the all-in legend; sections filter. */}
           {seatLevel && seatMap ? (
             <div className="mt-4">
               <SeatMap
@@ -464,35 +804,57 @@ export function EventScreen({
                 onToggleSeat={toggleSeat}
                 onRefresh={() => void loadSeatMap()}
                 refreshBusy={seatMapBusy}
+                tierAllIn={tierAllIn}
               />
             </div>
           ) : (
             <>
               <h2 className="mt-6 mb-3 font-outfit text-lg font-semibold text-th-ink">Price tiers</h2>
               <div className="space-y-2.5">
-                {event.tiers.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => setTierId(t.id)}
-                    aria-pressed={tierId === t.id}
-                    disabled={t.remaining <= 0}
-                    className={`w-full text-left rounded-xl border p-4 transition-colors disabled:opacity-40 ${
-                      tierId === t.id
-                        ? "border-th-gold-fill bg-th-gold-fill/10"
-                        : "border-th-line bg-th-surface hover:border-th-gold-fill/50"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-th-ink">{t.name}</p>
-                        <p className="text-xs text-th-faint mt-0.5">
-                          {t.remaining > 0 ? `${t.remaining} available · max ${t.per_order_limit} per order` : "Sold out"}
-                        </p>
+                {event.tiers.map((t) => {
+                  const tSoldOut = t.remaining <= 0;
+                  const tAllIn = tierAllIn[t.id];
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setTierId(t.id)}
+                      aria-pressed={tierId === t.id}
+                      aria-disabled={tSoldOut}
+                      className={`w-full text-left rounded-xl border p-4 transition-colors ${
+                        tierId === t.id
+                          ? "border-th-gold-fill bg-th-gold-fill/10"
+                          : "border-th-line bg-th-surface hover:border-th-gold-fill/50"
+                      } ${tSoldOut ? "opacity-60" : ""}`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-medium text-th-ink">{t.name}</p>
+                          <p className="text-xs text-th-faint mt-0.5">
+                            {tSoldOut ? (
+                              <>Sold out — join the waiting room to wait for returns</>
+                            ) : (
+                              <>{t.remaining} available · max {t.per_order_limit} per order</>
+                            )}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {/* E13: the tier list leads with ALL-IN (a real qty-1
+                              quote at the default rail); the ticket price is
+                              the itemized line beneath, never the headline */}
+                          {tAllIn != null ? (
+                            <>
+                              <p className="text-[10px] uppercase tracking-wider text-th-faint">All-in from</p>
+                              <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinorRetail(tAllIn, event.currency)}</p>
+                              <p className="text-[11px] text-th-faint tabular-nums">{fmtMinor(t.price_minor, event.currency)} ticket price</p>
+                            </>
+                          ) : (
+                            <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinor(t.price_minor, event.currency)}</p>
+                          )}
+                        </div>
                       </div>
-                      <p className="font-outfit text-lg font-bold text-th-ink tabular-nums">{fmtMinor(t.price_minor, event.currency)}</p>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             </>
           )}
@@ -590,26 +952,52 @@ export function EventScreen({
                 )}
               </div>
 
-              <Button
-                className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
-                disabled={soldOut || !tier || (seatLevel && selectedSeatIds.length === 0)}
-                onClick={() => event && tier && onStartCheckout(event, tier, seatLevel ? selectedSeatIds.length : qty, promoCode || undefined, seatLevel ? selectedSeatIds : undefined)}
-              >
-                {soldOut ? "Sold out" : (
-                  <>
-                    <Ticket className="h-4 w-4 mr-2" aria-hidden />
-                    {seatLevel
-                      ? `Hold ${selectedSeatIds.length} seat${selectedSeatIds.length > 1 ? "s" : ""} — 8 min`
-                      : <>Hold {qty} ticket{qty > 1 ? "s" : ""} — 8 min</>}
-                  </>
-                )}
-              </Button>
+              {/* R6 E12 (failure journeys): the hold CTA is DISABLED for a
+                  sold-out tier — the honest replacement is the waiting-room
+                  path (the engine decides: a formed queue takes the ticket,
+                  a quiet system answers SOLD_OUT at the hold, never a fake
+                  reserve). Off-sale events disable with the real status. */}
+              {!saleOpen ? (
+                <Button
+                  className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
+                  disabled
+                >
+                  {statusLabel(event.status)}
+                </Button>
+              ) : soldOut ? (
+                <Button
+                  variant="outline"
+                  className="w-full mt-4 border-th-warn/60 text-th-warn-soft hover:bg-th-warn/10 hover:text-th-warn h-11"
+                  disabled={!tier}
+                  onClick={() =>
+                    event && tier && onStartCheckout(event, tier, seatLevel ? Math.max(selectedSeatIds.length, 1) : qty, promoCode || undefined, seatLevel && selectedSeatIds.length ? selectedSeatIds : undefined)
+                  }
+                >
+                  <Hourglass className="h-4 w-4 mr-2" aria-hidden /> Sold out — join the waiting room
+                </Button>
+              ) : (
+                <Button
+                  className="w-full mt-4 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
+                  disabled={!tier || (seatLevel && selectedSeatIds.length === 0)}
+                  onClick={() => event && tier && onStartCheckout(event, tier, seatLevel ? selectedSeatIds.length : qty, promoCode || undefined, seatLevel ? selectedSeatIds : undefined)}
+                >
+                  <Ticket className="h-4 w-4 mr-2" aria-hidden />
+                  {seatLevel
+                    ? `Hold ${selectedSeatIds.length} seat${selectedSeatIds.length > 1 ? "s" : ""} — 8 min`
+                    : <>Hold {qty} ticket{qty > 1 ? "s" : ""} — 8 min</>}
+                </Button>
+              )}
+              {soldOut && saleOpen && (
+                <p className="mt-2 text-[11px] leading-relaxed text-th-faint">
+                  {tier?.name} has no tickets left. The waiting room keeps your place in line — if another fan&apos;s unpaid hold releases, the seat comes back to you first. You are never charged for a missed hold.
+                </p>
+              )}
 
               {/* P2-S7 (floor row 23): the group entry — split the payment */}
               <Button
                 variant="outline"
                 className="w-full mt-2 border-th-line text-th-soft hover:text-th-ink hover:border-th-gold-fill/50 h-11"
-                disabled={soldOut || !tier}
+                disabled={soldOut || !tier || !saleOpen}
                 onClick={() => event && tier && onStartGroupCheckout(event, tier, Math.max(4, qty), promoCode || undefined)}
               >
                 <Users className="h-4 w-4 mr-2" aria-hidden /> Buy for a group (4–10) — split the payment
@@ -627,18 +1015,6 @@ export function EventScreen({
 }
 
 /* ================= Checkout (hold → pay → confirm) ================= */
-
-function useCountdown(target: string | null | undefined): number {
-  const [remaining, setRemaining] = useState(0);
-  useEffect(() => {
-    if (!target) return;
-    const tick = () => setRemaining(Math.max(0, Math.floor((new Date(target).getTime() - Date.now()) / 1000)));
-    tick();
-    const id = setInterval(tick, 500);
-    return () => clearInterval(id);
-  }, [target]);
-  return remaining;
-}
 
 export function Checkout({
   event,
@@ -676,6 +1052,9 @@ export function Checkout({
   // S3 waiting room: the fan's live queue ticket + last known status
   const [queue, setQueue] = useState<{ ticketId: string; entryNumber: number; orderId: string } | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
+  // R6 E12: when the last live status actually landed (the refresh indicator
+  // shows the fan the page is checking — and when)
+  const [statusCheckedAt, setStatusCheckedAt] = useState<number | null>(null);
 
   const startOrder = useCallback(async () => {
     setBusy(true);
@@ -720,6 +1099,7 @@ export function Checkout({
         const st = await engineFetch<QueueStatus>(`/api/queue/${queue.ticketId}`);
         if (cancelled) return;
         setQueueStatus(st);
+        setStatusCheckedAt(Date.now());
         if (st.state === "ADMITTED") {
           // Idempotent handoff (admittedRef guards double-run). Deliberately
           // NOT gated on `cancelled`: a parent re-render (e.g. an unstable
@@ -786,6 +1166,39 @@ export function Checkout({
 
   const holdRemaining = useCountdown(order?.hold?.state === "ACTIVE" ? order.hold.expires_at : null);
 
+  // R6 E12 (hold-expiry honest journey): the countdown hitting zero is not
+  // the end of the story — the server's TTL sweep flips the order to EXPIRED
+  // within a second. Probe so the fan lands on the honest EXPIRED panel
+  // without tapping anything (no hold-looking UI after the hold is dead).
+  // R6 browser-pass fix (2026-11-25): gating on the countdown alone was
+  // wrong — at the NEW→HELD transition the countdown renders a STALE 0 for
+  // one commit (its target only exists once the hold lands), so the probe
+  // fired 1.5s after the hold was PLACED, burned its one shot, and the real
+  // expiry never probed: the fan sat on a dead-hold panel at 0:00 (found
+  // live in this pass; dev.log showed the order GET 1.5s after the hold
+  // POST). The hold's OWN expires_at is the authority — only probe once it
+  // is genuinely past AND the countdown agrees.
+  const expiryProbedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (order?.state !== "HELD" || !order.hold?.expires_at) return;
+    if (holdRemaining > 0) return;
+    if (new Date(order.hold.expires_at).getTime() > Date.now()) return; // stale 0 — the hold is live
+    if (expiryProbedRef.current === order.order_id) return;
+    expiryProbedRef.current = order.order_id;
+    // no cleanup on purpose: the probes survive parent re-renders (an
+    // unstable onOrderUpdated can tear effects down mid-flight — the S3
+    // handoff comment above documents the same hazard). Two shots 4.5s
+    // apart: the sweep flips the order within ~1s of expiry, but a leading
+    // browser clock or a just-missed sweep tick gets the second chance
+    // instead of a stranded panel (both refreshes are idempotent).
+    setTimeout(() => {
+      void refreshOrder(order.order_id).catch(() => {});
+    }, 1500);
+    setTimeout(() => {
+      void refreshOrder(order.order_id).catch(() => {});
+    }, 6000);
+  }, [order?.state, order?.order_id, order?.hold?.expires_at, holdRemaining, refreshOrder]);
+
   const placeHold = async () => {
     if (!order || !captcha) return;
     setBusy(true);
@@ -801,10 +1214,14 @@ export function Checkout({
       if (e instanceof EngineError) {
         // v2.7 (row 8): the honest race answer — someone took a picked seat
         // first; the map is the recovery (Back to event → live statuses)
+        // R6 E12 (failure journeys): SOLD_OUT at the hold is the tier selling
+        // out under the fan — never a fake reserve, never a charge
         const message =
           e.code === "SEATS_TAKEN"
             ? `${e.message} Tap "Back to event" to see the live map and pick again — you were never charged.`
-            : e.message;
+            : e.code === "SOLD_OUT"
+              ? "This tier just sold out — the hold was rejected so nothing was reserved and nothing was charged. Tap \u201CBack to event\u201D to join the waiting room for returns or pick another tier."
+              : e.message;
         setError({ code: e.code, message });
         if (e.code === "CAPTCHA_FAILED") {
           const cap = await engineFetch<{ captcha_id: string; question: string }>("/api/captcha");
@@ -829,7 +1246,23 @@ export function Checkout({
       setOrder(data.order);
       onOrderUpdated?.(data.order);
     } catch (e) {
-      if (e instanceof EngineError) setError({ code: e.code, message: e.message });
+      if (e instanceof EngineError) {
+        // R6 E12: the order can move under the fan (the TTL sweep expires the
+        // hold between the rail tap and this call) — re-read the REAL state so
+        // the panel swaps to the honest EXPIRED view, and answer in plain
+        // words instead of the raw engine line
+        let message = e.message;
+        try {
+          const fresh = await refreshOrder(order.order_id);
+          if (fresh.state === "EXPIRED" || fresh.state === "REVERSED") {
+            message =
+              "Your 8-minute hold expired before payment — the tickets went back on sale and nothing was charged. Start a new order if you still want them.";
+          }
+        } catch {
+          // the engine's own answer stands
+        }
+        setError({ code: e.code, message });
+      }
     } finally {
       setBusy(false);
     }
@@ -882,15 +1315,23 @@ export function Checkout({
         );
       }
       // the fan-facing queue page (view 28, Smart Queue row): live lottery
-      // position, honest inventory status, bounded-rate status polling
+      // position, honest inventory status, bounded-rate status polling.
+      // R6 E12: every state in plain language — position and waiting total
+      // live, the inventory answer says what it MEANS, the bot line names no
+      // internals, and the refresh indicator shows the check is running.
       const position = queueStatus?.position ?? queue.entryNumber;
       const waitingTotal = queueStatus?.waiting_total ?? 0;
       const inventoryLine =
         queueStatus?.inventory_status === "all_tickets_held"
-          ? "All tickets are currently held by other fans. Unpaid holds release automatically after 8 minutes — released seats come back to this queue."
+          ? "All tickets are held right now — waiting for returns. Unpaid holds release automatically after 8 minutes, and returned seats come straight back to this line."
           : queueStatus?.inventory_status === "tier_exhausted"
-            ? "Your tier is sold out. If held seats are released they come back here; the queue closes if the house stays empty."
-            : "Tickets are being released in waves. Admission is randomized — your place is saved.";
+            ? "This tier is sold out. If held seats are returned they come back to this line — the room closes if the house stays empty."
+            : queueStatus?.inventory_status === "tickets_available"
+              ? "Tickets are available now — the line is moving in randomized order; your place is shown above."
+              : "Saving your place — the first status check is on its way.";
+      const checkedAtLabel = statusCheckedAt
+        ? new Date(statusCheckedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        : null;
       return (
         <div className="max-w-xl mx-auto">
           <Card className="border-th-line bg-th-surface overflow-hidden">
@@ -927,6 +1368,20 @@ export function Checkout({
                 <Hourglass className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
                 <span>{inventoryLine}</span>
               </div>
+              {/* E12: bot control in plain words — no internals, no mechanics */}
+              <p className="mt-3 text-xs text-th-soft flex items-center justify-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-th-ok" aria-hidden />
+                We keep bots out — your place is protected.
+              </p>
+              {/* E12: the real-time refresh indicator — live pulse + the time of
+                  the last successful status check */}
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-th-faint" aria-live="off">
+                <span className="relative flex h-2 w-2" aria-hidden>
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-th-ok opacity-60 animate-ping" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-th-ok" />
+                </span>
+                {checkedAtLabel ? <>Live — refreshed {checkedAtLabel}</> : "Connecting — first check in progress…"}
+              </p>
               <p className="mt-4 text-xs text-th-faint flex items-center justify-center gap-1.5">
                 <Users className="h-3.5 w-3.5" aria-hidden />
                 Entry #{queue.entryNumber} — admission order is randomized: arriving first doesn&apos;t decide who gets in (fair queue, view 28).
@@ -1080,7 +1535,9 @@ export function Checkout({
               </div>
 
               <Button className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11" disabled={busy} onClick={() => void createIntent()}>
-                <Wallet className="h-4 w-4 mr-2" aria-hidden /> Pay {quote ? fmtMinor(quote.total, quote.ccy) : ""} via {rail}
+                {/* the amount is honest silence until the intent freezes it (the
+                  engine prices the payment line per rail at the intent step) */}
+              <Wallet className="h-4 w-4 mr-2" aria-hidden /> Pay {quote ? `${fmtMinor(quote.total, quote.ccy)} ` : ""}via {rail}
               </Button>
             </div>
           )}

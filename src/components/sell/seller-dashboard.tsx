@@ -654,7 +654,7 @@ export function SellerDashboard({
                             variant="outline"
                             disabled={busy}
                             onClick={() => void delist(l.listing_id)}
-                            className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-9"
+                            className="border-th-line text-th-soft hover:bg-th-gold-fill/10 h-11 px-3"
                           >
                             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null} Delist
                           </Button>
