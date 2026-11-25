@@ -2,7 +2,8 @@
  * RBAC — master plan view 14 S1: "auth + RBAC roles fan / promoter / staff /
  * admin; RBAC matrix test: fan 403 on promoter routes, staff 403 on admin".
  */
-import { db } from "./db";
+import { createHash } from "node:crypto";
+import { db, now } from "./db";
 
 export type Role = "fan" | "promoter" | "staff" | "admin";
 
@@ -13,14 +14,34 @@ export interface AuthUser {
   role: Role;
 }
 
+/** sha256 hex of a raw bearer token — sessions store ONLY this (a leaked DB
+ * row is not a leaked session; the raw token exists solely in the fan's
+ * localStorage + request header). */
+export function sessionTokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 export function authenticate(req: Request): AuthUser | null {
   const header = req.headers.get("authorization") ?? "";
   const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
   if (!token) return null;
+  // R4 precedence (facts E13/E17/E18): the seeded static user tokens (the
+  // demo cast — back-of-house + docs) resolve FIRST and unchanged; every
+  // other bearer is a fan session token, resolved by its sha256 hash with
+  // expiry + revocation enforced here — so EVERY existing engine endpoint
+  // (orders, passes, resale, transfer…) accepts a session token unchanged.
   const row = db
     .query("SELECT id, email, name, role FROM users WHERE token = ?")
     .get(token) as (AuthUser & { role: Role }) | null;
-  return row ?? null;
+  if (row) return row;
+  const session = db
+    .query(
+      `SELECT u.id, u.email, u.name, u.role
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
+    )
+    .get(sessionTokenHash(token), now()) as (AuthUser & { role: Role }) | null;
+  return session ?? null;
 }
 
 const RANK: Record<Role, number> = { fan: 0, promoter: 1, staff: 2, admin: 3 };

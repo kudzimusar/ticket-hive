@@ -94,7 +94,24 @@ import {
   buildGoogleSaveLink, buildPkpass, changedSerials, registerWalletDevice,
   unregisterWalletDevice, verifyPassToken, walletStatus, WalletRefusal,
 } from "./wallet";
+// R4 (facts E13/E17/E18): fan accounts — real sessions, favorites, alerts,
+// transfers. All logic lives in accounts.ts; these are the route skins.
+import {
+  addAlert, addFavorite, claimTransfer, createTransfer, fanAccountState,
+  listAlerts, listFavorites, listTransfers, loginFan, logoutFan,
+  registerFan, removeAlert, removeFavorite,
+} from "./accounts";
 import type { AuthUser } from "./auth";
+// R5 (facts E15/E16 + E14): commerce + seller readiness — gift cards on a
+// REAL liability model, VIP packages from real inventory, a deals hub backed
+// by validated promos, seller payout-readiness endpoints. All logic lives in
+// commerce.ts; these are the route skins (same posture as accounts.ts).
+import {
+  confirmSellerVerification, dealsFeed, ensureDemoGiftCards, ensureDemoVipPackages,
+  giftCardBalance, giftCardLiabilityCheck, getSellerProfile, issueGiftCard,
+  listVipPackages, myGiftCards, putSellerProfile, redeemGiftCard,
+  requestSellerVerification, reserveVipPackage, vipPackageDetail,
+} from "./commerce";
 
 const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
 
@@ -260,7 +277,14 @@ function extractParams(pathTemplate: string, pathname: string): Record<string, s
  * only the caller's own identity, never any platform data. */
 route("GET", "/api/auth/whoami", ({ user }) => {
   if (!user) return err("UNAUTHORIZED", "invalid or missing access token", 401);
-  return json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+  // R4: the fan header state rides whoami now (favorites + alerts for the
+  // signed-in fan; the {user} shape is unchanged for existing callers).
+  const state = fanAccountState(user.id);
+  return json({
+    user: { id: user.id, email: user.email, name: user.name, role: user.role },
+    favorites: state.favorites,
+    alerts: state.alerts,
+  });
 });
 
 /* -- public discovery -- */
@@ -2343,6 +2367,209 @@ route("GET", "/api/runway/artifacts/:id/latest", ({ params }) => {
 
 /* ---------------- server ---------------- */
 
+/* ---------------- R4: fan accounts & ticket management (routes) ----------------
+ *
+ * The engine contract (facts E13/E17/E18):
+ *  - POST /api/auth/register|login|logout — session issue/revoke; login
+ *    failures rate-limited engine-side (5/min per email+IP → 429);
+ *  - GET  /api/auth/whoami — {user, favorites, alerts} (registered above);
+ *  - favorites / alerts / transfers — session-authenticated, ownership
+ *    re-checked in accounts.ts on every call.
+ * Public routes by design (register/login must be); everything else 401s
+ * without a valid session token. */
+
+route("POST", "/api/auth/register", async ({ body, req }) => {
+  const res = await registerFan(req, { email: body?.email, password: body?.password, name: body?.name });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("POST", "/api/auth/login", async ({ body, req }) => {
+  const res = await loginFan(req, { email: body?.email, password: body?.password });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/auth/logout", ({ req, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = logoutFan(req);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("GET", "/api/favorites", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  return json(listFavorites(user));
+});
+
+route("POST", "/api/favorites", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = addFavorite(user, body?.event_id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("DELETE", "/api/favorites/:event_id", ({ params, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = removeFavorite(user, params.event_id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("GET", "/api/alerts", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  return json(listAlerts(user));
+});
+
+route("POST", "/api/alerts", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = addAlert(user, { event_id: body?.event_id, kind: body?.kind });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("DELETE", "/api/alerts/:id", ({ params, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = removeAlert(user, params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/transfers", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = createTransfer(user, { right_id: body?.right_id, to_phone: body?.to_phone });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("POST", "/api/transfers/claim", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = claimTransfer(user, { code: body?.code, phone: body?.phone });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("GET", "/api/transfers", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  return json(listTransfers(user));
+});
+
+/* ---------------- R5: commerce + seller readiness (routes) ----------------
+ *
+ * The engine contract (facts E15/E16 + E14):
+ *  - POST /api/giftcards/issue (auth) — sandbox-funded liability issue (no
+ *    external transaction, D-R4 deferred) with the REA posting pair;
+ *  - GET  /api/giftcards/mine (auth) — my cards, live balances;
+ *  - POST /api/giftcards/redeem (auth) — atomic guarded decrement (never
+ *    below 0), named refusals, liability shrinks on the journal;
+ *  - GET  /api/giftcards/balance?code= (PUBLIC — the E15 balance check);
+ *  - GET  /api/vip + /api/vip/:id (public) + POST /api/vip/:id/reserve
+ *    (auth, 10-min TTL hold on the guarded qty counter);
+ *  - GET  /api/deals (public) — REAL active promo codes joined to their
+ *    events, priced through the same all-in quote the fan pays;
+ *  - GET/PUT /api/seller/profile (auth) + the two-deposit verify pair
+ *    (auth) — masked storage, 3-strike lock with cooldown (A6 builds the
+ *    UI on these; payout EXECUTION stays admin territory, amendment 02). */
+
+route("POST", "/api/giftcards/issue", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = issueGiftCard(user, {
+    amount_minor: body?.amount_minor,
+    ccy: body?.ccy,
+    recipient_label: body?.recipient_label,
+    event_id: body?.event_id,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("GET", "/api/giftcards/mine", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  return json(myGiftCards(user));
+});
+
+route("POST", "/api/giftcards/redeem", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = redeemGiftCard(user, {
+    code: body?.code,
+    amount_minor: body?.amount_minor,
+    order_id: body?.order_id,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+// PUBLIC by design (E15): possession of the code is the check — masked
+// holder + balance + expiry, exactly like a card-network balance page.
+route("GET", "/api/giftcards/balance", ({ url }) => {
+  const res = giftCardBalance(url.searchParams.get("code") ?? "");
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+// battery/recon aid: the liability conservation check (journal vs Σ card
+// balances) — read-only, no secrets (staff posture via RBAC on normalizePath
+// is unnecessary: it names only totals).
+route("GET", "/api/giftcards/liability-check", () => json(giftCardLiabilityCheck()));
+
+route("GET", "/api/vip", ({ url }) => json(listVipPackages(url.searchParams.get("event_id"))));
+
+route("GET", "/api/vip/:id", ({ params }) => {
+  const res = vipPackageDetail(params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/vip/:id/reserve", ({ params, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = reserveVipPackage(user, params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("GET", "/api/deals", () => json(dealsFeed()));
+
+route("GET", "/api/seller/profile", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  return json(getSellerProfile(user));
+});
+
+// PUT body is parsed in-handler (the dispatcher pre-parses POST only).
+route("PUT", "/api/seller/profile", async ({ req, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  let body: any = {};
+  try {
+    body = await req.json();
+  } catch {
+    body = {};
+  }
+  const res = putSellerProfile(user, {
+    display_name: body?.display_name,
+    tax_status: body?.tax_status,
+    tax_reference: body?.tax_reference,
+    bank_name: body?.bank_name,
+    account_number: body?.account_number,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/seller/profile/request-verification", ({ user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = requestSellerVerification(user);
+  if (!res.ok) return err(res.code, res.message, res.status, res.extra);
+  return json(res.value, 201);
+});
+
+route("POST", "/api/seller/profile/confirm-verification", ({ body, user }) => {
+  if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  const res = confirmSellerVerification(user, { amount1: body?.amount1, amount2: body?.amount2 });
+  if (!res.ok) return err(res.code, res.message, res.status, res.extra);
+  return json(res.value);
+});
+
+/* ---------------- server (the listener) ---------------- */
+
 const server = Bun.serve({
   port: PORT,
   async fetch(req) {
@@ -2466,6 +2693,11 @@ ensureDemoPromoCodes();
 // v2.4: the corporate demo book (idempotent — real paths only; the fresh-boot
 // wipe that followed the failed platform deploy left the console empty)
 ensureCorporateDemoData();
+// R5: the commerce demo fixtures — idempotent on the UNIQUE code/id (demo
+// gift cards: one partially redeemed, one near expiry, one lapsed; demo VIP
+// packages on the live anchor events incl. the qty-1 sold-out path)
+ensureDemoGiftCards();
+ensureDemoVipPackages();
 // THE v2.2 battery catch (D1/CD1 at-rest, 2026-11-24): the group hold path
 // shipped without its hold_placed inventory posting for a few hours — the
 // journal is healed by appending the FACTS (each hold really moved its seats;

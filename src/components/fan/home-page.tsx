@@ -1,13 +1,17 @@
 "use client";
 
 /**
- * TicketHive home page v3 (P2-S0, 2026-11-22) — the editorial discovery
- * surface. The Ticketmaster home page (founder's five screenshots,
- * 2026-11-22) is the MINIMUM; each TM element is re-expressed with our
- * live-engine truth, then exceeded:
+ * TicketHive home page v3 (P2-S0, 2026-11-22; R3 rails upgraded by agent A2,
+ * TH-REA-GAP-CLOSURE-R2-R8-01) — the editorial discovery surface. The
+ * Ticketmaster home page (founder's five screenshots, 2026-11-22) is the
+ * MINIMUM; each TM element is re-expressed with our live-engine truth, then
+ * exceeded:
  *
- *   TM: 3-part mega-search                     → same band, ZW/ZA cities +
- *   catalog months + free text, instant client-side
+ *   TM: 3-part mega-search                     → REMOVED (R3/E8): the global
+ *   3-segment search lands in the AppShell header (A1); the home keeps a
+ *   compact trending strip derived from the live catalog
+ *   TM: popular-artists / teams rails          → OURS: top organizers by live
+ *   event count, genre-badged via taxonomy keyword match → artist pages
  *   TM: trending searches (editorial artists)   → OURS: derived from the
  *   live catalog (top organizers + cities), click = search
  *   TM: happening this weekend                  → OURS: next-weekend-live,
@@ -18,7 +22,8 @@
  *   from live categories + trust tiles (low-data toggle is REAL)
  *   TM: dark cinematic hero mosaic               → same mosaic with all-in
  *   pricing, selling-fast truth, honest PROMOTED
- *   TM: sidebar promos / card offers            → deliberately absent: no
+ *   TM: sidebar promos / card offers            → OURS (R3): a commercial
+ *   strip of REAL product surfaces (gift cards / VIP / deals) — no partner
  *   offers until real partners exist (R7 — promo codes are P2-S7)
  *   TM: PayPal partner strip                    → all-in pricing + 4 rails
  *   + offline-tolerant gates trust strip
@@ -30,43 +35,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Church, Clock, Compass, Loader2, MapPin,
-  Megaphone, Mic, Music, QrCode, ReceiptText, ScanLine, Search, Sparkles, Tent,
-  Theater, Ticket, TrendingUp, Trophy, Wallet, WifiOff, Zap,
+  ArrowRight, ChevronLeft, ChevronRight, Clock, Compass, Gift, Loader2, MapPin,
+  Megaphone, Percent, QrCode, ReceiptText, ScanLine, Search, Sparkles, Star,
+  Theater, Ticket, TrendingUp, Trophy, Users, Wallet, WifiOff, Zap,
 } from "lucide-react";
 
 import {
   engineFetch, fmtMinorRetail,
   type EventSummary,
 } from "@/lib/engine";
-
-/* ---------------- catalog vocabulary (engine categories, honest ids) ------- */
-
-const CITY_OPTIONS = [
-  { id: "", label: "All cities" },
-  { id: "Harare", label: "Harare" },
-  { id: "Bulawayo", label: "Bulawayo" },
-  { id: "Johannesburg", label: "Johannesburg" },
-  { id: "Cape Town", label: "Cape Town" },
-  { id: "Durban", label: "Durban" },
-  { id: "Pretoria", label: "Pretoria" },
-  { id: "Soweto", label: "Soweto" },
-];
-
-const CATEGORY_META: Record<string, { label: string; icon: React.ReactNode }> = {
-  music: { label: "Music", icon: <Music className="h-3.5 w-3.5" aria-hidden /> },
-  festivals: { label: "Festivals", icon: <Tent className="h-3.5 w-3.5" aria-hidden /> },
-  comedy: { label: "Comedy", icon: <Mic className="h-3.5 w-3.5" aria-hidden /> },
-  sports: { label: "Sports", icon: <Trophy className="h-3.5 w-3.5" aria-hidden /> },
-  faith: { label: "Gospel", icon: <Church className="h-3.5 w-3.5" aria-hidden /> },
-  arts: { label: "Theatre & Arts", icon: <Theater className="h-3.5 w-3.5" aria-hidden /> },
-};
-const CATEGORY_ORDER = ["music", "festivals", "comedy", "sports", "faith", "arts"];
-/* engine catalog vocabulary aliases (v3): the seeded catalog carries
- * "gospel"/"festival" ids on some rows — normalized to the chip vocabulary
- * so labels, counts, chips and guides all agree (display-only; the engine's
- * own ids are untouched). */
-const CATEGORY_ALIAS: Record<string, string> = { gospel: "faith", festival: "festivals" };
+import { POPULAR_CITIES } from "@/lib/taxonomy";
+import type { NavigateFn } from "@/lib/views";
+/* R3 discovery kit (A2): the shared card anatomy, category vocabulary,
+ * status eyebrows and organizer analytics — one source of truth across the
+ * discovery surfaces and the home rails. */
+import {
+  ArtistCard, CATEGORY_ALIAS, CATEGORY_META, CATEGORY_ORDER, organizerStats, statusEyebrow,
+} from "@/components/discovery/kit";
 
 /* ---------------- low-data preference (view 12, same store as S2) --------- */
 
@@ -95,16 +80,6 @@ function useLowData(): [boolean, () => void] {
 
 function daysUntil(iso: string): number {
   return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
-}
-function monthKey(iso: string): string {
-  return iso.slice(0, 7); // 2027-03
-}
-function monthLabel(key: string): string {
-  const [y, m] = key.split("-");
-  return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("en-GB", {
-    month: "long",
-    year: "numeric",
-  });
 }
 function minRemaining(e: EventSummary): number {
   return e.tiers.reduce((min, t) => Math.min(min, t.remaining), Number.POSITIVE_INFINITY);
@@ -202,6 +177,24 @@ function AvailabilityBadge({ e }: { e: EventSummary }) {
       </span>
     );
   return null;
+}
+
+/* ---------------- status eyebrow pill (R3/E8 — kit.statusEyebrow) ---------- */
+/** ON SALE NOW / ENDS SOON / SOLD OUT, computed from real starts_at + status
+ * (kit.statusEyebrow) — the hero mosaic never shows a static badge. */
+
+function StatusPill({ e, compact }: { e: EventSummary; compact?: boolean }) {
+  const s = statusEyebrow(e);
+  if (!s) return null;
+  const tone = s.tone === "ok" ? "bg-th-ok-fill" : s.tone === "warn" ? "bg-th-warn-fill" : "bg-th-danger-fill";
+  return (
+    <span
+      suppressHydrationWarning
+      className={`inline-flex items-center gap-1 rounded-full ${tone} px-2.5 ${compact ? "py-0.5" : "py-1"} text-[10px] font-extrabold uppercase tracking-[0.14em] text-th-on-gold`}
+    >
+      {s.text}
+    </span>
+  );
 }
 
 /* ---------------- event card v2 (TM anatomy + our truth) ------------------- */
@@ -437,12 +430,19 @@ function GuideTile({
 export function HomePage({
   onOpenEvent,
   initialEvents = null,
-  phaseRibbon,
+  phaseRibbon = null,
+  navigate,
 }: {
-  onOpenEvent: (slug: string) => void;
+  /** open an event detail (the AppShell's event page); falls back to
+   * navigate("event") when the shell hands the view over ViewProps-only */
+  onOpenEvent?: (slug: string) => void;
   initialEvents?: EventSummary[] | null;
   /** the R7 phase status line, rendered above the fold */
-  phaseRibbon: React.ReactNode;
+  phaseRibbon?: React.ReactNode;
+  /** R3 view navigation (optional until A1's rebuilt shell passes it): the
+   * artist rails, city tiles and the commercial strip deep-link to their
+   * views through it; without it they keep honest in-page fallbacks. */
+  navigate?: NavigateFn;
 }) {
   const [events, setEvents] = useState<EventSummary[] | null>(initialEvents);
   const [error, setError] = useState<string | null>(null);
@@ -462,9 +462,18 @@ export function HomePage({
   }, [events]);
   const [city, setCity] = useState("");
   const [category, setCategory] = useState("");
-  const [month, setMonth] = useState("");
   const [q, setQ] = useState("");
   const [lowData, toggleLowData] = useLowData();
+
+  /** one event opener: the shell's event page when wired, the view contract
+   * otherwise — never a dead card. */
+  const openEvent = useCallback(
+    (slug: string) => {
+      if (onOpenEvent) onOpenEvent(slug);
+      else if (navigate) navigate("event", { id: slug });
+    },
+    [onOpenEvent, navigate],
+  );
 
   /* background refresh of the SSR catalog (never blocks first paint) */
   useEffect(() => {
@@ -495,24 +504,18 @@ export function HomePage({
     [events],
   );
 
-  const months = useMemo(() => {
-    const set = new Set(list.map((e) => monthKey(e.starts_at)));
-    return Array.from(set).sort();
-  }, [list]);
-
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return list.filter((e) => {
       if (city && e.city !== city) return false;
       if (category && e.category !== category) return false;
-      if (month && monthKey(e.starts_at) !== month) return false;
       if (needle && !`${e.title} ${e.city} ${e.venue} ${e.organizer} ${CATEGORY_META[e.category]?.label ?? ""}`.toLowerCase().includes(needle))
         return false;
       return true;
     });
-  }, [list, city, category, month, q]);
+  }, [list, city, category, q]);
 
-  const isFiltered = !!(city || category || month || q.trim());
+  const isFiltered = !!(city || category || q.trim());
 
   /* editorial picks (from the full catalog, stable across filters) */
   const heroFeature = useMemo(() => {
@@ -552,6 +555,42 @@ export function HomePage({
     const w = nextWeekendLive(list.filter((e) => e.id !== heroFeature?.id));
     return w && w.events.length > 0 ? w : null;
   }, [list, heroFeature]);
+
+  /* R3 (E8) — the honest rails, all derived from the live catalog */
+  /** popular artists: top organizers by live event count, genre-badged via
+   * taxonomy keyword match (kit.organizerStats) → artist pages */
+  const popularArtists = useMemo(() => organizerStats(list, 10), [list]);
+
+  /** sports teams: the organizers actually running sports fixtures */
+  const sportsTeams = useMemo(
+    () => organizerStats(list.filter((e) => e.category === "sports"), 8),
+    [list],
+  );
+
+  /** arts & comedy: the theatre/comedy circuit as its own rail */
+  const artsEvents = useMemo(
+    () => soonest(list.filter((e) => e.category === "arts" || e.category === "comedy")).slice(0, 12),
+    [list],
+  );
+
+  /** family days out: festivals + explicitly family-keyworded arts */
+  const familyEvents = useMemo(
+    () =>
+      soonest(
+        list.filter(
+          (e) =>
+            e.category === "festivals" ||
+            (e.category === "arts" && /kid|family|children|fair|circus|magic|school/i.test(`${e.title} ${e.organizer}`)),
+        ),
+      ).slice(0, 12),
+    [list],
+  );
+
+  /** popular city tiles with REAL live counts (E8) → city views */
+  const cityTileStats = useMemo(
+    () => POPULAR_CITIES.map((c) => ({ ...c, count: list.filter((e) => e.city === c.name).length })),
+    [list],
+  );
 
   const popularCities = useMemo(() => {
     // when unfiltered: the top 3 cities by catalog count (co-anchors first on
@@ -600,11 +639,37 @@ export function HomePage({
   const seeAll = useCallback((next: { city?: string; category?: string }) => {
     setCity(next.city ?? "");
     setCategory(next.category ?? "");
-    setMonth("");
     setQ("");
     // wait a frame so the filtered grid re-renders before scrolling
     requestAnimationFrame(() => gridRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, []);
+
+  /** artist rail click (E8): deep-link to the artist view when the shell
+   * wires navigation; honest in-page fallback = filter the grid by the
+   * organizer's real name (never a dead card). */
+  const openArtist = useCallback(
+    (artistName: string) => {
+      if (navigate) {
+        navigate("artist", { id: encodeURIComponent(artistName) });
+        return;
+      }
+      setQ(artistName);
+      requestAnimationFrame(() => gridRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    },
+    [navigate],
+  );
+
+  /** city tile click (E8): city view when wired, in-page city row otherwise */
+  const openCity = useCallback(
+    (slug: string, cityName: string) => {
+      if (navigate) {
+        navigate("city", { id: slug });
+        return;
+      }
+      seeAll({ city: cityName });
+    },
+    [navigate, seeAll],
+  );
 
   return (
     <div>
@@ -647,75 +712,13 @@ export function HomePage({
             </p>
           </div>
 
-          {/* ============ mega-search band (TM signature, ours: 3 segments) —
-           * a themed control panel (white card in Light, deep panel in Dark) */}
-          <div className="mt-5 rounded-2xl border border-th-line bg-th-surface p-2 shadow-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1.4fr_auto] divide-y sm:divide-y-0 sm:divide-x divide-th-line">
-              <label className="flex min-h-11 items-center gap-2.5 px-3 py-2.5">
-                <MapPin className="h-4 w-4 shrink-0 text-th-soft" aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-th-faint">Location</span>
-                  <select
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    aria-label="Filter by city"
-                    className="w-full bg-transparent text-sm text-th-ink outline-none cursor-pointer appearance-none"
-                  >
-                    {CITY_OPTIONS.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-th-deep">{c.label}</option>
-                    ))}
-                  </select>
-                </span>
-              </label>
-              <label className="flex min-h-11 items-center gap-2.5 px-3 py-2.5">
-                <CalendarDays className="h-4 w-4 shrink-0 text-th-soft" aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-th-faint">Dates</span>
-                  <select
-                    value={month}
-                    onChange={(e) => setMonth(e.target.value)}
-                    aria-label="Filter by month"
-                    className="w-full bg-transparent text-sm text-th-ink outline-none cursor-pointer appearance-none"
-                  >
-                    <option value="" className="bg-th-deep">All dates</option>
-                    {months.map((m) => (
-                      <option key={m} value={m} className="bg-th-deep">{monthLabel(m)}</option>
-                    ))}
-                  </select>
-                </span>
-              </label>
-              <label className="flex min-h-11 items-center gap-2.5 px-3 py-2.5">
-                <Search className="h-4 w-4 shrink-0 text-th-soft" aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[9px] font-bold uppercase tracking-[0.16em] text-th-faint">Search</span>
-                  <input
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    placeholder="Artist, event or venue"
-                    aria-label="Search events"
-                    className="w-full bg-transparent text-sm text-th-ink placeholder:text-th-ghost outline-none"
-                  />
-                </span>
-              </label>
-              <div className="p-2">
-                <button
-                  onClick={() => {
-                    setCity(""); setCategory(""); setMonth(""); setQ("");
-                  }}
-                  className="h-full min-h-[44px] w-full sm:w-auto px-5 rounded-xl bg-th-gold-fill text-th-on-gold text-sm font-bold
-                    hover:bg-th-gold-strong transition-colors flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="h-4 w-4" aria-hidden />
-                  Browse all
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* ============ trending searches — derived from the live catalog
-           * (over the hero photo → dark pills in both themes) ============ */}
+          {/* ============ compact trending strip (R3/E8) — REPLACES the
+           * in-home mega-search: the global 3-segment search lives in the
+           * AppShell header (A1); this strip stays derived from the live
+           * catalog (top organizers + cities, click = filter) and dark-pill
+           * styled over the hero photo in both themes ============ */}
           {trendingSearches.length > 0 && (
-            <div className="relative -mx-4 sm:-mx-6 mt-3.5">
+            <div className="relative -mx-4 sm:-mx-6 mt-4">
               <div className="th-photo flex items-center gap-2 overflow-x-auto px-4 sm:px-6 scroll-px-4 sm:scroll-px-6 pb-0.5 thin-scrollbar snap-x snap-proximity">
                 <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.16em] text-th-soft">
                   <TrendingUp className="h-3.5 w-3.5" aria-hidden /> Trending
@@ -730,7 +733,7 @@ export function HomePage({
                         else setQ(active ? "" : t.value);
                       }}
                       aria-pressed={active}
-                      className={`shrink-0 snap-start rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                      className={`shrink-0 snap-start min-h-9 inline-flex items-center rounded-full border px-3 text-xs transition-colors ${
                         active
                           ? "border-th-gold-fill bg-th-gold-fill font-bold text-th-on-gold"
                           : "border-th-line bg-th-deep/70 backdrop-blur text-th-soft hover:text-th-ink"
@@ -758,7 +761,7 @@ export function HomePage({
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.55, delay: 0.1 }}
-                onClick={() => onOpenEvent(heroFeature.slug)}
+                onClick={() => openEvent(heroFeature.slug)}
                 className="lg:col-span-3 group relative text-left rounded-2xl overflow-hidden border border-th-line
                   hover:shadow-lg transition-shadow duration-300 min-h-[280px] sm:min-h-[340px] flex flex-col
                   focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
@@ -774,11 +777,11 @@ export function HomePage({
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-[#100C07] via-[#100C07]/35 to-transparent" aria-hidden />
                 {/* status pills sit in the flow at the top — never floating
-                    over the title (founder bug: title/meta overlap at 375px) */}
+                    over the title (founder bug: title/meta overlap at 375px).
+                    R3/E8: the eyebrow is COMPUTED from real starts_at/status
+                    (ON SALE NOW / ENDS SOON / SOLD OUT) — never a static badge. */}
                 <div className="relative flex flex-wrap gap-2 p-3 sm:p-4">
-                  <span className="rounded-full bg-th-ok-fill px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-th-on-gold">
-                    On sale now
-                  </span>
+                  <StatusPill e={heroFeature} />
                   <CountdownChip iso={heroFeature.starts_at} />
                 </div>
                 {/* content pinned to the bottom in flow (mt-auto): the card
@@ -819,7 +822,7 @@ export function HomePage({
                     initial={{ opacity: 0, y: 16 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.18 + i * 0.06 }}
-                    onClick={() => onOpenEvent(e.slug)}
+                    onClick={() => openEvent(e.slug)}
                     className="group relative text-left rounded-xl overflow-hidden border border-th-line hover:shadow-lg
                       transition-shadow duration-300 min-h-[130px] sm:min-h-[164px] min-w-0 flex flex-col
                       focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
@@ -835,11 +838,16 @@ export function HomePage({
                       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#3A2E1E,#241B12)]" />
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#100C07] via-[#100C07]/55 to-transparent" aria-hidden />
-                    {i === 1 && (
-                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-th-ink px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-th-bg">
-                        <Megaphone className="h-3 w-3" aria-hidden /> Promoted
-                      </span>
-                    )}
+                    {/* R3/E8: real status eyebrow on every stacked tile; the
+                        honest PROMOTED tag stays on one tile (i === 1) */}
+                    <span className="absolute top-2 left-2 flex flex-col items-start gap-1">
+                      {i === 1 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-th-ink px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-th-bg">
+                          <Megaphone className="h-3 w-3" aria-hidden /> Promoted
+                        </span>
+                      )}
+                      <StatusPill e={e} compact />
+                    </span>
                     <div className="relative mt-auto p-2.5 sm:p-3 min-w-0">
                       <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-th-soft">
                         {CATEGORY_META[e.category]?.label ?? e.category}
@@ -918,7 +926,7 @@ export function HomePage({
           <Carousel label="Weekend events">
             {weekend.events.map((e) => (
               <div key={e.id} className="snap-start shrink-0">
-                <EventCard e={e} onOpen={onOpenEvent} lowData={lowData} wide />
+                <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
               </div>
             ))}
           </Carousel>
@@ -938,7 +946,27 @@ export function HomePage({
           <Carousel label="Just announced">
             {justAnnounced.map((e) => (
               <div key={e.id} className="snap-start shrink-0">
-                <EventCard e={e} onOpen={onOpenEvent} lowData={lowData} wide />
+                <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
+              </div>
+            ))}
+          </Carousel>
+        </section>
+      )}
+
+      {/* ============ R3 (E8): popular artists — top organizers by live event
+       * count, genre-badged via taxonomy keyword match → artist pages (or the
+       * honest in-page organizer filter when navigation isn't wired) ============ */}
+      {!isFiltered && popularArtists.length > 0 && (
+        <section aria-label="Popular artists" className="mt-8">
+          <SectionHeader
+            icon={<Star className="h-5 w-5 text-th-faint" aria-hidden />}
+            title="Popular artists &amp; promoters"
+            sub={`Top organizers by live event count — ${popularArtists.length} on the platform right now`}
+          />
+          <Carousel label="Popular artists">
+            {popularArtists.map((stat) => (
+              <div key={stat.name} className="snap-start shrink-0">
+                <ArtistCard stat={stat} onOpen={() => openArtist(stat.name)} />
               </div>
             ))}
           </Carousel>
@@ -958,7 +986,67 @@ export function HomePage({
           <Carousel label="Trending events">
             {trending.map((e) => (
               <div key={e.id} className="snap-start shrink-0">
-                <EventCard e={e} onOpen={onOpenEvent} lowData={lowData} wide />
+                <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
+              </div>
+            ))}
+          </Carousel>
+        </section>
+      )}
+
+      {/* ============ R3 (E8): sports teams — the organizers actually running
+       * fixtures, each card → their artist/organizer page ============ */}
+      {!isFiltered && sportsTeams.length > 0 && (
+        <section aria-label="Sports teams and fixtures" className="mt-8">
+          <SectionHeader
+            icon={<Trophy className="h-5 w-5 text-th-faint" aria-hidden />}
+            title="Sports teams &amp; fixtures"
+            sub={`${list.filter((e) => e.category === "sports").length} fixtures on sale — the teams playing them`}
+          />
+          <Carousel label="Sports teams">
+            {sportsTeams.map((stat) => (
+              <div key={stat.name} className="snap-start shrink-0">
+                <ArtistCard stat={stat} kindLabel="Team / promoter" onOpen={() => openArtist(stat.name)} />
+              </div>
+            ))}
+          </Carousel>
+        </section>
+      )}
+
+      {/* ============ R3 (E8): arts & comedy — the theatre/comedy circuit ============ */}
+      {!isFiltered && artsEvents.length > 0 && (
+        <section aria-label="Arts and comedy" className="mt-8">
+          <SectionHeader
+            icon={<Theater className="h-5 w-5 text-th-faint" aria-hidden />}
+            title="Arts &amp; comedy"
+            sub="Theatre, poetry and the comedy circuit — real rooms, real scarcity"
+            onSeeAll={() => seeAll({ category: "arts" })}
+            seeAllLabel="arts"
+          />
+          <Carousel label="Arts and comedy events">
+            {artsEvents.map((e) => (
+              <div key={e.id} className="snap-start shrink-0">
+                <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
+              </div>
+            ))}
+          </Carousel>
+        </section>
+      )}
+
+      {/* ============ R3 (E8): family days out — festivals + family-keyworded
+       * arts, all live ============ */}
+      {!isFiltered && familyEvents.length > 0 && (
+        <section aria-label="Family days out" className="mt-8">
+          <SectionHeader
+            icon={<Users className="h-5 w-5 text-th-faint" aria-hidden />}
+            title="Family days out"
+            sub={`${familyEvents.length} festivals and family shows — group-friendly, waiting-room protected`}
+            onSeeAll={() => seeAll({ category: "festivals" })}
+            seeAllLabel="festivals"
+          />
+          <Carousel label="Family events">
+            {familyEvents.map((e) => (
+              <div key={e.id} className="snap-start shrink-0">
+                <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
               </div>
             ))}
           </Carousel>
@@ -979,12 +1067,41 @@ export function HomePage({
             <Carousel label={`Popular in ${row.city}`}>
               {row.events.map((e) => (
                 <div key={e.id} className="snap-start shrink-0">
-                  <EventCard e={e} onOpen={onOpenEvent} lowData={lowData} wide />
+                  <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
                 </div>
               ))}
             </Carousel>
           </section>
         ))}
+
+      {/* ============ R3 (E8): popular city tiles — REAL live counts, → city
+       * views when navigation is wired, the in-page city row otherwise ============ */}
+      {!isFiltered && cityTileStats.length > 0 && (
+        <section aria-label="Popular cities" className="mt-8">
+          <SectionHeader
+            icon={<MapPin className="h-5 w-5 text-th-faint" aria-hidden />}
+            title="Popular cities"
+            sub="Live counts from the catalog — tap for the city calendar"
+          />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {cityTileStats.map((c) => (
+              <button
+                key={c.slug}
+                onClick={() => openCity(c.slug, c.name)}
+                className="group rounded-2xl border border-th-line bg-th-surface p-4 text-left
+                  hover:shadow-md hover:-translate-y-0.5 transition-all duration-300
+                  focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+              >
+                <p className="font-outfit text-base font-semibold text-th-ink">{c.name}</p>
+                <p className="mt-0.5 text-xs text-th-muted">{c.country}</p>
+                <p className="mt-2 text-xs font-semibold text-th-gold-text">
+                  {c.count > 0 ? `${c.count} event${c.count === 1 ? "" : "s"} on sale` : "Nothing on sale yet"}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ============ guides (TM "entertainment guides", ours: computed + wired) ============ */}
       {!isFiltered && (
@@ -1026,6 +1143,57 @@ export function HomePage({
               lowData={lowData}
               onAction={toggleLowData}
             />
+          </div>
+        </section>
+      )}
+
+      {/* ============ R3 (E8): commercial strip — our OWN product surfaces
+       * (gift cards / VIP / deals), never third-party offers. Rendered only
+       * when the shell wires view navigation (no dead promos before that). ============ */}
+      {!isFiltered && navigate && (
+        <section aria-label="Gift cards, VIP and deals" className="mt-8">
+          <div className="grid gap-4 sm:grid-cols-3">
+            {[
+              {
+                icon: <Gift className="h-5 w-5" aria-hidden />,
+                t: "Gift cards",
+                d: "Give live entertainment — digital gift cards, all-in priced.",
+                view: "giftcards" as const,
+                label: "Gift cards",
+              },
+              {
+                icon: <Star className="h-5 w-5" aria-hidden />,
+                t: "VIP experiences",
+                d: "Premium packages and hosted hospitality for the big nights.",
+                view: "vip" as const,
+                label: "VIP",
+              },
+              {
+                icon: <Percent className="h-5 w-5" aria-hidden />,
+                t: "Deals",
+                d: "Validated promo-backed offers on live inventory — real discounts only.",
+                view: "deals" as const,
+                label: "Deals",
+              },
+            ].map((c) => (
+              <button
+                key={c.t}
+                onClick={() => navigate(c.view)}
+                className="group flex items-start gap-4 rounded-2xl border border-th-line bg-th-surface p-5 text-left
+                  hover:bg-th-sunken transition-colors focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-th-line bg-th-sunken text-th-gold-text">
+                  {c.icon}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-outfit text-base font-semibold text-th-ink">{c.t}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-th-muted">{c.d}</span>
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-th-gold-text">
+                    {c.label} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  </span>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
       )}
@@ -1086,7 +1254,7 @@ export function HomePage({
             <Search className="h-8 w-8 text-th-faint mx-auto mb-3" aria-hidden />
             <p className="text-th-ink font-semibold">Nothing matches those filters.</p>
             <button
-              onClick={() => { setCity(""); setCategory(""); setMonth(""); setQ(""); }}
+              onClick={() => { setCity(""); setCategory(""); setQ(""); }}
               className="mt-3 rounded-full bg-th-gold-fill px-4 py-2 text-xs font-bold text-th-on-gold"
             >
               Clear filters
@@ -1097,7 +1265,7 @@ export function HomePage({
         {events !== null && !error && filtered.length > 0 && (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((e) => (
-              <EventCard key={e.id} e={e} onOpen={onOpenEvent} lowData={lowData} />
+              <EventCard key={e.id} e={e} onOpen={openEvent} lowData={lowData} />
             ))}
           </div>
         )}

@@ -1,58 +1,148 @@
 "use client";
 
 /**
- * R3 VenuePage — a venue profile: its events + venue map context.
- * PLACEHOLDER-DEPTH from A0; A2 upgrades (venue guides, map rail).
+ * R3 VenuePage (agent A2) — the venue profile (E10): venue hero, the upcoming
+ * grid, a real city link, and PER-EVENT seat-map hints read from the event
+ * detail (seat_level / venue_map.kind — "pick your seat" only where the
+ * engine really offers it, GA honesty otherwise; hints never render if the
+ * detail calls fail).
  */
-import { useEffect, useState } from "react";
-import { engineFetch, fmtDate, fmtMinorRetail, type EventSummary } from "@/lib/engine";
+import { useEffect, useMemo, useState } from "react";
+import { Armchair, ChevronRight, LayoutGrid, MapPin, Ticket } from "lucide-react";
+import { engineFetch, type EventDetail, type EventSummary } from "@/lib/engine";
+import { CITIES, cityBySlug } from "@/lib/taxonomy";
 import type { ViewProps } from "@/lib/views";
+import { EventCard, LoadingCards, EmptyState, PageHero, soonest } from "./kit";
+
+/** per-event seat-map hint, from the event DETAIL (E10) */
+function seatHint(detail: EventDetail | undefined): { text: string; icon: React.ReactNode } | null {
+  if (!detail) return null;
+  if (detail.seat_level) return { text: "Interactive seat map — pick your seat", icon: <Armchair className="h-3.5 w-3.5" aria-hidden /> };
+  if (detail.venue_map?.kind === "seated") return { text: "Seated house — zone pick", icon: <LayoutGrid className="h-3.5 w-3.5" aria-hidden /> };
+  if (detail.venue_map) return { text: "General admission — standing/field", icon: <Ticket className="h-3.5 w-3.5" aria-hidden /> };
+  return null;
+}
 
 export function VenuePage({ params, navigate }: ViewProps) {
   const venue = params.id ?? "";
+  const name = venue ? decodeURIComponent(venue) : "";
   const [events, setEvents] = useState<EventSummary[] | null>(null);
+  const [details, setDetails] = useState<Map<string, EventDetail> | null>(null);
 
   useEffect(() => {
-    if (!venue) return;
+    if (!name) return;
+    let alive = true;
     engineFetch<{ events: EventSummary[] }>("/api/events")
-      .then((d) => setEvents(d.events.filter((e) => e.venue.toLowerCase() === decodeURIComponent(venue).toLowerCase())))
-      .catch(() => setEvents([]));
-  }, [venue]);
+      .then((d) => alive && setEvents(d.events.filter((e) => (e.venue ?? "").toLowerCase() === name.toLowerCase())))
+      .catch(() => alive && setEvents([]));
+    return () => {
+      alive = false;
+    };
+  }, [name]);
 
-  if (!venue) {
-    return <div className="py-10 text-center"><p className="text-sm text-th-muted">No venue given.</p></div>;
+  /* detail fetch per event (bounded, best-effort): the hints are REAL or absent */
+  useEffect(() => {
+    if (!events || events.length === 0) return;
+    let alive = true;
+    const targets = events.slice(0, 18);
+    Promise.all(
+      targets.map((e) =>
+        engineFetch<EventDetail>(`/api/events/${encodeURIComponent(e.slug)}`)
+          .then((d) => [e.slug, d] as const)
+          .catch(() => [e.slug, null] as const),
+      ),
+    ).then((rows) => {
+      if (!alive) return;
+      const m = new Map<string, EventDetail>();
+      for (const [slug, d] of rows) if (d) m.set(slug, d);
+      setDetails(m);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [events]);
+
+  const cityEntry = useMemo(() => {
+    const cityName = events?.[0]?.city;
+    if (!cityName) return undefined;
+    return CITIES.find((c) => c.name === cityName);
+  }, [events]);
+
+  if (!name) {
+    return <EmptyState title="No venue given" body="Open a venue from a city page or a search result." actionLabel="Back to Discover" onAction={() => navigate("home")} />;
   }
+
+  const city = cityEntry ? cityBySlug(cityEntry.slug) : undefined;
+  const cityName = events?.[0]?.city;
+  const heroCover = events && events.length > 0 ? soonest(events)[0]?.cover : undefined;
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-th-gold-text">Venue</p>
-        <h1 className="text-2xl font-bold text-th-ink">{decodeURIComponent(venue)}</h1>
-        <p className="text-sm text-th-muted">{events?.length ?? "…"} upcoming event{(events?.length ?? 1) === 1 ? "" : "s"}</p>
-      </div>
-      {events === null ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-40 animate-pulse rounded-xl bg-th-sunken" />)}</div>
-      ) : events.length === 0 ? (
-        <div className="rounded-xl border border-th-line bg-th-surface p-8 text-center">
-          <p className="text-sm font-semibold text-th-ink">Nothing on sale at this venue right now</p>
-          <p className="mt-1 text-xs text-th-muted">Check back soon — promoters list new dates here first.</p>
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {events.map((e) => (
-            <button key={e.id} onClick={() => navigate("event", { id: e.slug })}
-              className="group overflow-hidden rounded-xl border border-th-line bg-th-surface text-left transition-transform hover:-translate-y-0.5">
-              <div className="h-32 w-full overflow-hidden bg-th-sunken">
-                {e.cover ? <img src={e.cover} alt="" className="h-full w-full object-cover" loading="lazy" /> : null}
-              </div>
-              <div className="p-3">
-                <p className="truncate text-sm font-semibold text-th-ink">{e.title}</p>
-                <p className="mt-1 text-xs text-th-muted">{e.city} · {fmtDate(e.starts_at)}</p>
-                <p className="mt-1.5 text-xs font-semibold text-th-gold-text">{e.from_price ? `All-in from ${fmtMinorRetail(e.from_price.total_minor, e.currency)}` : "See prices"}</p>
-              </div>
+      <PageHero
+        eyebrow="Venue"
+        title={name}
+        cover={heroCover}
+        meta={
+          <span suppressHydrationWarning>
+            {cityName ? `${cityName} · ` : ""}
+            {events === null ? "Loading…" : `${events.length} upcoming event${events.length === 1 ? "" : "s"}`}
+          </span>
+        }
+      >
+        <div className="mt-3 flex flex-wrap gap-2">
+          {cityName && (
+            <button
+              onClick={() => (city ? navigate("city", { id: city.slug }) : navigate("search", { city: cityName }))}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-th-line bg-th-deep/70 backdrop-blur px-4 text-xs font-semibold text-th-soft hover:text-th-ink transition-colors"
+            >
+              <MapPin className="h-3.5 w-3.5" aria-hidden />
+              {city ? `All of ${city.name}` : `Events in ${cityName}`}
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
             </button>
-          ))}
+          )}
+          <button
+            onClick={() => navigate("cities")}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-th-line bg-th-deep/70 backdrop-blur px-4 text-xs font-semibold text-th-soft hover:text-th-ink transition-colors"
+          >
+            Browse cities
+          </button>
         </div>
+      </PageHero>
+
+      {events === null ? (
+        <LoadingCards />
+      ) : events.length === 0 ? (
+        <EmptyState
+          title="Nothing on sale at this venue right now"
+          body="Check back soon — promoters list new dates here first."
+          actionLabel="Browse all events"
+          onAction={() => navigate("search")}
+        />
+      ) : (
+        <section aria-label={`Upcoming events at ${name}`}>
+          <h2 className="mb-3 font-outfit text-xl font-semibold text-th-ink">Upcoming at {name}</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {events.map((e) => {
+              const hint = details ? seatHint(details.get(e.slug)) : null;
+              return (
+                <div key={e.id} className="space-y-2">
+                  <EventCard e={e} onOpen={(slug) => navigate("event", { id: slug })} />
+                  {/* per-event seat-map hint (E10) — from the real detail */}
+                  {hint ? (
+                    <p className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-th-line bg-th-surface px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-th-soft">
+                      {hint.icon} {hint.text}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {details === null && (
+            <p className="mt-3 text-xs text-th-faint">
+              Checking live seat availability at {name}…
+            </p>
+          )}
+        </section>
       )}
     </div>
   );

@@ -42,6 +42,7 @@ import { createOrder, holdSeats, startPayment, orderView, admitQueue } from "./o
 import { sandboxPay } from "./rails";
 import { railsForMarket, fromPriceMinor, formatMinor, quote, type RailId } from "./pricing";
 import { displayFor } from "./pass";
+import { claimTransfer } from "./accounts";
 
 /* ---------------- sandbox credentials (owner-side landings: H10) ---------------- */
 
@@ -882,11 +883,19 @@ export function redeemClaim(user: AuthUser, code: string, phone: string): ClaimR
   const normalized = (code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!normalized) return { status: 400, body: { error: "BAD_REQUEST", message: "claim code required" } };
   const row = db.query("SELECT * FROM pass_claims WHERE code = ?").get(normalized) as
-    | { code: string; order_id: string; channel: string; phone: string; state: string; claimed_by: string | null }
+    | { code: string; order_id: string; channel: string; phone: string; state: string; claimed_by: string | null; kind?: string }
     | undefined;
   if (!row) return { status: 404, body: { error: "NOT_FOUND", message: "unknown claim code" } };
   if (row.state === "CLAIMED") {
     return { status: 409, body: { error: "ALREADY_CLAIMED", message: "this code was already claimed" } };
+  }
+  // 2026-11-25 (R4): TRANSFER-kind codes ride the same /?claim landing but
+  // redeem through the transfer hand-off (per-right ownership, fresh rotating
+  // pass for the claimer, phone binding scoped to the transfer's own number)
+  if (row.kind === "TRANSFER") {
+    const res = claimTransfer(user, { code: normalized, phone });
+    if (!res.ok) return { status: res.status, body: { error: res.code, message: res.message } };
+    return { status: 200, body: res.value };
   }
   if (lastDigits(row.phone) !== lastDigits(phone ?? "")) {
     return { status: 403, body: { error: "WRONG_NUMBER", message: "claim codes are bound to the phone number that ordered — enter that number" } };

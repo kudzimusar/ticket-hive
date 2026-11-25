@@ -1720,6 +1720,208 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.8 live: wallet_registrations (row 30 — wallet passes web-first, the Apple web-service contract)");
 }
 
+/* ---- additive migration (schema v2.9 — R4 fan accounts, facts E13/E17/E18,
+ * TH-REA-GAP-CLOSURE-R2-R8-01, 2026-11-25) ----
+ *
+ * REAL authenticated fan sessions replace the demo-token posture on the fan
+ * surface (the seeded demo-fan bearer stays for back-of-house demos — every
+ * existing engine endpoint now also accepts a session token, see auth.ts):
+ *
+ *  - sessions: opaque bearer tokens, stored ONLY as sha256(token_hash) — a
+ *    leaked DB row is not a leaked session; 30-day expiry; revoked_at kills
+ *    a session without touching the fan;
+ *  - users.password_hash: Bun.password (argon2id) hashes for real fans; NULL
+ *    for the seeded demo cast (they never password-login);
+ *  - favorites + alerts: the account surface (facts E13/E17 — favorites,
+ *    ticket alerts, onsale reminders, watchlist), unique per (fan, event);
+ *  - pass_claims gains the TRANSFER lane (fact E18 — ticket transfer): rows
+ *    bound to a single admission RIGHT (right_id), minted by the right's
+ *    owner (from_user_id) with an honest TTL (expires_at), redeemed by the
+ *    claiming fan — reusing the existing claim bridge + machinery (same
+ *    table, same code shape, channel 'transfer', state 'EXPIRED' names the
+ *    TTL lapse; the right returns to the owner, per the resale sweep
+ *    pattern). Existing columns/rows are untouched (kind 'ORDER' backfills
+ *    every pre-existing row). */
+{
+  // 1. users gains the password hash column (additive; demo cast stays NULL)
+  {
+    const cols = db.query("PRAGMA table_info(users)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "password_hash")) {
+      db.run("ALTER TABLE users ADD COLUMN password_hash TEXT");
+      console.log("[migrate] users gains password_hash (schema v2.9 — R4 real fan accounts)");
+    }
+  }
+  // 2. sessions, favorites, alerts — new tables, nothing existing renamed
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+
+    CREATE TABLE IF NOT EXISTS favorites (
+      user_id TEXT NOT NULL REFERENCES users(id),
+      event_id TEXT NOT NULL REFERENCES events(id),
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, event_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS alerts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      event_id TEXT NOT NULL REFERENCES events(id),
+      kind TEXT NOT NULL CHECK (kind IN ('ALERT','REMINDER','WATCHLIST')),
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, event_id, kind)
+    );
+  `);
+  // 3. pass_claims gains the transfer lane — same recreate pattern the
+  //    'corporate' channel used (schema v2.3): widen the channel/state
+  //    CHECKs, carry the new columns, keep every existing row + index.
+  {
+    const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pass_claims'").get() as { sql: string }).sql;
+    if (!ddl.includes("'transfer'")) {
+      db.exec("PRAGMA foreign_keys = OFF");
+      const claimIdx = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pass_claims' AND sql IS NOT NULL").all() as { sql: string }[]).map((r) => r.sql);
+      const rebuild = db.transaction(() => {
+        db.exec(`CREATE TABLE pass_claims_v29 (
+          code TEXT PRIMARY KEY,
+          order_id TEXT NOT NULL,
+          channel TEXT NOT NULL CHECK (channel IN ('whatsapp','ussd','corporate','transfer')),
+          phone TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('OPEN','CLAIMED','EXPIRED')),
+          claimed_by TEXT,
+          created_at TEXT NOT NULL,
+          claimed_at TEXT,
+          kind TEXT NOT NULL DEFAULT 'ORDER' CHECK (kind IN ('ORDER','TRANSFER')),
+          right_id TEXT,
+          from_user_id TEXT,
+          expires_at TEXT
+        )`);
+        db.exec(`INSERT INTO pass_claims_v29 (code, order_id, channel, phone, state, claimed_by, created_at, claimed_at, kind)
+                 SELECT code, order_id, channel, phone, state, claimed_by, created_at, claimed_at, 'ORDER' FROM pass_claims`);
+        db.exec("DROP TABLE pass_claims");
+        db.exec("ALTER TABLE pass_claims_v29 RENAME TO pass_claims");
+        for (const idxSql of claimIdx) db.exec(idxSql);
+        db.exec("CREATE INDEX IF NOT EXISTS idx_claims_right ON pass_claims (right_id)");
+      });
+      rebuild();
+      db.exec("PRAGMA foreign_keys = ON");
+      console.log("[migrate] pass_claims gains the transfer lane (schema v2.9 — fact E18: right-bound claim codes with TTL)");
+    }
+  }
+  console.log("[migrate] schema v2.9 live: sessions + favorites + alerts + users.password_hash + transfer claims (R4 — real fan accounts)");
+}
+
+/* ---- additive migration (schema v2.10 — R5 commerce + seller readiness,
+ * facts E15/E16 + E14, TH-REA-GAP-CLOSURE-R2-R8-01, 2026-11-25) ----
+ *
+ * Four families, all NEW tables (nothing existing renamed or widened — the
+ * v2.2+ additive discipline):
+ *
+ *  - gift_cards + gift_card_txn (fact E15): a REAL liability instrument —
+ *    the card row is the liability-of-record (balance_minor is what the
+ *    platform owes the holder); every movement is an append-only txn row
+ *    (ISSUE/REDEEM/ADJUST) plus a balanced posting on the REA journal
+ *    (Dr Sandbox.Cash / Cr GiftCard.Liability at issue; the compensating
+ *    direction at redeem — commerce.ts postGiftCardJournal mirrors
+ *    ledger.ts appendEvent exactly: event_key dedup, Σdr == Σcr, immutable).
+ *    state: ACTIVE → REDEEMED (balance hits 0) | EXPIRED (window lapsed —
+ *    unredeemed balance stays on the liability honestly, D-R4: no external
+ *    transactions, refunds are admin territory).
+ *
+ *  - vip_packages + vip_reservations (fact E16): REAL inventory-backed
+ *    packages (kind MEET_GREET/SPECIAL_ACCESS/HOSPITALITY/PRIORITY) with a
+ *    guarded qty_remaining counter; a reservation holds ONE package with a
+ *    10-minute TTL (vip_reservations — the existing holds table is
+ *    order-locked UNIQUE and tier-bound, so the VIP hold gets its own table
+ *    with the same TTL-release sweep discipline, run lazily on every read).
+ *
+ *  - seller_profiles (fact E14): payout-readiness state for the sell
+ *    surface. SENSITIVE by design: bank account + tax reference are stored
+ *    ONLY masked (last 4); the classic two-deposit challenge carries the two
+ *    sandbox micro-amounts + attempt counter + lockout cooldown. Payout
+ *    EXECUTION stays out of scope (admin settle authority, amendment 02). */
+{
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gift_cards (
+      id TEXT PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      initial_minor INTEGER NOT NULL,
+      balance_minor INTEGER NOT NULL,
+      ccy TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (state IN ('ACTIVE','REDEEMED','EXPIRED')),
+      issued_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      event_id TEXT REFERENCES events(id),
+      purchaser_user_id TEXT NOT NULL REFERENCES users(id),
+      recipient_label TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_gift_cards_purchaser ON gift_cards (purchaser_user_id);
+    CREATE INDEX IF NOT EXISTS idx_gift_cards_state ON gift_cards (state);
+    CREATE TABLE IF NOT EXISTS gift_card_txn (
+      id TEXT PRIMARY KEY,
+      card_id TEXT NOT NULL REFERENCES gift_cards(id),
+      kind TEXT NOT NULL CHECK (kind IN ('ISSUE','REDEEM','ADJUST')),
+      amount_minor INTEGER NOT NULL,
+      order_id TEXT,
+      created_at TEXT NOT NULL,
+      note TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_gift_card_txn_card ON gift_card_txn (card_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS vip_packages (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id),
+      kind TEXT NOT NULL CHECK (kind IN ('MEET_GREET','SPECIAL_ACCESS','HOSPITALITY','PRIORITY')),
+      name TEXT NOT NULL,
+      perks_json TEXT NOT NULL,
+      price_minor INTEGER NOT NULL,
+      ccy TEXT NOT NULL,
+      qty_total INTEGER NOT NULL,
+      qty_remaining INTEGER NOT NULL,
+      transferable INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_vip_packages_event ON vip_packages (event_id);
+    CREATE TABLE IF NOT EXISTS vip_reservations (
+      id TEXT PRIMARY KEY,
+      package_id TEXT NOT NULL REFERENCES vip_packages(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (state IN ('ACTIVE','CONVERTED','EXPIRED','CANCELLED')),
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_vip_reservations_package ON vip_reservations (package_id, state);
+    CREATE INDEX IF NOT EXISTS idx_vip_reservations_user ON vip_reservations (user_id);
+
+    CREATE TABLE IF NOT EXISTS seller_profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id),
+      display_name TEXT NOT NULL DEFAULT '',
+      tax_status TEXT NOT NULL DEFAULT 'UNDECLARED' CHECK (tax_status IN ('UNDECLARED','DECLARED')),
+      tax_reference_masked TEXT,
+      payout_status TEXT NOT NULL DEFAULT 'NOT_STARTED' CHECK (payout_status IN ('NOT_STARTED','PENDING_VERIFY','VERIFIED')),
+      bank_name TEXT,
+      account_masked TEXT,
+      deposit_verify_state TEXT NOT NULL DEFAULT 'NONE' CHECK (deposit_verify_state IN ('NONE','PENDING','VERIFIED','FAILED_LOCKED')),
+      deposit_amount1_minor INTEGER,
+      deposit_amount2_minor INTEGER,
+      verify_attempts INTEGER NOT NULL DEFAULT 0,
+      verify_requested_at TEXT,
+      verify_locked_until TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  console.log("[migrate] schema v2.10 live: gift cards (liability + txn journal) · vip packages + reservations (TTL holds) · seller payout-readiness profiles (masked bank + two-deposit challenge) (R5 — commerce + seller readiness)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

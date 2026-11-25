@@ -11,32 +11,58 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { motion } from "framer-motion";
 import {
-  Armchair, ArrowUpRight, Clock, HandCoins, Loader2, QrCode as QrIcon, RefreshCcw, Tag, Ticket, WifiOff,
+  Armchair, ArrowUpRight, Clock, HandCoins, Loader2, QrCode as QrIcon, RefreshCcw, Send, Tag, Ticket, WifiOff,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { SellPassDialog } from "@/components/resale/resale-market";
 import { WalletDialog } from "@/components/fan/wallet-dialog";
-import { engineFetch, fmtMinor, type DisplayPass, type OrderView, type ResaleListing } from "@/lib/engine";
+import { EngineError, fmtMinor, type DisplayPass, type OrderView, type ResaleListing } from "@/lib/engine";
+import { fanFetch } from "@/lib/fan-auth";
+
+/* ---- R4 (fact E18): outgoing transfers of this fan — the pass badge state ---- */
+
+export interface MyTransfer {
+  claim_code: string;
+  right_id: string;
+  state: "OPEN" | "CLAIMED" | "EXPIRED";
+  event: { slug: string; title: string; city: string | null; starts_at: string } | null;
+  to_phone_bound: boolean;
+  expires_at: string | null;
+  created_at: string;
+  claimed_at: string | null;
+  mine: boolean;
+}
+
+const TRANSFER_BADGE: Record<MyTransfer["state"], { label: string; className: string }> = {
+  OPEN: { label: "TRANSFER PENDING", className: "border-th-warn/60 text-th-warn" },
+  CLAIMED: { label: "TRANSFERRED", className: "border-th-ok/60 text-th-ok" },
+  EXPIRED: { label: "TRANSFER EXPIRED", className: "border-th-line text-th-muted" },
+};
 
 function PassCard({
   pass,
   event,
   listing,
+  transfer,
   onSell,
   onCancelListing,
   onAddWallet,
+  onTransfer,
   cancelling,
 }: {
   pass: DisplayPass;
   event: OrderView["event"];
   listing?: ResaleListing;
+  transfer?: MyTransfer;
   onSell?: (tierId: string) => void;
   onCancelListing?: (listing: ResaleListing) => void;
   onAddWallet?: (pass: DisplayPass, eventTitle: string) => void;
+  onTransfer?: (rightId: string, eventTitle: string) => void;
   cancelling?: string | null;
 }) {
   const [display, setDisplay] = useState<DisplayPass>(pass);
@@ -46,7 +72,7 @@ function PassCard({
 
   const refresh = useCallback(async () => {
     try {
-      const data = await engineFetch<DisplayPass>(`/api/passes/${pass.right_id}/display`);
+      const data = await fanFetch<DisplayPass>(`/api/passes/${pass.right_id}/display`);
       setDisplay(data);
       setRemaining(data.window_remaining);
     } catch {
@@ -104,16 +130,28 @@ function PassCard({
             <p className="text-xs text-th-faint">{event.city}</p>
           </div>
         </div>
-        <Badge
-          variant="outline"
-          className={
-            display.status === "ACTIVE"
-              ? "border-th-ok/60 text-th-ok"
-              : "border-th-danger/60 text-th-danger"
-          }
-        >
-          {display.status}
-        </Badge>
+        <div className="flex flex-col items-end gap-1">
+          <Badge
+            variant="outline"
+            className={
+              transfer?.state === "OPEN"
+                ? "border-th-warn/60 text-th-warn"
+                : display.status === "ACTIVE"
+                  ? "border-th-ok/60 text-th-ok"
+                  : "border-th-danger/60 text-th-danger"
+            }
+          >
+            {/* R4: a pending transfer fail-closes the pass engine-side (REVOKED
+             * while the hand-off is open — same posture as a resale listing);
+             * the honest badge here is the transfer state, not the raw status */}
+            {transfer?.state === "OPEN" ? "TRANSFER PENDING" : display.status}
+          </Badge>
+          {transfer && transfer.state !== "OPEN" && (
+            <Badge variant="outline" className={`font-mono ${TRANSFER_BADGE[transfer.state].className}`}>
+              {TRANSFER_BADGE[transfer.state].label}
+            </Badge>
+          )}
+        </div>
       </div>
 
       <div className="p-5 flex flex-col sm:flex-row items-center gap-5">
@@ -216,6 +254,21 @@ function PassCard({
                 <HandCoins className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Sell on resale
               </Button>
             ) : null}
+            {/* R4 (fact E18): transfer to another fan — a claim code the
+             *              recipient redeems at /?claim=CODE. Hidden while a
+             *              transfer is already open (the pass is fail-closed
+             *              until claimed or expired) and while listed. */}
+            {display.status === "ACTIVE" && !transfer && !listing && onTransfer && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-th-gold-fill/50 text-th-gold hover:bg-th-gold-fill/10"
+                onClick={() => onTransfer(pass.right_id, event.title)}
+                title="Generate a claim link — the recipient claims the pass at /?claim=CODE"
+              >
+                <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Transfer
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -234,13 +287,26 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
   const [cancelling, setCancelling] = useState<string | null>(null);
   // Floor row 30: the wallet-pass dialog target (live .pkpass + save link)
   const [wallet, setWallet] = useState<{ pass: DisplayPass; eventTitle: string } | null>(null);
+  // R4 (fact E18): the fan's outgoing transfers (badge state per pass) + the
+  // transfer dialog target
+  const [myTransfers, setMyTransfers] = useState<MyTransfer[]>([]);
+  const [transferring, setTransferring] = useState<{ rightId: string; eventTitle: string } | null>(null);
 
   const loadListings = useCallback(async () => {
     try {
-      const mine = await engineFetch<{ listings: ResaleListing[] }>("/api/resale/my-listings");
+      const mine = await fanFetch<{ listings: ResaleListing[] }>("/api/resale/my-listings");
       setMyListings(mine.listings);
     } catch {
       setMyListings([]);
+    }
+  }, []);
+
+  const loadTransfers = useCallback(async () => {
+    try {
+      const mine = await fanFetch<{ outgoing: MyTransfer[]; incoming: MyTransfer[] }>("/api/transfers");
+      setMyTransfers(mine.outgoing);
+    } catch {
+      setMyTransfers([]);
     }
   }, []);
 
@@ -248,7 +314,7 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
     let cancelled = false;
     (async () => {
       try {
-        const data = await engineFetch<{ orders: OrderView[]; summary?: { own_total: number; truncated: boolean } }>("/api/orders");
+        const data = await fanFetch<{ orders: OrderView[]; summary?: { own_total: number; truncated: boolean } }>("/api/orders");
         if (!cancelled) {
           setOrders(data.orders);
           setSummary(data.summary ?? null);
@@ -261,13 +327,14 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
       }
     })();
     void loadListings();
+    void loadTransfers();
     return () => { cancelled = true; };
-  }, [refreshKey, loadListings]);
+  }, [refreshKey, loadListings, loadTransfers]);
 
   const openSell = useCallback(async (rightId: string, event: OrderView["event"], tierId: string) => {
     // face value from the event's tiers (the cap the seller may not exceed)
     try {
-      const detail = await engineFetch<{ title: string; tiers: { id: string; name: string; price_minor: number }[] }>(`/api/events/${event.slug}`);
+      const detail = await fanFetch<{ title: string; tiers: { id: string; name: string; price_minor: number }[] }>(`/api/events/${event.slug}`);
       const tier = detail.tiers.find((t) => t.id === tierId);
       if (!tier) return;
       setSelling({ rightId, eventTitle: detail.title, tierName: tier.name, faceMinor: tier.price_minor, ccy: event.currency });
@@ -279,7 +346,7 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
   const cancelListing = useCallback(async (listing: ResaleListing) => {
     setCancelling(listing.listing_id);
     try {
-      await engineFetch(`/api/resale/listings/${listing.listing_id}/cancel`, {
+      await fanFetch(`/api/resale/listings/${listing.listing_id}/cancel`, {
         method: "POST",
         body: { reason: "seller delisted from My passes" },
       });
@@ -332,9 +399,11 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
               rightId={p.right_id}
               event={order.event}
               listing={myListings.find((l) => l.right_id === p.right_id)}
+              transfer={myTransfers.find((t) => t.right_id === p.right_id)}
               onSell={(tierId) => void openSell(p.right_id, order.event, tierId)}
               onCancelListing={(l) => void cancelListing(l)}
               onAddWallet={(pass, eventTitle) => setWallet({ pass, eventTitle })}
+              onTransfer={(rightId, eventTitle) => setTransferring({ rightId, eventTitle })}
               cancelling={cancelling}
             />
           ))}
@@ -377,6 +446,20 @@ export function PassesView({ refreshKey }: { refreshKey: number }) {
         />
       )}
 
+      {transferring && (
+        <TransferDialog
+          rightId={transferring.rightId}
+          eventTitle={transferring.eventTitle}
+          onClose={() => setTransferring(null)}
+          onTransferred={() => {
+            void loadTransfers();
+            // the pass itself fail-closes while the hand-off is open — refresh
+            // the pass codes so the card shows the honest transfer-pending state
+            setOrders((rows) => (rows ? [...rows] : rows));
+          }}
+        />
+      )}
+
       {wallet && (
         <WalletDialog
           pass={wallet.pass}
@@ -393,23 +476,27 @@ function PassCardLoader({
   rightId,
   event,
   listing,
+  transfer,
   onSell,
   onCancelListing,
   onAddWallet,
+  onTransfer,
   cancelling,
 }: {
   rightId: string;
   event: OrderView["event"];
   listing?: ResaleListing;
+  transfer?: MyTransfer;
   onSell?: (tierId: string) => void;
   onCancelListing?: (listing: ResaleListing) => void;
   onAddWallet?: (pass: DisplayPass, eventTitle: string) => void;
+  onTransfer?: (rightId: string, eventTitle: string) => void;
   cancelling?: string | null;
 }) {
   const [pass, setPass] = useState<DisplayPass | null>(null);
   useEffect(() => {
     let cancelled = false;
-    engineFetch<DisplayPass>(`/api/passes/${rightId}/display`)
+    fanFetch<DisplayPass>(`/api/passes/${rightId}/display`)
       .then((d) => { if (!cancelled) setPass(d); })
       .catch(() => { if (!cancelled) setPass(null); });
     return () => { cancelled = true; };
@@ -422,5 +509,171 @@ function PassCardLoader({
       </div>
     );
   }
-  return <PassCard pass={pass} event={event} listing={listing} onSell={onSell} onCancelListing={onCancelListing} onAddWallet={onAddWallet} cancelling={cancelling} />;
+  return (
+    <PassCard
+      pass={pass}
+      event={event}
+      listing={listing}
+      transfer={transfer}
+      onSell={onSell}
+      onCancelListing={onCancelListing}
+      onAddWallet={onAddWallet}
+      onTransfer={onTransfer}
+      cancelling={cancelling}
+    />
+  );
+}
+
+/* ---------------- R4 (fact E18): the transfer dialog ---------------- */
+
+interface TransferIssuedView {
+  claim_code: string;
+  claim_url: string;
+  expires_at: string;
+  right_id: string;
+}
+
+/** Generate a transfer claim link for one pass. The engine enforces the full
+ * battery (ownership, event.transfer_enabled, ACTIVE pass, not listed); the
+ * dialog renders every refusal honestly (e.g. an event with transfers
+ * disabled by the organizer) and the issued link + code + expiry on success. */
+function TransferDialog({
+  rightId,
+  eventTitle,
+  onClose,
+  onTransferred,
+}: {
+  rightId: string;
+  eventTitle: string;
+  onClose: () => void;
+  onTransferred: () => void;
+}) {
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [issued, setIssued] = useState<TransferIssuedView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fanFetch<TransferIssuedView>("/api/transfers", {
+        method: "POST",
+        body: phone.replace(/\D/g, "").length >= 9 ? { right_id: rightId, to_phone: phone } : { right_id: rightId },
+      });
+      setIssued(res);
+      onTransferred();
+    } catch (e) {
+      setError(e instanceof EngineError ? e.message : e instanceof Error ? e.message : "Transfer failed — try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const claimLink = issued ? `${typeof window !== "undefined" ? window.location.origin : ""}${issued.claim_url}` : "";
+
+  return (
+    <div
+      role="dialog"
+      aria-label={`Transfer pass for ${eventTitle}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-th-ink/60 p-4"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="w-full max-w-md rounded-2xl border border-th-line bg-th-surface p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div>
+          <h2 className="font-outfit text-lg font-semibold text-th-ink">Transfer your pass</h2>
+          <p className="text-xs text-th-faint mt-1 truncate">{eventTitle}</p>
+        </div>
+
+        {!issued ? (
+          <>
+            <p className="text-sm text-th-muted leading-relaxed">
+              Generate a claim link and send it to the fan you&apos;re giving this pass to. While the transfer is
+              open your own code stops admitting (fail-closed — the same rule as a resale listing); it re-admits
+              if the link expires unclaimed.
+            </p>
+            <div>
+              <label htmlFor="transfer-phone" className="text-xs font-semibold text-th-soft">
+                Bind to their phone (optional)
+              </label>
+              <Input
+                id="transfer-phone"
+                type="tel"
+                inputMode="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+263 77 100 0001"
+                className="mt-1.5 bg-th-bg border-th-line text-th-ink font-mono h-11"
+              />
+              <p className="mt-1.5 text-[11px] leading-snug text-th-faint">
+                With a number, only that recipient can redeem the link (wrong-number claims are refused). Leave it
+                blank and any fan holding the link can claim it.
+              </p>
+            </div>
+            {error && (
+              <div role="alert" className="rounded-xl border border-th-danger/50 bg-th-danger/10 px-4 py-3 text-sm text-th-danger-soft">
+                {error}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Button
+                onClick={() => void create()}
+                disabled={busy}
+                className="flex-1 h-11 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold"
+              >
+                {busy ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden /> Creating transfer…</>
+                ) : (
+                  <><Send className="h-4 w-4 mr-2" aria-hidden /> Generate claim link</>
+                )}
+              </Button>
+              <Button variant="outline" onClick={onClose} className="h-11 border-th-line text-th-soft hover:bg-th-gold-fill/10">
+                Cancel
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="rounded-xl border border-th-ok/50 bg-th-ok/10 p-4 space-y-2">
+              <p className="text-sm font-semibold text-th-ok-soft">Transfer link ready</p>
+              <p className="text-[11px] text-th-muted leading-snug">
+                Send this to your recipient — they open the link and claim the pass
+                {phone.replace(/\D/g, "").length >= 9 ? " with the phone number you bound it to" : ""}.
+              </p>
+              <div className="flex items-center gap-2 rounded-lg bg-th-bg border border-th-line px-3 py-2">
+                <code className="font-mono text-sm text-th-ink flex-1 truncate select-all">{claimLink}</code>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-th-line text-th-soft h-8 px-2.5"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(claimLink).then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    });
+                  }}
+                >
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              </div>
+              <p className="text-xs text-th-muted">
+                Claim code: <code className="font-mono text-th-ink select-all">{issued.claim_code}</code>
+              </p>
+              <p className="text-xs text-th-muted">
+                Expires: {new Date(issued.expires_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} (24h)
+              </p>
+            </div>
+            <p className="text-[11px] leading-snug text-th-faint">
+              Your pass shows TRANSFER PENDING until the recipient claims it (or the link expires and it returns to
+              you). Claiming reissues a fresh rotating pass to them — your old code dies at that moment.
+            </p>
+            <Button onClick={onClose} className="w-full h-11 bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold">
+              Done
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }

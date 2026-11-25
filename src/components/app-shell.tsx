@@ -1,50 +1,43 @@
 "use client";
 
 /**
- * TicketHive app shell — the client interactive layer over the SSR data
- * (S2). Event pages are URL-driven (`/?event=<slug>`) so the server
- * component in page.tsx renders them server-side; tabs, checkout and the
- * consoles stay client-side. One route: everything the founder approved.
- * v3 (P2-S0): the rich footer (TM benchmark, real links only) + the
- * floating fan-feedback widget (first-party store).
- * P2-S1 (2026-11-23): the Channels tab (WhatsApp + USSD conversational
- * ordering on the one order state machine, view 32) + `/?claim=<code>`
- * deep links from conversational pass delivery.
- * P2-S7 (2026-11-24): promo codes at checkout (floor row 54) + split-pay
- * group checkout (floor row 23) — the lead's board on Discover, and
- * `/?group=<order>&share=<id>&t=<token>` deep links a payer straight to
- * their share (the claim link IS the access).
- * V6 web-first lane (Step 3 of 4, 2026-11-24): `/?claim=<code>` now opens
- * the branded fan wallet LANDING (paste-tolerant entry + live rotating
- * cards) instead of dropping on the channels console — floor rows 30 + 32
- * served web-first; the store build stays behind the founder's D-V6 GO.
- * Amendments 01 + 02 (2026-11-23, founder sign-off pending): the Clients
- * tab (corporate client accounts + NET-terms invoice orders — view 50 row
- * 10's "corporate group invoicing" candidate, named as a surface) and the
- * APIs tab (partner keys + published quotas, outbound signed webhooks, the
- * MCP agent surface, the public status page — view 27's developer-portal
- * parity row, executable). platform/ops/blueprint-amendments/.
+ * TicketHive app shell (R2 rebuild — TH-REA-GAP-CLOSURE-R2-R8-01) — the client
+ * interactive layer over the SSR data (S2). One route per the operating
+ * baseline: every public surface is a VIEW (src/lib/views.ts) rendered from
+ * client state, deep-linkable via history.replaceState(`?view=…&id=…`), with
+ * the `/?event=<slug>` SSR path kept URL-driven exactly as before.
  *
- * SURFACE SEPARATION (2026-11-25 — founder report 21:50/21:52): the public
- * tab bar is FAN-ONLY (Discover · My passes · Resale), matching the TM
- * benchmark the founder screenshotted — Ticketmaster's public menu carries
- * consumer categories only, never back-of-house tools. Every stakeholder
- * console (gate ops, promoter, clients, APIs, channels ops, Track A) moved
- * BEHIND the back-of-house staff gate (`/?staff=1`, footer "Staff sign-in"):
- * sign-in validates a live engine token (GET /api/auth/whoami, view 14 S1
- * RBAC — fan tokens refused), then the role-scoped workspace renders, with
- * the BackOfHouseHome stakeholder dashboard as its landing. Master plan
- * view 14 S1; teardown matrix row 1 (fan journey) vs rows 4–6 (enterprise
- * surfaces); report: platform/ops/reports/back-of-house-separation-2026-11-25.md.
+ * PUBLIC CHROME (teardown E1–E6, re-expressed with TicketHive's own brand):
+ * utility bar (market selector · Help · Sell · Gift cards · VIP · Deals — no
+ * third-party payment badges, D-R8) above a main header carrying the logo,
+ * the five nav families with full mega-menus (POPULAR · DISCOVER MORE A–Z ·
+ * catch-all · jump rail; the Cities family opens the city picker), the
+ * 3-segment global search, the theme toggle and Sign In. Below lg the same
+ * families restructure into the Sheet drawer. The footer is four columns of
+ * real destinations only (zero dead links, zero fake socials).
+ *
+ * PRESERVED FLOWS (extension, not a rewrite of behavior): the back-of-house
+ * staff gate via `/?staff=1` with its role-scoped workspace chrome; the
+ * `/?claim=<code>` wallet landing; `/?group=…&share=…&t=…` payer landing;
+ * group checkout; checkout/confirmation; the event screen (view "event",
+ * params.id = slug — the existing rendering path/props); passes; resale; the
+ * feedback widget; the theme toggle. The PhaseRibbon ops strip moved OUT of
+ * public chrome into the back-of-house workspace only (public/BOH separation
+ * is absolute). The staff entry stays unadvertised (D-R3): `/?staff=1` only.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Hexagon, Lock, LogOut, Menu, QrCode, Repeat, ScanLine, Search, Store } from "lucide-react";
+import { Lock, LogOut, Menu, Store } from "lucide-react";
 
 import { TicketHiveLogo } from "@/components/brand/logo";
 import { PwaRegister } from "@/components/pwa-register";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { MegaMenu } from "@/components/nav/mega-menu";
+import { MobileNav } from "@/components/nav/mobile-nav";
+import { SearchBar } from "@/components/nav/search-bar";
+import { SiteFooter } from "@/components/nav/site-footer";
+import { UtilityBar } from "@/components/nav/utility-bar";
 import {
   Sheet,
   SheetContent,
@@ -76,27 +69,49 @@ import {
   type StaffSession,
   type WorkspaceTab,
 } from "@/components/staff/staff-gate";
+import { CategoryView } from "@/components/discovery/category-view";
+import { CitiesView } from "@/components/discovery/cities-view";
+import { CityView } from "@/components/discovery/city-view";
+import { SearchResultsView } from "@/components/discovery/search-results-view";
+import { ArtistPage } from "@/components/discovery/artist-page";
+import { VenuePage } from "@/components/discovery/venue-page";
+import { HelpView } from "@/components/discovery/help-view";
+import { AccountView } from "@/components/fan/account-view";
+import { MyAccountView } from "@/components/fan/my-account-view";
+import { GiftCardsView } from "@/components/commerce/gift-cards-view";
+import { VipView } from "@/components/commerce/vip-view";
+import { DealsView } from "@/components/commerce/deals-view";
+import { SellLandingView } from "@/components/sell/sell-landing-view";
+import { DeveloperView } from "@/components/apis/developer-view";
+import { ClientPortalView } from "@/components/clients/portal-view";
 import type { EventDetail, EventSummary, OrderView, PriceQuote, Tier } from "@/lib/engine";
+import type { NavigateFn, ViewId, ViewParams } from "@/lib/views";
 
-/** PUBLIC fan tabs only — the TM benchmark (founder screenshot 21:52):
- * the consumer menu carries categories, passes and fan resale; every
- * stakeholder surface lives behind the back-of-house gate. */
-type Tab = "discover" | "passes" | "resale";
-
-const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-  { id: "discover", label: "Discover", icon: <Search className="h-4 w-4" aria-hidden /> },
-  { id: "passes", label: "My passes", icon: <QrCode className="h-4 w-4" aria-hidden /> },
-  { id: "resale", label: "Resale", icon: <Repeat className="h-4 w-4" aria-hidden /> },
-];
-
-/** Back-of-house mode: "none" (fan site) · "signin" (the staff gate) ·
+/** Back-of-house mode: "none" (public fan site) · "signin" (the staff gate) ·
  * "workspace" (role-scoped stakeholder consoles). */
 type BohMode = "none" | "signin" | "workspace";
+
+const VIEW_IDS: readonly ViewId[] = [
+  "home", "category", "genre", "city", "cities", "search", "artist", "venue",
+  "event", "account", "myaccount", "passes", "resale", "giftcards", "vip",
+  "deals", "sell", "help", "developer", "portal",
+] as const;
+
+/** deep-link URL for a view — `?view=…&id=…` (event keeps its own `?event=`
+ * SSR URL, so it is deliberately excluded from replaceState navigation). */
+function viewUrl(view: ViewId, params: ViewParams): string {
+  const sp = new URLSearchParams({ view });
+  for (const [k, v] of Object.entries(params)) {
+    if (typeof v === "string" && v) sp.set(k, v);
+  }
+  return `/?${sp.toString()}`;
+}
 
 /** ops evidence ticker (R7) — corporate-quiet status strip: neutral sunken
  * surface, muted mono text, one semantic status dot (th-ok, never gold).
  * Content is the phase log verbatim; the title attribute carries the full
- * record for hover/focus reading. Rendered above the fold on Discover. */
+ * record for hover/focus reading. BOH WORKSPACE ONLY (R2 public/BOH
+ * separation — moved out of the public Discover page). */
 function PhaseRibbon() {
   return (
     <div className="relative flex items-center gap-2.5 rounded-full border border-th-line bg-th-sunken px-3.5 py-2 min-w-0 overflow-hidden">
@@ -135,7 +150,9 @@ export function AppShell({
   initialStaffOpen?: boolean;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("discover");
+  /* ---- the view system (R2/R3): view + params state, deep-linked ------- */
+  const [view, setView] = useState<ViewId>(eventSlug ? "event" : "home");
+  const [params, setParams] = useState<ViewParams>(eventSlug ? { id: eventSlug } : {});
   const [passesKey, setPassesKey] = useState(0);
   /** V6 web-first lane (Step 3): `/?claim=<code>` opens the fan wallet
    * landing as the main surface; the channels console keeps the ops/driver
@@ -172,6 +189,26 @@ export function AppShell({
     }
   }, []);
 
+  /** fresh-open deep-link restore: `?view=…&id=…` URLs (written by
+   * navigate's history.replaceState) re-open their surface on a cold load —
+   * SSR paints Discover first, then the client swaps to the linked view.
+   * Fan/staff deep links (?event/?claim/?group/?staff) keep their own
+   * dedicated paths and outrank this. */
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("event") || sp.get("claim") || sp.get("group") || sp.get("staff")) return;
+    const v = sp.get("view");
+    if (v && v !== "home" && (VIEW_IDS as readonly string[]).includes(v)) {
+      const rest: ViewParams = {};
+      sp.forEach((value, key) => {
+        if (key !== "view" && value) rest[key] = value;
+      });
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore of a deep-linked view from the URL
+      setView(v as ViewId);
+      setParams(rest);
+    }
+  }, []);
+
   const enterWorkspace = useCallback((session: StaffSession) => {
     saveStaffSession(session);
     setStaffSession(session);
@@ -182,7 +219,7 @@ export function AppShell({
 
   const exitToFan = useCallback(() => {
     setBoh("none");
-    setTab("discover");
+    setView("home");
     window.scrollTo({ top: 0 });
   }, []);
 
@@ -199,46 +236,15 @@ export function AppShell({
     window.scrollTo({ top: 0 });
   }, []);
 
-  /** footer tab navigation (v3): real in-app destinations, no dead links.
-   * Any navigation away closes the claim landing (the fan surfaced it from a
-   * link; the header nav is an explicit exit — found in the Step 3 browser
-   * pass: a nav click under the landing looked dead). */
-  const goTab = useCallback(
-    (next: Tab) => {
-      setClaimOpen(false);
-      setTab(next);
-      if (next === "discover") {
-        setCheckout(null);
-        setConfirmation(null);
-        router.push("/");
-      }
-      if (next === "passes") setPassesKey((k) => k + 1);
-      window.scrollTo({ top: 0 });
-    },
-    [router],
-  );
+  /* ---- navigation (the shell's NavigateFn) ----------------------------- */
 
-  /** shared tab selection for the header nav and the mobile sheet — the
-   * exact logic of the former inline nav handlers, kept 1:1 through the
-   * responsive restyle so no destination changes behavior */
-  const selectTab = useCallback(
-    (next: Tab) => {
-      setClaimOpen(false);
-      setTab(next);
-      if (next === "discover") {
-        setCheckout(null);
-        setConfirmation(null);
-        if (eventSlug) router.push("/");
-      }
-      if (next === "passes") setPassesKey((k) => k + 1);
-    },
-    [eventSlug, router],
-  );
-
-  /** URL is the source of truth for the event page (SSR navigation). */
+  /** URL is the source of truth for the event page (SSR navigation): the
+   * `/?event=<slug>` path page.tsx renders server-side stays exactly as-is;
+   * the shell mirrors it as view "event" with params.id = slug. */
   const openEvent = useCallback(
     (slug: string) => {
-      setTab("discover");
+      setView("event");
+      setParams({ id: slug });
       setCheckout(null);
       setConfirmation(null);
       router.push(`/?event=${encodeURIComponent(slug)}`);
@@ -246,6 +252,38 @@ export function AppShell({
     },
     [router],
   );
+
+  const navigate = useCallback<NavigateFn>(
+    (next, nextParams = {}) => {
+      // an explicit nav click always exits the claim landing (the link is the access)
+      setClaimOpen(false);
+      if (next === "event") {
+        const slug = nextParams.id ?? nextParams.slug;
+        if (slug) {
+          openEvent(slug);
+          return;
+        }
+      }
+      setView(next);
+      setParams(nextParams);
+      if (next === "home") {
+        setCheckout(null);
+        setConfirmation(null);
+        router.push("/");
+      } else {
+        // every non-event surface is deep-linkable: ?view=…&id=… (replaces
+        // any lingering ?event= URL so the link matches the screen)
+        window.history.replaceState(null, "", viewUrl(next, nextParams));
+      }
+      if (next === "passes") setPassesKey((k) => k + 1);
+      window.scrollTo({ top: 0 });
+    },
+    [openEvent, router],
+  );
+
+  /** the discover exit used by the event/checkout flows (goDiscover, v3):
+   * real in-app destination, overlay state cleared, URL reset. */
+  const goDiscover = useCallback(() => navigate("home"), [navigate]);
 
   /** from inside the workspace, an event link exits to the PUBLIC event
    * page (stakeholder tools link out to the fan surface, like TM Host). */
@@ -256,12 +294,6 @@ export function AppShell({
     },
     [openEvent],
   );
-
-  const goDiscover = useCallback(() => {
-    setCheckout(null);
-    setConfirmation(null);
-    router.push("/");
-  }, [router]);
 
   const startCheckout = useCallback((event: EventDetail, tier: Tier, qty: number, promoCode?: string, seatIds?: string[]) => {
     // v2.7 (floor row 8): the fan's explicit seat picks ride the order
@@ -279,11 +311,7 @@ export function AppShell({
     router.replace("/");
   }, [router]);
 
-  const openPasses = useCallback(() => {
-    setPassesKey((k) => k + 1);
-    setTab("passes");
-    window.scrollTo({ top: 0 });
-  }, []);
+  const openPasses = useCallback(() => navigate("passes"), [navigate]);
 
   const openPassesFromWorkspace = useCallback(() => {
     setBoh("none");
@@ -305,29 +333,103 @@ export function AppShell({
     if (initialStaffOpen && window.location.search.includes("staff=")) {
       router.replace("/");
     }
-     
   }, []);
 
-  const onEventPage = tab === "discover" && !!eventSlug && !checkout && !confirmation && !groupCheckout;
+  /** the event the event-view is showing: params.id (client target) with the
+   * SSR slug as fallback — the ?event= path and navigate("event") agree. */
+  const activeEventSlug = view === "event" ? (params.id ?? params.slug ?? eventSlug) : null;
 
   /* the home view owns its own width (full-bleed hero band + centered
    * content column) — no wrapper container, so the hero never needs the
    * fragile negative-margin viewport escape (founder screenshot 2026-11-23) */
   const isHomeView =
-    tab === "discover" && !checkout && !confirmation && !onEventPage && !groupCheckout && !shareLink && !claimOpen;
+    view === "home" && !checkout && !confirmation && !groupCheckout && !shareLink && !claimOpen && boh === "none";
 
   const workspaceNav = staffSession ? workspaceTabsFor(staffSession.role) : [];
+
+  /** the public fan views (R2/R3): the shell renders the matching view
+   * component; each consumes ViewProps (params + navigate) and fetches its
+   * own data. The checkout-family overlays sit above these. */
+  const renderFanView = () => {
+    switch (view) {
+      case "home":
+        return (
+          <HomePage
+            onOpenEvent={openEvent}
+            initialEvents={initialEvents}
+            phaseRibbon={null}
+            navigate={navigate}
+          />
+        );
+      case "category":
+        return <CategoryView params={params} navigate={navigate} />;
+      case "genre":
+        // genre pages land as A2 builds them; until then the family page with
+        // the genre preselect (q) is the honest target
+        return <CategoryView params={{ id: params.family ?? params.id, q: params.id }} navigate={navigate} />;
+      case "city":
+        return <CityView params={params} navigate={navigate} />;
+      case "cities":
+        return <CitiesView params={params} navigate={navigate} />;
+      case "search":
+        return <SearchResultsView params={params} navigate={navigate} />;
+      case "artist":
+        return <ArtistPage params={params} navigate={navigate} />;
+      case "venue":
+        return <VenuePage params={params} navigate={navigate} />;
+      case "event":
+        return (
+          <div className="py-10 text-center">
+            <p className="text-sm text-th-muted">Event not found.</p>
+            <button onClick={() => navigate("home")} className="mt-3 text-sm font-semibold text-th-ink underline">
+              Back to Discover
+            </button>
+          </div>
+        );
+      case "account":
+        return <AccountView params={params} navigate={navigate} />;
+      case "myaccount":
+        return <MyAccountView params={params} navigate={navigate} />;
+      case "passes":
+        return <PassesView refreshKey={passesKey} />;
+      case "resale":
+        return <ResaleMarket onViewPasses={openPasses} />;
+      case "giftcards":
+        return <GiftCardsView params={params} navigate={navigate} />;
+      case "vip":
+        return <VipView params={params} navigate={navigate} />;
+      case "deals":
+        return <DealsView params={params} navigate={navigate} />;
+      case "sell":
+        return <SellLandingView params={params} navigate={navigate} />;
+      case "help":
+        return <HelpView params={params} navigate={navigate} />;
+      case "developer":
+        return <DeveloperView params={params} navigate={navigate} />;
+      case "portal":
+        return <ClientPortalView params={params} navigate={navigate} />;
+      default:
+        return null;
+    }
+  };
 
   return (
     <div className="overflow-x-clip min-h-screen flex flex-col bg-th-bg text-th-ink">
       <PwaRegister />
 
+      {/* PUBLIC CHROME — utility bar (E1): slim deep strip above the sticky
+          main header. Back-of-house modes render no public chrome at all. */}
+      {boh === "none" && <UtilityBar navigate={navigate} />}
+
       {/* header — translucent chrome in both themes, sticky. Three states:
-          fan site (3 public tabs) · staff gate (minimal chrome) · workspace
-          (role-scoped console nav + identity + exits). */}
+          public fan site (logo · 5 families · search · theme · Sign In) ·
+          staff gate (minimal chrome) · workspace (role-scoped console nav +
+          identity + exits). The mega-menu panels resolve against this sticky
+          header (its only positioned ancestor) so they span the full width
+          directly beneath it. */}
       <header className="sticky top-0 z-40 border-b border-th-line bg-th-chrome backdrop-blur supports-[backdrop-filter]:bg-th-chrome-soft">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="flex h-16 items-center justify-between gap-2 sm:gap-3">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="flex h-16 items-center justify-between gap-2">
             {boh === "workspace" ? (
               /* ---- back-of-house workspace chrome ---- */
               <>
@@ -479,93 +581,37 @@ export function AppShell({
                 </div>
               </>
             ) : (
-              /* ---- public fan chrome — 3 destinations, nothing corporate ---- */
+              /* ---- public fan chrome (R2): logo · the five nav families ·
+                    3-segment search · theme · Sign In · mobile drawer ---- */
               <>
                 <button
                   onClick={goDiscover}
-                  className="shrink-0 flex min-h-11 min-w-11 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                  className="shrink-0 flex min-h-11 min-w-11 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
                   aria-label="TicketHive home"
                 >
                   <TicketHiveLogo variant="auto" />
                 </button>
-                <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
-                  {/* labeled nav at lg+; below lg the destinations move into
-                      the mobile sheet so every tap target is 44px */}
-                  <nav aria-label="Primary" className="hidden lg:flex items-center gap-1 overflow-x-auto thin-scrollbar">
-                    {TABS.map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() => selectTab(t.id)}
-                        aria-current={tab === t.id ? "page" : undefined}
-                        aria-label={t.label}
-                        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 sm:px-3 py-2 text-sm transition-colors ${
-                          tab === t.id
-                            ? "bg-th-pill text-th-ink font-semibold"
-                            : "text-th-soft hover:text-th-ink hover:bg-th-surface"
-                        }`}
-                      >
-                        {t.icon}
-                        <span className="hidden lg:inline">{t.label}</span>
-                        <span className="sr-only lg:hidden">{t.label}</span>
-                      </button>
-                    ))}
-                  </nav>
-                  <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                    {/* theme control: 44px touch area, inset from the viewport
-                        edge by the hamburger beside it */}
-                    <div className="flex items-center [&>button]:h-11 [&>button]:w-11">
-                      <ThemeToggle />
-                    </div>
-                    {/* mobile navigation sheet — fan destinations only.
-                        Staff entry REMOVED from public chrome (R2/D-R3,
-                        2026-11-25): the back-of-house stays reachable only
-                        via the unadvertised /?staff=1 route. */}
-                    <Sheet open={navOpen} onOpenChange={setNavOpen}>
-                      <SheetTrigger asChild>
-                        <button
-                          className="lg:hidden flex h-11 w-11 items-center justify-center rounded-full text-th-soft transition-colors hover:bg-th-surface hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
-                          aria-label="Open navigation menu"
-                          aria-expanded={navOpen}
-                          aria-haspopup="dialog"
-                        >
-                          <Menu className="h-5 w-5" aria-hidden />
-                        </button>
-                      </SheetTrigger>
-                      <SheetContent side="right" className="border-th-line bg-th-surface w-[85vw] sm:max-w-xs">
-                        <SheetHeader className="border-b border-th-line pb-3">
-                          <SheetTitle className="text-base font-semibold text-th-ink">Browse TicketHive</SheetTitle>
-                          <SheetDescription className="sr-only">Primary navigation and platform destinations</SheetDescription>
-                        </SheetHeader>
-                        <nav aria-label="Primary mobile" className="flex flex-col gap-1 p-3">
-                          {TABS.map((t) => (
-                            <button
-                              key={t.id}
-                              onClick={() => {
-                                selectTab(t.id);
-                                setNavOpen(false);
-                              }}
-                              aria-current={tab === t.id ? "page" : undefined}
-                              className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${
-                                tab === t.id
-                                  ? "bg-th-pill text-th-ink font-semibold"
-                                  : "text-th-soft hover:bg-th-sunken hover:text-th-ink"
-                              }`}
-                            >
-                              <span
-                                aria-hidden
-                                className={`flex h-5 w-5 items-center justify-center ${
-                                  tab === t.id ? "text-th-ink" : "text-th-faint"
-                                }`}
-                              >
-                                {t.icon}
-                              </span>
-                              <span>{t.label}</span>
-                            </button>
-                          ))}
-                        </nav>
-                      </SheetContent>
-                    </Sheet>
+                <MegaMenu navigate={navigate} currentView={view} currentParams={params} />
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                  {/* 3-segment global search (E2): compact bar at xl+, icon
+                      trigger below — LOCATION · DATES · SEARCH */}
+                  <SearchBar navigate={navigate} />
+                  <div className="flex items-center [&>button]:h-11 [&>button]:w-11">
+                    <ThemeToggle />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate("account")}
+                    className="hidden lg:inline-flex h-11 items-center rounded-full border border-th-line px-4 text-sm font-semibold text-th-ink transition-colors hover:bg-th-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                  >
+                    Sign In
+                  </button>
+                  {/* mobile navigation sheet — the five families (expandable,
+                      identical POPULAR/DISCOVER-MORE structure) + fan and
+                      utility destinations. Staff entry stays OUT of public
+                      chrome (R2/D-R3): the back-of-house is reachable only
+                      via the unadvertised /?staff=1 route. */}
+                  <MobileNav open={navOpen} onOpenChange={setNavOpen} navigate={navigate} />
                 </div>
               </>
             )}
@@ -576,26 +622,26 @@ export function AppShell({
       {/* main — the home view owns its full-bleed layout: the hero band is
        * a real full-width block (no viewport-margin trick), the content column
        * centers inside it; every other view keeps the max-w-6xl column */}
-      <main className={`flex-1 w-full ${isHomeView && boh === "none" ? "py-0" : "mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8"}`}>
+      <main className={`flex-1 w-full ${isHomeView ? "py-0" : "mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8"}`}>
         {boh === "signin" ? (
           <StaffSignIn onAuthenticated={enterWorkspace} onCancel={exitToFan} />
         ) : boh === "workspace" && staffSession ? (
           <>
+            {/* the R7 ops status strip lives in the workspace chrome only
+                (public/BOH separation, R2) — above the fold on BOH home */}
+            <PhaseRibbon />
+            <div className="h-5" aria-hidden />
             {workTab === "home" && <BackOfHouseHome session={staffSession} onOpen={selectWorkTab} />}
             {workTab === "gate" && <GateConsole />}
             {workTab === "promoter" && <PromoterConsole onOpenEvent={openEventFromWorkspace} />}
             {workTab === "clients" && <ClientsConsole />}
             {workTab === "apis" && <ApiConsole />}
-            {workTab === "channels" && (
-              <ChannelsConsole initialClaimCode={null} onViewPasses={openPassesFromWorkspace} />
-            )}
+            {workTab === "channels" && <ChannelsConsole onViewPasses={openPassesFromWorkspace} />}
             {workTab === "console" && <TrackAConsole />}
           </>
-        ) : (
-        <div>
-        {/* V6 web-first lane (Step 3 of 4): the fan wallet landing takes over
-         * the content area — branded, paste-tolerant, phone-bound */}
-        {claimOpen ? (
+        ) : claimOpen ? (
+          /* V6 web-first lane (Step 3 of 4): the fan wallet landing takes over
+           * the content area — branded, paste-tolerant, phone-bound */
           <ClaimLanding
             initialCode={initialClaimCode ?? ""}
             onViewPasses={() => {
@@ -607,9 +653,18 @@ export function AppShell({
               goDiscover();
             }}
           />
-        ) : (
-        <>
-        {tab === "discover" && checkout && (
+        ) : shareLink ? (
+          /* P2-S7 (floor row 23): a payer's share — the claim link IS the access */
+          <SharePayment
+            shareId={shareLink.shareId}
+            claimToken={shareLink.token}
+            onViewPasses={openPasses}
+            onExit={exitShareLink}
+          />
+        ) : view === "event" && checkout ? (
+          /* checkout-family overlays live on the event view (they start from
+           * the event screen) — navigating elsewhere parks them in memory,
+           * exactly like the old discover-tab gating */
           <Checkout
             event={checkout.event}
             tier={checkout.tier}
@@ -623,10 +678,8 @@ export function AppShell({
             onCancel={goDiscover}
             onOrderUpdated={handleOrderUpdated}
           />
-        )}
-
-        {/* P2-S7 (floor row 23): the group lead's board */}
-        {tab === "discover" && !checkout && groupCheckout && (
+        ) : view === "event" && groupCheckout ? (
+          /* P2-S7 (floor row 23): the group lead's board */
           <GroupCheckout
             event={groupCheckout.event}
             tier={groupCheckout.tier}
@@ -635,46 +688,23 @@ export function AppShell({
             onViewPasses={openPasses}
             onCancel={goDiscover}
           />
-        )}
-
-        {/* P2-S7 (floor row 23): a payer's share — the claim link IS the access */}
-        {shareLink && (
-          <SharePayment
-            shareId={shareLink.shareId}
-            claimToken={shareLink.token}
-            onViewPasses={openPasses}
-            onExit={exitShareLink}
-          />
-        )}
-
-        {tab === "discover" && !checkout && confirmation && (
+        ) : view === "event" && confirmation ? (
           <Confirmation order={confirmation} onViewPasses={openPasses} />
-        )}
-
-        {tab === "discover" && !checkout && !confirmation && onEventPage && (
+        ) : view === "event" && activeEventSlug ? (
+          /* the event view — the existing EventScreen rendering path, props
+             exactly as before; keyed by slug so view-based navigation between
+             events remounts the screen with fresh SSR/client data */
           <EventScreen
-            slug={eventSlug}
+            key={activeEventSlug}
+            slug={activeEventSlug}
             initialEvent={initialEvent}
             initialPreview={initialPreview}
             onBack={goDiscover}
             onStartCheckout={startCheckout}
             onStartGroupCheckout={startGroupCheckout}
           />
-        )}
-
-        {tab === "discover" && !checkout && !confirmation && !onEventPage && !groupCheckout && (
-          <HomePage
-            onOpenEvent={openEvent}
-            initialEvents={initialEvents}
-            phaseRibbon={<PhaseRibbon />}
-          />
-        )}
-
-        {tab === "passes" && <PassesView refreshKey={passesKey} />}
-        {tab === "resale" && <ResaleMarket onViewPasses={openPasses} />}
-        </>
-        )}
-        </div>
+        ) : (
+          renderFanView()
         )}
       </main>
 
@@ -682,94 +712,23 @@ export function AppShell({
        * fan site only, never inside the back-of-house workspace */}
       {boh === "none" && <FeedbackWidget />}
 
-      {/* footer v3 — sticky to bottom on short pages, pushed naturally on long ones.
-   * Every link is REAL: in-app tabs, live cities (set via Discover), or the
-   * filed blueprint documents — zero dead links, zero fake socials (R7).
-   * The public footer carries fan destinations ONLY (staff entry removed
-   * from public chrome per R2/D-R3, 2026-11-25 — the back-of-house stays at
-   * the unadvertised /?staff=1 route); the workspace footer carries the
-   * stakeholder destinations instead. */}
-      <footer className="mt-auto border-t border-th-line bg-th-deep pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-            {boh === "workspace" && staffSession ? (
-              <nav aria-label="Workspace">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-1">Back of house</p>
-              <ul className="text-xs">
-                {workspaceTabsFor(staffSession.role).map((t) => (
-                  <li key={t.id}>
-                    <button onClick={() => selectWorkTab(t.id)} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">
-                      {t.label}
-                    </button>
-                  </li>
-                ))}
-                <li>
-                  <button onClick={exitToFan} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">
-                    Back to fan site
-                  </button>
-                </li>
-                <li>
-                  <button onClick={signOutStaff} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">
-                    Sign out
-                  </button>
-                </li>
-              </ul>
-              </nav>
-            ) : (
-              /* platform — fan destinations + the quiet staff entry */
-              <nav aria-label="Platform">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-1">Platform</p>
-              <ul className="text-xs">
-                <li><button onClick={() => goTab("discover")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Discover events</button></li>
-                <li><button onClick={() => goTab("passes")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">My passes</button></li>
-                <li><button onClick={() => goTab("resale")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Fan-to-fan resale</button></li>
-              </ul>
-              </nav>
-            )}
-            {/* markets */}
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-2.5">Markets</p>
-              <ul className="space-y-1.5 text-xs text-th-muted">
-                <li>Zimbabwe — Harare · Bulawayo <span className="text-th-ok font-semibold">live</span></li>
-                <li>South Africa — Joburg · Cape Town <span className="text-th-ok font-semibold">live</span></li>
-                <li>Kenya — Nairobi <span className="text-th-ok font-semibold">live</span> (M-Pesa)</li>
-                <li>Nigeria — Lagos · Abuja <span className="text-th-ok font-semibold">live</span> (Flutterwave · Paystack)</li>
-                <li>Ghana — Accra <span className="text-th-ok font-semibold">live</span> (MoMo)</li>
-                <li>Fan-to-fan resale, capped at face <span className="text-th-ok font-semibold">live</span> (P2-S2)</li>
-                <li>Promo codes + split-pay groups <span className="text-th-ok font-semibold">live</span> (P2-S7)</li>
-              </ul>
-            </div>
-            {/* trust */}
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-2.5">Trust & principles</p>
-              <ul className="space-y-1.5 text-xs text-th-muted">
-                <li>All-in pricing, itemized pre-checkout</li>
-                <li>Rotating passes — screenshots go stale</li>
-                <li>Offline-tolerant gates</li>
-                <li>Client money safeguarded, daily recon</li>
-                <li>POPIA posture · PCI SAQ-A by architecture</li>
-              </ul>
-            </div>
-            {/* documents */}
-            <nav aria-label="Documents">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-th-faint mb-2.5">Documents</p>
-              <ul className="text-xs">
-                <li><a href="/blueprint/tickethive-venture-blueprint.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Venture blueprint (51 views)</a></li>
-                <li><a href="/blueprint/tickethive-phase1-master-plan.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Phase 1 plan (24 views)</a></li>
-                <li><a href="/blueprint/tickethive-phase0-master-plan.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Phase 0 plan (25 views)</a></li>
-                <li className="text-th-ghost font-mono text-[10px] pt-2">Evidence: /api/ops/evidence</li>
-              </ul>
-            </nav>
-          </div>
-
-          <div className="mt-7 pt-4 border-t border-th-line flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-xs text-th-faint text-center sm:text-left">
-              <span className="text-th-gold font-semibold">TicketHive</span> — Phase 1 CLOSED Nov 22, 2026 (4/4 exit criteria, 311 days early) · Phase 2 OPEN · Rule R3: SQLite projects, PostgreSQL rules.
-            </p>
-            <p className="font-mono text-[10px] text-th-ghost">ZW · ZA · KE · NG · GH live — resale live</p>
-          </div>
-        </div>
-      </footer>
+      {/* footer v3 → R2 (E1): four columns, real destinations only — zero
+       * dead links, zero fake socials. Public chrome carries fan
+       * destinations ONLY (staff entry stays unadvertised, D-R3); the
+       * workspace footer carries the stakeholder destinations instead. */}
+      <SiteFooter
+        navigate={navigate}
+        workspace={
+          boh === "workspace" && staffSession
+            ? {
+                tabs: workspaceNav.map((t) => ({ id: t.id, label: t.label })),
+                onSelect: (id) => selectWorkTab(id as WorkspaceTab),
+                onExit: exitToFan,
+                onSignOut: signOutStaff,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

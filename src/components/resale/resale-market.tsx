@@ -8,6 +8,11 @@
  * → sandbox pay → the reissued pass), and the seller flow (list at ≤ face —
  * the anti-scalper cap — with the fail-closed notice: a listed pass cannot
  * admit while it is on the market).
+ *
+ * R7 (agent A6, 2026-11-25): a "Sell" tab joins the marketplace — the
+ * SellerDashboard (payout readiness, my listings, metrics) over A4's
+ * /api/seller/profile endpoints. The marketplace feed, the reserve and the
+ * buy flow are untouched below (regression-first).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +27,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SellerDashboard } from "@/components/sell/seller-dashboard";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -571,6 +578,25 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
         </Card>
       )}
 
+      {/* R7: the seller surface joins the marketplace as a sibling tab — the
+       * feed, reserve and buy flow below are untouched (regression-first) */}
+      <Tabs defaultValue="market" className="gap-4">
+        <TabsList className="h-11 w-fit rounded-xl border border-th-line bg-th-sunken p-1">
+          <TabsTrigger
+            value="market"
+            className="h-9 rounded-lg gap-1.5 px-4 font-semibold text-th-soft data-[state=active]:bg-th-bg data-[state=active]:text-th-ink data-[state=active]:shadow-none"
+          >
+            <Repeat className="h-4 w-4" aria-hidden /> Marketplace
+          </TabsTrigger>
+          <TabsTrigger
+            value="sell"
+            className="h-9 rounded-lg gap-1.5 px-4 font-semibold text-th-soft data-[state=active]:bg-th-bg data-[state=active]:text-th-ink data-[state=active]:shadow-none"
+          >
+            <HandCoins className="h-4 w-4" aria-hidden /> Sell
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="market" className="space-y-6 outline-none">
       {/* your open listings */}
       {openMine.length > 0 && (
         <section aria-label="Your open listings" className="rounded-2xl border border-th-line bg-th-surface p-4">
@@ -693,6 +719,12 @@ export function ResaleMarket({ onViewPasses }: { onViewPasses: () => void }) {
           {metrics.listings.listed} live · {metrics.listings.sold} sold · seller payables accrued {fmtMinor(metrics.seller_payables_minor, "USD")}-equivalent · drill-verified: over-cap refused, revoked refused, reissue ledger-exact (P2R1)
         </p>
       )}
+        </TabsContent>
+
+        <TabsContent value="sell" className="outline-none">
+          <SellerDashboard onViewPasses={onViewPasses} />
+        </TabsContent>
+      </Tabs>
 
       {buying && (
         <BuyDialog

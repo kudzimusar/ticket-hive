@@ -25,6 +25,36 @@ export const dynamic = "force-dynamic";
 
 const ENGINE_ORIGIN = process.env.ENGINE_ORIGIN ?? "http://127.0.0.1:3021";
 
+/* R4 (fan accounts): an in-memory rate gate for proxied /auth/ paths ONLY —
+ * 10 req/min per client IP, 429 with a retry hint. Brute-force posture for
+ * the register/login surface; every other proxied path is untouched (the
+ * engine-side limiter handles login failures per email+IP — this proxy gate
+ * bounds total auth traffic per IP, incl. register spam). Map form (not
+ * LRU) is deliberate: sandbox single-process, bounded by a size sweep. */
+const AUTH_RATE_LIMIT = 10;
+const AUTH_RATE_WINDOW_MS = 60_000;
+const authHits = new Map<string, number[]>();
+
+function authRateGate(ip: string): { limited: false } | { limited: true; retry_after_sec: number } {
+  const nowMs = Date.now();
+  const windowStart = nowMs - AUTH_RATE_WINDOW_MS;
+  const hits = (authHits.get(ip) ?? []).filter((t) => t > windowStart);
+  hits.push(nowMs);
+  authHits.set(ip, hits);
+  if (authHits.size > 10_000) authHits.clear(); // bounded memory
+  if (hits.length > AUTH_RATE_LIMIT) {
+    const retryAfter = Math.max(1, Math.ceil((hits[0] + AUTH_RATE_WINDOW_MS - nowMs) / 1000));
+    return { limited: true, retry_after_sec: retryAfter };
+  }
+  return { limited: false };
+}
+
+function clientIp(req: NextRequest): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim();
+  return req.headers.get("x-real-ip") ?? "local";
+}
+
 /** Headers we forward verbatim to the engine (auth + carrier keys). Amendment
  * 01 (2026-11-23): x-api-key joins the allowlist — the public API surface
  * (discovery + pricing preview) is key-gated at the engine, and the same-key
@@ -35,6 +65,21 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   // /api/engine/<rest...> -> engine /api/<rest...>
   // params arrive URL-decoded; re-encode each segment for a faithful round trip
   const enginePath = `/api/${path.map(encodeURIComponent).join("/")}`;
+  // R4: the auth-path rate gate (register/login/whoami surface) — everything
+  // else proxies identically to before
+  if (path[0]?.toLowerCase() === "auth") {
+    const gate = authRateGate(clientIp(req));
+    if (gate.limited) {
+      return new NextResponse(
+        JSON.stringify({
+          error: "RATE_LIMITED",
+          message: `too many auth requests — try again in ${gate.retry_after_sec}s`,
+          retry_after_sec: gate.retry_after_sec,
+        }),
+        { status: 429, headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": String(gate.retry_after_sec) } },
+      );
+    }
+  }
   const search = new URL(req.url).searchParams;
   const qs = search.toString();
   const target = `${ENGINE_ORIGIN}${enginePath}${qs ? `?${qs}` : ""}`;

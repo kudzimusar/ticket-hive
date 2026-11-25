@@ -78,8 +78,17 @@ export const capMinorFor = (faceMinor: number): number => bps(faceMinor, RESALE_
 export function ownerOfRight(rightId: string): string | null {
   const right = db.query("SELECT order_id FROM admission_rights WHERE id = ?").get(rightId) as { order_id: string | null } | undefined;
   if (!right?.order_id) return null;
+  // 2026-11-25 (TH-REA-GAP-CLOSURE per-right ownership fix): a TRANSFER claim
+  // bound to THIS right hands over exactly this pass — sibling passes on the
+  // same order keep their true holder. (The claim row is re-pointed to the
+  // live right at claim time — see accounts.ts pointClaimAtNewRight.)
+  const transferClaim = db
+    .query("SELECT claimed_by FROM pass_claims WHERE right_id = ? AND state = 'CLAIMED' AND kind = 'TRANSFER' ORDER BY claimed_at DESC LIMIT 1")
+    .get(rightId) as { claimed_by: string } | undefined;
+  if (transferClaim?.claimed_by) return transferClaim.claimed_by;
+  // whole-order claims (the WhatsApp/channel ORDER claims) still own the order
   const claim = db
-    .query("SELECT claimed_by FROM pass_claims WHERE order_id = ? AND state = 'CLAIMED' ORDER BY claimed_at DESC LIMIT 1")
+    .query("SELECT claimed_by FROM pass_claims WHERE order_id = ? AND state = 'CLAIMED' AND kind = 'ORDER' ORDER BY claimed_at DESC LIMIT 1")
     .get(right.order_id) as { claimed_by: string } | undefined;
   if (claim?.claimed_by) return claim.claimed_by;
   const order = db.query("SELECT fan_user_id FROM orders WHERE id = ?").get(right.order_id) as { fan_user_id: string } | undefined;

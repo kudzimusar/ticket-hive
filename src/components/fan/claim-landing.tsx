@@ -36,6 +36,10 @@ import { HiveMark } from "@/components/brand/logo";
 import { ClaimCodeField } from "@/components/fan/claim-code-field";
 import { WalletDialog } from "@/components/fan/wallet-dialog";
 import { EngineError, engineFetch, fmtDate, fmtMinor, type DisplayPass, type OrderView } from "@/lib/engine";
+// R4 (2026-11-25): the claim landing is session-aware — a signed-in fan claims
+// under their own account (fanFetch), an anonymous visitor keeps the demo-fan
+// bridge exactly as before.
+import { fanFetch } from "@/lib/fan-auth";
 import { normalizeClaimCode, normalizeClaimPhone } from "@/lib/claim-code";
 
 /* ---------------- types (mirrors the engine claim receipt) ---------------- */
@@ -235,9 +239,8 @@ export function ClaimLanding({
     setError(null);
     setResult(null);
     try {
-      const r = await engineFetch<ClaimSuccess>("/api/channels/claim", {
+      const r = await fanFetch<ClaimSuccess>("/api/channels/claim", {
         method: "POST",
-        role: "fan",
         body: { code: cleanCode, phone: cleanPhone },
       });
       setResult(r);
