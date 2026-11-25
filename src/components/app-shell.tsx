@@ -194,11 +194,6 @@ export function AppShell({
     window.scrollTo({ top: 0 });
   }, []);
 
-  const openStaffGate = useCallback(() => {
-    setBoh(staffSession ? "workspace" : "signin");
-    window.scrollTo({ top: 0 });
-  }, [staffSession]);
-
   const selectWorkTab = useCallback((next: WorkspaceTab) => {
     setWorkTab(next);
     window.scrollTo({ top: 0 });
@@ -521,8 +516,10 @@ export function AppShell({
                     <div className="flex items-center [&>button]:h-11 [&>button]:w-11">
                       <ThemeToggle />
                     </div>
-                    {/* mobile navigation sheet — fan destinations + the quiet
-                        staff entry at the bottom (a real company pattern) */}
+                    {/* mobile navigation sheet — fan destinations only.
+                        Staff entry REMOVED from public chrome (R2/D-R3,
+                        2026-11-25): the back-of-house stays reachable only
+                        via the unadvertised /?staff=1 route. */}
                     <Sheet open={navOpen} onOpenChange={setNavOpen}>
                       <SheetTrigger asChild>
                         <button
@@ -565,17 +562,6 @@ export function AppShell({
                               <span>{t.label}</span>
                             </button>
                           ))}
-                          <div className="my-2 border-t border-th-line" aria-hidden />
-                          <button
-                            onClick={() => {
-                              openStaffGate();
-                              setNavOpen(false);
-                            }}
-                            className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-th-muted transition-colors hover:bg-th-sunken hover:text-th-ink"
-                          >
-                            <Lock className="h-5 w-5 text-th-faint" aria-hidden />
-                            <span>Staff sign-in</span>
-                          </button>
                         </nav>
                       </SheetContent>
                     </Sheet>
@@ -699,8 +685,10 @@ export function AppShell({
       {/* footer v3 — sticky to bottom on short pages, pushed naturally on long ones.
    * Every link is REAL: in-app tabs, live cities (set via Discover), or the
    * filed blueprint documents — zero dead links, zero fake socials (R7).
-   * The public footer carries fan destinations + the quiet staff entry; the
-   * workspace footer carries the stakeholder destinations instead. */}
+   * The public footer carries fan destinations ONLY (staff entry removed
+   * from public chrome per R2/D-R3, 2026-11-25 — the back-of-house stays at
+   * the unadvertised /?staff=1 route); the workspace footer carries the
+   * stakeholder destinations instead. */}
       <footer className="mt-auto border-t border-th-line bg-th-deep pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
@@ -735,11 +723,6 @@ export function AppShell({
                 <li><button onClick={() => goTab("discover")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Discover events</button></li>
                 <li><button onClick={() => goTab("passes")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">My passes</button></li>
                 <li><button onClick={() => goTab("resale")} className="inline-flex min-h-11 items-center text-th-muted hover:text-th-ink transition-colors">Fan-to-fan resale</button></li>
-                <li>
-                  <button onClick={openStaffGate} className="inline-flex min-h-11 items-center gap-1.5 text-th-faint hover:text-th-ink transition-colors">
-                    <Lock className="h-3 w-3" aria-hidden /> Staff sign-in
-                  </button>
-                </li>
               </ul>
               </nav>
             )}

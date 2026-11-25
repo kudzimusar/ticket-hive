@@ -138,3 +138,25 @@ backstop.
 
 **Next action:** founder reviews this plan + the teardown corpus; on sign-off (and the D-R
 decisions), phase R2 starts. Until then: no build.
+
+---
+
+## ADDENDUM — 2026-11-25 (later the same day): implementation authority
+
+**D-RGO APPROVED** (engine decision log, decided by admin persona acting on the founder-channel
+moderator dispatch `TH-REA-GAP-CLOSURE-R2-R8-01`): the bounded R2–R8 gap-closure implementation
+is authorized. This ADDENDUM supersedes the build hold above **for engineering build authority
+only**; the hold text above is preserved verbatim as historical evidence per the dispatch's
+authorization rule (§2) — recorded as a subsequent decision, not a deletion or rewrite.
+
+Postures recorded with the GO (dispatch §7, latest-wins decision log): D-R1 DEFERRED
+(configurable ZW/ZA taxonomy default in force, founder edit pending) · D-R2 APPROVED (real
+ZW+ZA city directories now, Wave-2 gated) · D-R3 APPROVED (public/BOH separation as security
+requirement — drawer+footer staff entries removed 2026-11-25) · D-R4 DEFERRED (build order in
+force, external transactions gated) · D-R5 APPROVED (full scope architected, secure-session
+workflows only) · D-R6 DEFERRED (parking on real inventory only) · D-R7 DEFERRED (TWA
+preserved, publish gated) · D-R8 APPROVED (no unverified partner badges).
+
+Execution instrument: [`rea-gap-closure-matrix-2026-11-25.md`](rea-gap-closure-matrix-2026-11-25.md).
+Boundaries unchanged: no deploy, no real payments, no store publish, no destructive migrations,
+no unauthorized merge; MR !1 and Issue #1 remain separate CI custody items.
