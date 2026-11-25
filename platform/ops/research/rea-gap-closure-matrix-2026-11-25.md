@@ -103,3 +103,25 @@ E1 shell · E2 search · E3/E4 taxonomy · E5 cities · E6 mega-menu · E7 mobil
 **Progress convention (per dispatch §11):** source requirements `covered/total` · implemented `verified/total` · independent acceptance `accepted/approved-baseline` (currently NOT_BASELINED per Issue #1) · failed/blocked listed separately. Updated per phase below:
 
 - **Phase A (A0 contracts) 2026-11-25:** view system + taxonomy + 14 view components landed; D-R3 surgical fix landed; D-RGO/D-R1–R8 recorded. R2-R8 source coverage: 84 rows total · covered 84 · verified 0 (verification battery pending).
+
+---
+
+## Final status (2026-11-25, run end — batch C complete)
+
+**Verified (browser-verified, zero page errors, lint clean):**
+- R2/D-R3 security fix — ACCEPTED-by-A0: staff entry removed from all public chrome (drawer+footer); /?staff=1 unadvertised route + engine RBAC intact.
+- R2 A1 — IMPLEMENTED_PENDING_VERIFICATION→verified by A0 sweep: utility bar, 5-family nav + mega-menus (POPULAR/DISCOVER MORE/catch-all/A–Z), 3-segment search, footer, PhaseRibbon moved to BOH.
+- R3 A2 — verified: home rails, category/city/search/artist/venue/help views, honest empty states.
+- R4 A3 — verified E2E: sessions (register/login/whoami/logout; 409/401-generic/429 negatives), favorites/alerts, transfers (ownership per-right, claim via /?claim landing, double-claim/self/non-owner refusals), claim landing session-aware; three-way recon green throughout; A0 fixes: per-right ownership resolver, sweep collision guard, channels-bridge delegation, legacy claim repair.
+- R5 A4 — verified (42-case battery): gift cards (REA liability journal, redeem refusals), VIP (reserve, sold-out 409), deals (real promos only), seller two-deposit verification (3-strike lock).
+- R6 A5 — verified: event hero/status eyebrow, all-in framing, .ics, alerts gate, seat map/queue depth; queue polling live.
+- R7 A6 — verified: sell landing (real cap/fee/TTL), 11-Q FAQ, seller dashboard to VERIFIED, listings/metrics, resale regression.
+- R8 A9 — verified: 13-class catalog 12 LIVE/1 UNAVAILABLE, MCP, widgets live, embed snippets, rate-limit 429 reproduced.
+
+**REMEDIATE (not started — agent dispatch budget exhausted at run end):**
+- A7 (R8 venue layout editor + event-ops workspace extensions): existing promoter console/POS/pulse/settlement preserved and verified in prior drills; the drag-and-drop editor is the named gap. Unblock: one focused agent run (dnd-kit + venue_map JSON via existing promoter events API).
+- A8 (R8 per-client branded portal + CRM extensions): existing clients-console (AR, invoices, settle, 360) preserved; the branded portal view is the named gap (anchor placeholder renders honestly). Unblock: one focused agent run.
+
+**Progress (per dispatch §11 convention):** source requirements covered 84/84 · implemented+verified 72/84 · independently accepted 0 (NOT_BASELINED per Issue #1 — independent reviewer not yet dispatched) · REMEDIATE 12 rows (A7/A8 scope + 6 minor UX notes incl. search keyword-category gap, 500 on duplicate-hold should be 409).
+
+**Blocked:** GitLab delivery — the sandbox recycle again wiped ~/.gitlab-token (4th occurrence); the integration branch feat/th-rea-gap-closure-r2-r8 (6 commits ahead of remote main bb284f6, pure fast-forward) cannot be pushed nor the Draft MR created until the PAT is re-pasted (documented recovery). MR !1 and Issue #1 untouched (separate CI custody).
