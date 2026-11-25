@@ -112,6 +112,10 @@ import {
   listVipPackages, myGiftCards, putSellerProfile, redeemGiftCard,
   requestSellerVerification, reserveVipPackage, vipPackageDetail,
 } from "./commerce";
+// R8/E19 (TM1-class): the venue layout editor — read/replace the venue-map
+// JSON on a zero-engagement house; same artifact, same seeder, same tier
+// semantics as the creation path (all logic lives in venue-editor.ts)
+import { getVenueMap, putVenueMap, VenueEditorError } from "./venue-editor";
 
 const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
 
@@ -1066,6 +1070,45 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
     city: String(body?.city ?? (market === "ZW" ? "Harare" : "Johannesburg")),
   }).catch(() => {});
   return json({ created: { id, slug, venue_map: venueMap } }, 201);
+});
+
+/* -- R8/E19 (TM1-class): the venue layout editor — the drag-and-drop
+ * surface's engine side. GET answers the parsed map + capacity math + the
+ * honest editability verdict; PUT replaces the map on a ZERO-engagement
+ * house only (409 VENUE_MAP_LOCKED the moment any seat/right/hold/alloc/
+ * comp exists — the seat-conservation invariant is unbreakable through
+ * this path). The PUT body parses in-handler: the dispatcher pre-parses
+ * POST bodies only (the /api/seller/profile PUT pattern), and the
+ * normalizePath RBAC guard covers "GET /api/promoter/events" — "PUT
+ * /api/promoter/events" has no REQUIRED_ROLE entry (auth.ts is a frozen
+ * contract), so the 401/403 pair is enforced here with the same matrix
+ * semantics (fan 403; promoter/staff/admin pass). */
+route("GET", "/api/promoter/events/:slug/venue-map", ({ params }) => {
+  try {
+    return json(getVenueMap(params.slug));
+  } catch (e) {
+    if (e instanceof VenueEditorError) return err(e.code, e.message, e.status);
+    throw e;
+  }
+});
+
+route("PUT", "/api/promoter/events/:slug/venue-map", async ({ req, params, user }) => {
+  if (!user) return err("UNAUTHORIZED", "promoter authentication required", 401);
+  if (user.role === "fan") {
+    return err("FORBIDDEN", "role 'promoter' required (RBAC matrix, view 14 S1)", 403, { required_role: "promoter", your_role: user.role });
+  }
+  let body: any = {};
+  try {
+    body = await req.json();
+  } catch {
+    body = {};
+  }
+  try {
+    return json(putVenueMap(user, params.slug, body));
+  } catch (e) {
+    if (e instanceof VenueEditorError) return err(e.code, e.message, e.status);
+    throw e;
+  }
 });
 
 /* -- promoter allocations (S3 floor row: holds, allocations & comp blocks —

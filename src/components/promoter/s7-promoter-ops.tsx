@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BadgeCheck, Ban, CheckCircle2, ClipboardList, Landmark, Loader2, Pause, Play,
+  BadgeCheck, Ban, CheckCircle2, ClipboardList, Landmark, LayoutGrid, Loader2, Pause, Play,
   RefreshCw, ShieldCheck, Ticket, UserCheck, Users, XCircle, Zap,
 } from "lucide-react";
 
@@ -22,6 +22,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+// R8/E19 (TM1-class): venue-layout revisions ride the same 3s tick — the
+// drag-and-drop floor-plan editor files them on every guarded PUT
+import type { VenueMapResponse } from "@/components/promoter/venue-editor-types";
 import { engineFetch, fmtMinor, fmtTime, type AllocationKind, type AllocationsResponse, type CompRequestView, type DecideCompResponse, type DoorListResponse, type RequestCompsResponse, type SettlementResponse } from "@/lib/engine";
 import type { PromoterPulse } from "@/lib/engine";
 
@@ -56,12 +59,19 @@ const DOOR_STATUS_BADGE: Record<string, string> = {
   REVOKED: "border-th-danger/50 text-th-danger",
 };
 
-const FEED_ICON: Record<PromoterPulse["recent"][number]["kind"], typeof Zap> = {
+const FEED_ICON: Record<FeedEntry["kind"], typeof Zap> = {
   SALE: Ticket,
   COMP: UserCheck,
   SCAN: BadgeCheck,
   REFUND: Ban,
+  VENUE: LayoutGrid,
 };
+
+/** One live-feed line: the engine pulse kinds + the venue-layout revision
+ * entries (same 3s tick, same list — no new realtime channel). */
+type FeedEntry =
+  | PromoterPulse["recent"][number]
+  | { at: string; kind: "VENUE"; label: string };
 
 function Tile({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
   return (
@@ -86,6 +96,9 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
   const [tickAge, setTickAge] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // R8/E19: the venue-layout changelog (venue_map_revisions rows via the
+  // floor-plan editor's GET) — merged into the live feed below
+  const [venueFeed, setVenueFeed] = useState<{ at: string; note: string; actor_name: string }[]>([]);
 
   // dual-control request form (authorizer A — Kudzai)
   const [poolId, setPoolId] = useState("");
@@ -103,18 +116,22 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
 
   const refresh = useCallback(async (id: string) => {
     try {
-      const [p, d, r, a, s] = await Promise.all([
+      const [p, d, r, a, s, vm] = await Promise.all([
         engineFetch<PromoterPulse>(`/api/promoter/pulse?event_id=${encodeURIComponent(id)}`, { role: "promoter" }),
         engineFetch<DoorListResponse>(`/api/promoter/door-list?event_id=${encodeURIComponent(id)}`, { role: "promoter" }),
         engineFetch<{ requests: CompRequestView[] }>(`/api/promoter/comps?event_id=${encodeURIComponent(id)}`, { role: "promoter" }),
         engineFetch<AllocationsResponse>(`/api/promoter/allocations?event_id=${encodeURIComponent(id)}`, { role: "promoter" }),
         engineFetch<SettlementResponse>(`/api/promoter/settlement?event_id=${encodeURIComponent(id)}`, { role: "promoter" }),
+        engineFetch<VenueMapResponse>(`/api/promoter/events/${encodeURIComponent(id)}/venue-map`, { role: "promoter" }).catch(() => null),
       ]);
       setPulse(p);
       setDoor(d);
       setRequests(r.requests);
       setAllocs(a);
       setSettlement(s);
+      setVenueFeed(
+        (vm?.revisions ?? []).map((rev) => ({ at: rev.at, note: rev.note, actor_name: rev.actor_name })),
+      );
       setLastTickAt(Date.now());
       setError(null);
     } catch (e) {
@@ -207,6 +224,17 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
   const sheet = settlement?.sheet;
   const check = settlement?.ledger_check;
   const ccy = pulse?.currency ?? event?.currency ?? "USD";
+  // the merged live feed: engine pulse entries + venue-layout revisions,
+  // newest first (same tick, one list)
+  const feed: FeedEntry[] = useMemo(() => {
+    if (!pulse) return [];
+    const merged: FeedEntry[] = [
+      ...pulse.recent,
+      ...venueFeed.map((v) => ({ at: v.at, kind: "VENUE" as const, label: `Venue layout updated — ${v.note} · ${v.actor_name}` })),
+    ];
+    merged.sort((a, b) => (a.at < b.at ? 1 : -1));
+    return merged.slice(0, 10);
+  }, [pulse, venueFeed]);
 
   return (
     <section aria-labelledby="s7-ops-title" className="space-y-5">
@@ -321,16 +349,16 @@ export function S7PromoterOps({ events }: { events: S7Event[] | null }) {
               <div>
                 <p className="text-xs text-th-soft mb-2">Live feed</p>
                 <div className="max-h-56 overflow-y-auto thin-scrollbar rounded-xl border border-th-line bg-th-tile divide-y divide-th-line/60">
-                  {pulse.recent.length === 0 ? (
-                    <p className="px-3.5 py-4 text-xs text-th-faint">No activity yet — sales, comps, scans and refunds land here within the tick.</p>
+                  {feed.length === 0 ? (
+                    <p className="px-3.5 py-4 text-xs text-th-faint">No activity yet — sales, comps, scans, refunds and venue-layout changes land here within the tick.</p>
                   ) : (
-                    pulse.recent.map((r, i) => {
+                    feed.map((r, i) => {
                       const Icon = FEED_ICON[r.kind];
                       return (
-                        <div key={`${r.at}-${i}`} className="flex items-center gap-2.5 px-3.5 py-2 text-xs">
+                        <div key={`${r.at}-${i}`} className={`flex items-center gap-2.5 px-3.5 py-2 text-xs ${r.kind === "VENUE" ? "bg-th-gold-fill/5" : ""}`}>
                           <Icon className="h-3.5 w-3.5 text-th-eyebrow shrink-0" aria-hidden />
                           <span className="text-th-ink">{r.label}</span>
-                          {r.amount_minor !== undefined ? (
+                          {r.kind !== "VENUE" && r.amount_minor !== undefined ? (
                             <span className={`font-mono ${r.kind === "REFUND" ? "text-th-danger-soft" : "text-th-ok-soft"}`}>
                               {r.kind === "REFUND" ? "−" : "+"}{fmtMinor(r.amount_minor, ccy)}
                             </span>

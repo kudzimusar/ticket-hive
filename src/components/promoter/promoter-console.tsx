@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Plus, RefreshCw, Ticket, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, LayoutGrid, Loader2, RefreshCw, Ticket } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { S7PromoterOps } from "@/components/promoter/s7-promoter-ops";
 import { S8PosPayout } from "@/components/promoter/s8-pos-payout";
+// R8/E19 (TM1-class): the drag-and-drop venue layout editor — the create
+// flow's floor plan builder + the guarded PUT surface for existing events
+import { defaultCreateDraft, VenueLayoutEditor } from "@/components/promoter/venue-editor";
+import type { VenueDraft } from "@/components/promoter/venue-editor-types";
 import {
   engineFetch,
   fmtDate,
@@ -52,13 +56,6 @@ interface PromoterEvent {
   from_price_minor: number | null;
 }
 
-interface TierDraft {
-  name: string;
-  zone: string;
-  price: string;
-  qty: string;
-}
-
 const CATEGORIES = ["music", "festivals", "comedy", "sports", "faith", "arts"];
 
 const ALLOCATION_KINDS: Array<{ value: AllocationKind; label: string }> = [
@@ -87,12 +84,12 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
   const [city, setCity] = useState("Harare");
   const [venue, setVenue] = useState("");
   const [startsAt, setStartsAt] = useState("2027-06-01T18:00");
-  const [venueKind, setVenueKind] = useState<"ga" | "seated">("ga");
-  const [zonesText, setZonesText] = useState("Main Floor");
-  const [tiers, setTiers] = useState<TierDraft[]>([
-    { name: "Early Bird", zone: "Main Floor", price: "10", qty: "200" },
-    { name: "Standard", zone: "Main Floor", price: "15", qty: "400" },
-  ]);
+  // the floor plan (TM1-class): sections as draggable cards; the submit
+  // below turns this draft into the exact zones + tiers payload the
+  // creation POST has always consumed
+  const [venueDraft, setVenueDraft] = useState<VenueDraft>(() => defaultCreateDraft());
+  // venue-editor event selection (edit mode) — the guarded PUT surface
+  const [editorSlug, setEditorSlug] = useState<string>("");
 
   // the ≤1-min demo evidence
   const [created, setCreated] = useState<{ slug: string; title: string; msToLive: number } | null>(null);
@@ -271,9 +268,30 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
     return m;
   }, [allocData]);
 
-  const zoneNames = useMemo(
-    () => zonesText.split(",").map((z) => z.trim()).filter(Boolean),
-    [zonesText],
+  // the floor-plan draft → the creation payload's zones + tiers (the
+  // exact shapes POST /api/promoter/events consumes; the engine clamps
+  // rows 1–20 / seats_per_row 1–30 and price/remaining ≥ 0)
+  const submitVenue = useMemo(
+    () => ({
+      zones: venueDraft.sections.map((s) => ({
+        name: s.zone.trim() || s.name.trim(),
+        ...(venueDraft.kind === "seated"
+          ? { rows: Math.min(20, Math.max(1, Math.floor(Number(s.rows) || 1))), seats_per_row: Math.min(30, Math.max(1, Math.floor(Number(s.seatsPerRow) || 1))) }
+          : {}),
+      })),
+      tiers: venueDraft.sections
+        .filter((s) => s.tierName.trim() && Number(s.price) > 0)
+        .map((s) => ({
+          name: s.tierName.trim(),
+          zone: s.zone.trim() || s.name.trim(),
+          price_minor: Math.round(Number(s.price) * 100),
+          remaining:
+            venueDraft.kind === "seated"
+              ? Math.max(0, Math.floor(Number(s.rows) || 0) * Math.floor(Number(s.seatsPerRow) || 0))
+              : Math.max(0, Math.floor(Number(s.qty) || 0)),
+        })),
+    }),
+    [venueDraft],
   );
 
   const submit = useCallback(async () => {
@@ -293,18 +311,12 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
           city,
           venue: venue.trim() || "TBA",
           starts_at: `${startsAt}:00+02:00`,
-          venue_map_kind: venueKind,
+          venue_map_kind: venueDraft.kind,
+          seat_level: venueDraft.seatLevel,
           organizer: "Kudzai (Promoter)",
           description: `${title.trim()} — presented live. All-in pricing from the first tap; rotating-code passes on your phone.`,
-          zones: zoneNames.map((name) => ({ name })),
-          tiers: tiers
-            .filter((t) => t.name.trim() && Number(t.price) > 0)
-            .map((t) => ({
-              name: t.name.trim(),
-              zone: zoneNames.includes(t.zone.trim()) ? t.zone.trim() : zoneNames[0],
-              price_minor: Math.round(Number(t.price) * 100),
-              remaining: Math.max(0, Math.floor(Number(t.qty) || 0)),
-            })),
+          zones: submitVenue.zones,
+          tiers: submitVenue.tiers,
         },
       });
       // verify it is LIVE in public discovery (the acceptance: ≤ 1 min)
@@ -321,13 +333,16 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
       if (createdTimer.current) window.clearTimeout(createdTimer.current);
       createdTimer.current = window.setTimeout(() => setCreated(null), 120_000);
       setTitle("");
+      // the fresh house lands in the catalog + the layout editor's reach
+      setEditorSlug(res.created.slug);
+      setVenueDraft(defaultCreateDraft());
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Create failed");
     } finally {
       setBusy(false);
     }
-  }, [busy, title, category, market, city, venue, startsAt, venueKind, zoneNames, tiers, load]);
+  }, [busy, title, category, market, city, venue, startsAt, venueDraft, submitVenue, load]);
 
   return (
     <div className="space-y-6">
@@ -439,99 +454,14 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
               <Input id="pm-venue" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Reprieve Theatre" className="bg-th-bg border-th-line text-th-ink" />
             </div>
 
-            <div>
-              <label className="text-xs text-th-soft mb-1 block">Venue map</label>
-              <div className="flex gap-2">
-                {(["ga", "seated"] as const).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => setVenueKind(k)}
-                    aria-pressed={venueKind === k}
-                    className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                      venueKind === k ? "border-th-gold-fill text-th-ink bg-th-gold-fill/10" : "border-th-line text-th-faint"
-                    }`}
-                  >
-                    {k === "ga" ? "General admission" : "Seated (rows × seats)"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="pm-zones" className="text-xs text-th-soft mb-1 block">Zones (comma-separated)</label>
-              <Input
-                id="pm-zones"
-                value={zonesText}
-                onChange={(e) => setZonesText(e.target.value)}
-                placeholder="Main Floor, Golden Circle"
-                className="bg-th-bg border-th-line text-th-ink"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs text-th-soft">Price tiers</label>
-                <Button
-                  variant="ghost" size="sm"
-                  className="h-7 text-xs text-th-soft hover:text-th-ink"
-                  onClick={() => setTiers((ts) => [...ts, { name: "", zone: zoneNames[0] ?? "", price: "", qty: "" }])}
-                >
-                  <Plus className="h-3.5 w-3.5 mr-1" aria-hidden /> Add tier
-                </Button>
-              </div>
-              <div className="space-y-2">
-                {tiers.map((t, i) => (
-                  <div key={i} className="grid grid-cols-[1fr_1fr_70px_70px_28px] gap-1.5 items-center">
-                    <Input
-                      aria-label={`Tier ${i + 1} name`}
-                      value={t.name}
-                      onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
-                      placeholder="Name"
-                      className="h-8 bg-th-bg border-th-line text-th-ink text-sm"
-                    />
-                    <select
-                      aria-label={`Tier ${i + 1} zone`}
-                      value={zoneNames.includes(t.zone) ? t.zone : zoneNames[0] ?? ""}
-                      onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, zone: e.target.value } : x)))}
-                      className="h-8 rounded-md bg-th-bg border border-th-line text-th-ink px-1.5 text-sm"
-                    >
-                      {zoneNames.map((z) => <option key={z} value={z}>{z}</option>)}
-                    </select>
-                    <Input
-                      aria-label={`Tier ${i + 1} price`}
-                      inputMode="decimal"
-                      value={t.price}
-                      onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))}
-                      placeholder="Price"
-                      className="h-8 bg-th-bg border-th-line text-th-ink text-sm"
-                    />
-                    <Input
-                      aria-label={`Tier ${i + 1} quantity`}
-                      inputMode="numeric"
-                      value={t.qty}
-                      onChange={(e) => setTiers((ts) => ts.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))}
-                      placeholder="Qty"
-                      className="h-8 bg-th-bg border-th-line text-th-ink text-sm"
-                    />
-                    <Button
-                      variant="ghost" size="icon"
-                      className="h-7 w-7 text-th-faint hover:text-th-danger"
-                      aria-label={`Remove tier ${i + 1}`}
-                      onClick={() => setTiers((ts) => ts.filter((_, j) => j !== i))}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-              <p className="text-[11px] text-th-faint mt-1.5">
-                {market === "ZW" ? "USD" : "ZAR"} prices · per-order limit 4 · all-in preview automatic
-              </p>
-            </div>
+            <p className="text-[11px] text-th-faint">
+              Build the floor plan (zones · tiers · the venue-map JSON) in the editor on the right — then publish.
+              {market === "ZW" ? " USD" : " ZAR"} prices · per-order limit 4 · all-in preview automatic
+            </p>
 
             <Button
               className="w-full bg-th-gold-fill text-th-on-gold hover:bg-th-gold-strong font-semibold h-11"
-              disabled={busy || title.trim().length < 3}
+              disabled={busy || title.trim().length < 3 || submitVenue.tiers.length === 0}
               onClick={() => void submit()}
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden /> : null}
@@ -539,6 +469,16 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
             </Button>
           </CardContent>
         </Card>
+
+        {/* floor plan builder (create mode) — TM1-class venue layout editor */}
+        <div className="space-y-3">
+          <VenueLayoutEditor
+            mode="create"
+            draft={venueDraft}
+            onChange={setVenueDraft}
+            currency={market === "ZW" ? "USD" : "ZAR"}
+          />
+        </div>
 
         {/* catalog */}
         <div>
@@ -591,6 +531,55 @@ export function PromoterConsole({ onOpenEvent }: { onOpenEvent: (slug: string) =
           )}
         </div>
       </div>
+
+      {/* venue layout editor (edit mode) — manage an existing event's floor
+       * plan through the guarded PUT; the engine locks any house with sales */}
+      <section aria-labelledby="pm-venue-edit-title" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] uppercase tracking-[0.18em] text-th-eyebrow font-mono">
+              Floor plan management · guarded by seat conservation
+            </p>
+            <h2 id="pm-venue-edit-title" className="font-outfit text-base font-semibold text-th-ink mt-1 flex items-center gap-2">
+              <LayoutGrid className="h-4 w-4 text-th-eyebrow" aria-hidden />
+              Edit an existing event&apos;s venue layout
+            </h2>
+            <p className="text-xs text-th-faint mt-1 max-w-xl">
+              Load any event&apos;s floor plan — drag-reorder sections, retier pricing, re-derive the seat inventory in one
+              transaction. Houses with a single sold/held/comp seat refuse with an honest 409.
+            </p>
+          </div>
+          <div className="w-full sm:w-80">
+            <label htmlFor="pm-venue-event" className="text-xs text-th-soft mb-1 block">Event</label>
+            <select
+              id="pm-venue-event"
+              value={editorSlug}
+              onChange={(e) => setEditorSlug(e.target.value)}
+              className="w-full h-9 rounded-md bg-th-bg border border-th-line text-th-ink px-2 text-sm"
+            >
+              <option value="">{events === null ? "Loading events…" : "Select an event…"}</option>
+              {(events ?? []).map((e) => (
+                <option key={e.id} value={e.slug}>
+                  {e.title} — {e.city}
+                  {e.tickets_sold > 0 ? ` · ${e.tickets_sold} sold (locked)` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <VenueLayoutEditor
+          mode="edit"
+          slug={editorSlug || null}
+          onSaved={() => {
+            // the map replace rebuilt tiers + seats: every cached read model
+            // of this event is stale — drop them and refetch
+            const ev = (events ?? []).find((x) => x.slug === editorSlug);
+            if (ev) eventDetailCache.current.delete(ev.id);
+            void load();
+            void loadAllocations();
+          }}
+        />
+      </section>
 
       {/* allocations & comp blocks (S3) */}
       <section aria-labelledby="pm-allocations-title">
