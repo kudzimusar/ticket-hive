@@ -116,6 +116,15 @@ import {
 // JSON on a zero-engagement house; same artifact, same seeder, same tier
 // semantics as the creation path (all logic lives in venue-editor.ts)
 import { getVenueMap, putVenueMap, VenueEditorError } from "./venue-editor";
+// R8/E19 (Account-Manager class): the per-client branded portal — portal
+// sessions (client-scoped, in-handler auth), account-scoped purchase /
+// upgrade / tickets / invoices on the SAME corporate machinery, and the
+// admin-side portal code issue/revoke + brand accent (all logic in portal.ts)
+import {
+  endPortalSession, issuePortalCode, portalBrandCard, portalOrderDetail, portalOrders,
+  portalOverview, portalProfile, portalPurchase, portalSession, portalSettleRequest,
+  portalUpgrade, revokePortalCode, setClientBrandAccent, startPortalSession,
+} from "./portal";
 
 const anonUser: AuthUser = { id: "anon", email: "", name: "anonymous", role: "fan" };
 
@@ -2376,6 +2385,122 @@ route("POST", "/api/clients/status", ({ body, user }) => {
   if (!res.ok) return err(res.code, res.message, res.status);
   return json({ client: res.client });
 });
+
+/* -- R8/E19 (Account-Manager class): the per-client branded portal (schema
+ * v2.11, logic in portal.ts). normalizePath maps every /api/portal/* path to
+ * itself and REQUIRED_ROLE carries no /api/portal entry — the routes are
+ * public shells by dispatch, then authenticate IN-HANDLER against the hashed
+ * portal session (the A7 venue-editor PUT pattern): a portal token is never
+ * an AuthUser, so it resolves to no user everywhere else and the standing
+ * RBAC matrix answers 403 on staff/admin routes unchanged. The /api/clients/
+ * portal-code + brand-accent POSTs ride the existing "POST /api/clients"
+ * admin guard; the DELETE has no matrix entry and enforces admin in-handler
+ * (auth.ts is a frozen contract). Settle/cancel stay exactly where amendment
+ * 02 put them: admin + written bank reference. -- */
+
+route("GET", "/api/portal/brand", ({ url }) => {
+  const res = portalBrandCard(url.searchParams.get("id") ?? "");
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/portal/session", ({ req, body }) => {
+  const res = startPortalSession(req, { code: body?.code });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/portal/session/end", ({ req }) => {
+  const res = endPortalSession(req);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("GET", "/api/portal/me", ({ req }) => {
+  const session = portalSession(req);
+  if (!session.ok) return err(session.code, session.message, session.status);
+  const client = db.query("SELECT * FROM clients WHERE id = ?").get(session.value.client_id) as any;
+  const profile = portalProfile(client);
+  return json({ client: profile });
+});
+
+route("GET", "/api/portal/orders", ({ req }) => {
+  const session = portalSession(req);
+  if (!session.ok) return err(session.code, session.message, session.status);
+  return json(portalOrders(session.value));
+});
+
+route("GET", "/api/portal/orders/:id", ({ req, params }) => {
+  const session = portalSession(req);
+  if (!session.ok) return err(session.code, session.message, session.status);
+  const res = portalOrderDetail(session.value, params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/portal/orders", ({ req, body }) => {
+  const session = portalSession(req);
+  if (!session.ok) return err(session.code, session.message, session.status);
+  const res = portalPurchase(session.value, {
+    slug: body?.slug,
+    tier_id: body?.tier_id,
+    qty: body?.qty,
+    po_number: body?.po_number,
+    terms_days: body?.terms_days,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ order: res.order, quote: res.quote }, 201);
+});
+
+route("POST", "/api/portal/orders/:id/upgrade", ({ req, params, body }) => {
+  const session = portalSession(req);
+  if (!session.ok) return err(session.code, session.message, session.status);
+  const res = portalUpgrade(session.value, params.id, {
+    tier_id: body?.tier_id,
+    qty: body?.qty,
+    po_number: body?.po_number,
+    terms_days: body?.terms_days,
+  });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json({ order: res.order, quote: res.quote }, 201);
+});
+
+route("POST", "/api/portal/invoices/:id/settle-request", ({ req, params }) => {
+  const session = portalSession(req);
+  if (!session.ok) return err(session.code, session.message, session.status);
+  const res = portalSettleRequest(session.value, params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+/* -- admin side of the portal: code issue/regenerate (raw code shown ONCE),
+ * revoke, brand accent, and the console's per-client portal overview. The
+ * POSTs inherit "POST /api/clients" → admin from the standing matrix; the
+ * DELETE enforces admin in-handler (no matrix entry, auth.ts frozen). -- */
+
+route("POST", "/api/clients/:id/portal-code", ({ params, user }) => {
+  const res = issuePortalCode(user ?? anonUser, params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value, 201);
+});
+
+route("DELETE", "/api/clients/:id/portal-code", ({ params, user }) => {
+  if (!user) return err("UNAUTHORIZED", "admin authentication required", 401);
+  if (user.role !== "admin") {
+    return err("FORBIDDEN", "role 'admin' required (RBAC matrix, view 14 S1)", 403, { required_role: "admin", your_role: user.role });
+  }
+  const res = revokePortalCode(user, params.id);
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("POST", "/api/clients/:id/brand-accent", ({ params, body, user }) => {
+  const res = setClientBrandAccent(user ?? anonUser, params.id, { accent: body?.accent });
+  if (!res.ok) return err(res.code, res.message, res.status);
+  return json(res.value);
+});
+
+route("GET", "/api/clients/portal-overview", () => json(portalOverview()));
 
 /* ---------------- runway — the phase/next-steps surface (Step 2 of 4) ---------------- */
 

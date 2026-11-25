@@ -1922,6 +1922,59 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.10 live: gift cards (liability + txn journal) · vip packages + reservations (TTL holds) · seller payout-readiness profiles (masked bank + two-deposit challenge) (R5 — commerce + seller readiness)");
 }
 
+/* ---- additive migration (schema v2.11 — R8/E19, TM1-class branded client
+ * portals, TH-REA-GAP-CLOSURE-R2-R8-01, 2026-11-25) ----
+ *
+ * The Account-Manager-class per-client portal (E19: "per-team/venue/theatre
+ * branded site … purchase, upgrade, manage tickets; view and pay invoices")
+ * on the EXISTING machinery — clients + corporate_orders + client_notes on
+ * the one state machine; no parallel ledger, no new customer database:
+ *
+ *  - clients gains portal_code_hash / portal_code_expires / brand_accent:
+ *    the out-of-band portal access code is stored ONLY as sha256(normalized
+ *    code) (a leaked DB row is not a leaked code), with an epoch-ms expiry;
+ *    revoke = clear both. brand_accent is the client's chosen accent hex —
+ *    pure presentation, never money state;
+ *  - portal_sessions: opaque 32-byte portal bearer tokens, stored ONLY as
+ *    sha256(token_hash) — the sessions-table pattern, but scoped to a
+ *    CLIENT, not a user: a portal session is never an AuthUser (the RBAC
+ *    cast is untouched — every portal route authenticates in-handler, and
+ *    a portal token on a staff/admin route resolves to no user → the
+ *    existing matrix answers 403). 30-day expiry; revoked_at kills it.
+ *
+ * Settle authority stays exactly where amendment 02 put it (admin + written
+ * bank reference): the portal may VIEW invoices and REQUEST settlement via a
+ * client note — never execute it. */
+{
+  // 1. clients gains the portal code + brand columns (additive, all NULLable)
+  {
+    const cols = db.query("PRAGMA table_info(clients)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "portal_code_hash")) {
+      db.run("ALTER TABLE clients ADD COLUMN portal_code_hash TEXT");
+      console.log("[migrate] clients gains portal_code_hash (schema v2.11 — R8 branded client portals)");
+    }
+    if (!cols.some((c) => c.name === "portal_code_expires")) {
+      db.run("ALTER TABLE clients ADD COLUMN portal_code_expires INTEGER");
+    }
+    if (!cols.some((c) => c.name === "brand_accent")) {
+      db.run("ALTER TABLE clients ADD COLUMN brand_accent TEXT");
+    }
+  }
+  // 2. portal_sessions — new table, nothing existing renamed
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS portal_sessions (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_portal_sessions_client ON portal_sessions (client_id);
+  `);
+  console.log("[migrate] schema v2.11 live: portal_sessions (client-scoped hashed bearers) + clients portal-code/brand columns (R8 — branded client portals, E19)");
+}
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

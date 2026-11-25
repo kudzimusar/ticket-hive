@@ -90,7 +90,10 @@ export function listClients() {
 
 /* ---------------- corporate invoice orders ---------------- */
 
-function corporateOrderView(id: string) {
+// exported for portal.ts (v2.11 — R8 branded client portals): the scoped
+// portal detail view REUSES this exact projection (quote parsing, claim URL
+// and all) rather than duplicating it — the one-word export is the whole change.
+export function corporateOrderView(id: string) {
   const row = db.query(
     `SELECT co.*, o.state AS order_state, e.title AS event_title, e.slug AS event_slug, e.market,
             t.name AS tier_name, cl.name AS client_name, cl.contact_phone, cl.contact_name
