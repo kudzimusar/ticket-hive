@@ -41,7 +41,7 @@ interface PartnerStatus {
 }
 
 const ENGINE_PORT = 3021;
-const ENGINE_ROUTES = 161; // route() registrations in engine-core index.ts (verified)
+const ENGINE_ROUTES = 176; // route() registrations in engine-core index.ts (re-counted 2026-11-25, A10)
 
 const METHOD_STYLE: Record<string, string> = {
   GET: "border-th-ok/40 bg-th-ok/10 text-th-ok-soft",

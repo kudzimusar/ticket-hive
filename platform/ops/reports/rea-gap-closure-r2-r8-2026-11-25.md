@@ -1,69 +1,97 @@
 # TH-REA-GAP-CLOSURE-R2-R8-01 — consolidated R7 evidence report
 
-**Status:** RUN COMPLETE (engineering) · 2026-11-25 · integration branch `feat/th-rea-gap-closure-r2-r8`
-**Disposition request:** **REMEDIATE** — verified consumer/commerce/seller/account parity landed and browser-verified; two corporate items (A7 venue editor, A8 branded portal) remain plus the GitLab push (PAT wiped, 4th occurrence). Unblock conditions named in §H.
+**Status:** RUN COMPLETE + SECOND MODERATOR RETURN ADDRESSED · 2026-11-25 · integration branch `feat/th-rea-gap-closure-r2-r8`
+**Second-return disposition request:** REMEDIATE → the two named engineering correctables (A7 venue editor, A8 branded portal) are now **delivered and verified**; remote GitLab custody remains **BLOCKED on credentials** with a founder-side delivery path prepared (no secret transits chat). Full source-delta reclassification in the matrix: `platform/ops/research/rea-gap-closure-matrix-2026-11-25.md` §0.
 
-## A. Executive outcome
+## A. Executive outcome (delta since the first filing)
 
-**Preserved:** the entire existing foundation — on-sale engine (atomic holds, waiting room, zero-oversell), REA ledger + three-way recon, pass crate (rotating codes), 4 PSP rails, offline edge, channels (WhatsApp/USSD), resale marketplace, promoter/POS/clients/ops consoles, ops corpus, TWA build. Every prior drill surface regression-checked green through the run.
-
-**Upgraded:** public shell (utility bar, 5-family nav with mega-menus, 3-segment global search, real footer — E1–E7), discovery depth (rails, category/city/search/artist/venue/help — E3–E10), event page (status/countdown/all-in/calendar/alerts/seat-map/queue depth — E11–E13), claim landing (session-aware).
-
-**Added:** real fan accounts (register/login/sessions/favorites/alerts/reminders + transfers with per-right ownership — E13/E17/E18), commerce (gift cards on an REA liability ledger, VIP packages with reservations, real-promo deals hub, seller two-deposit verification — E15/E16/E14), the full sell surface (landing, FAQ, seller dashboard — E14), the developer ecosystem (13-class benchmark catalog, 12 LIVE verified, widgets — E20).
-
-**Independently verified:** per-batch browser batteries by each agent + A0 cross-sweep; NOT independently reviewed (see §H).
-
-**Left blocked/RE MEDIATE:** A7 venue layout editor, A8 client branded portal (dispatch budget), GitLab push + Draft MR (PAT).
+- **A7 delivered (02e6584):** TM1-class drag-and-drop venue layout editor (dnd-kit section cards → the existing `venue_map` JSON contract), per-section pricing config with live all-in preview, inventory mapping (capacity math + seats/tiers/zones regenerated in one transaction), promoter↔box-office collaboration (venue-map revisions merged into the existing s7 pulse). Conservation guard: layout replace only on zero-engagement virgin houses (`VENUE_MAP_LOCKED` 409 with engagement counters otherwise) — the seat-conservation invariant stayed green through every edit and abuse test.
+- **A8 delivered (ca79d82):** Account-Manager-class branded client portal — hashed one-time portal codes (admin-issued, revocable, brute-force 429), hashed portal sessions (30-day, expiry-enforced, revocable), branded dashboard, account-scoped purchasing and upgrades through the **unchanged corporate-order core**, ticket management, invoice views with settle-REQUEST (settle execution remains admin — amendment 02), strict client isolation (cross-client 404 no-leak, portal-on-admin 403, suspended-client 403).
+- **A10 independent-posture battery (agent-run):** 68/68 checks PASS across 11 sections — fan sessions/authz, transfers/replay, gift-card liability (incl. a live tamper-detection proof), VIP, queue/seat-race/all-in math, seller verification auth, corporate portal isolation, 13-class API count (12 LIVE + 1 UNAVAILABLE confirmed), browser+375 responsive, public staff-entry removal (source + DOM proof), regression sweep. Zero console/page errors on every surface and viewport. Report: `platform/ops/reports/rea-gap-closure-independent-battery-2026-11-25.md`.
+- **Not performed (boundaries held):** no merge, no deploy, no real payments, no store publish, no destructive migrations (engine v2.11 additive only), no remote main advancement, MR !1 / Issue #1 untouched.
 
 ## B. Exact source custody
 
-- Repository: Kudzimusar/tickethive (89336472); controlling branch main; remote HEAD at start `bb284f6` (re-verified via connector; local was `b9c26ca`, pure descendant).
-- Integration branch: `feat/th-rea-gap-closure-r2-r8`. Commits (this run): `2743542` (phase A: contracts + D-R3 fix + D-RGO authorization) → `e0a79e4` (batch B: A1+A2+A3+A4, recovery-folded) → `a04efd3` (A4 custody record) → `3c338c5` (batch C: A6+A5+A9). Lineage: pure fast-forward from remote main; no force, no rewrite (a sandbox recovery folded A4's tree into e0a79e4 — recorded transparently in a04efd3).
-- Changed-file inventory: 60+ files (app-shell + nav/* 5 files; discovery/* 9; fan/ 6; commerce/* 3; sell/* 5; apis/developer/* 7 + developer-view; resale-market; engine: accounts.ts, commerce.ts, db.ts v2.10, index.ts +routes, auth.ts, resale.ts, channels.ts; lib: views.ts, taxonomy.ts, fan-auth.ts; ops: matrix, rea-replan addendum; assets: 15 screenshots).
-- CI: GitLab mirror pipeline for these SHAs NOT YET RUN (push blocked); local lint ESLint exit 0 at every batch. Draft MR: BLOCKED (PAT) — title prepared: `TH-REA-GAP-CLOSURE-R2-R8-01 — Consumer, Commerce & Corporate Experience Parity`.
-- MR !1 and Issue #1 (CI custody) inspected, untouched.
+- Repository: Kudzimusar/tickethive (89336472). Remote main verified server-side twice this session: **`bb284f6` (unchanged)**. The integration branch is NOT on GitLab (push blocked — credentials), exactly as the moderator found.
+- **Complete corrected commit chain from `bb284f6` (pure fast-forward, no rewrites, no force):**
+  1. `b9c26ca` — download delivery (REA plan + TM corpus, paper-only)
+  2. `2743542` — phase A: A0 contracts + D-R3 staff-entry removal (D-RGO authorized)
+  3. `e0a79e4` — batch B: A1 shell + A2 discovery + A3 fan accounts + A4 commerce (recovery-folded)
+  4. `a04efd3` — batch C (A4) custody record: fold transparency (no tree delta — **this is the commit the first return omitted**, causing the 5-vs-6 discrepancy; the count of six was correct)
+  5. `3c338c5` — batch C: A6 sell surface + A5 event depth + A9 developer ecosystem
+  6. `6eebfe1` — final (1st): consolidated report + matrix v1
+  7. `02e6584` — **A7 venue layout editor**
+  8. `ca79d82` — **A8 branded client portal**
+  9. (this commit) — final (2nd): A10 battery + report, matrix v2 (source-delta), this report, founder-side delivery script, route-count copy fix (161→176), delivery-artifact gitignore rules
+- Local custody: `main` = `feat/th-rea-gap-closure-r2-r8` = this commit's SHA (branch pointer moved by pure `git branch -f` fast-forwards; a sandbox supervisor enforces `main` as the checked-out branch — no checkout races, no history rewrites).
+- **Durable preservation (moderator Priority 0.1 — done before further work):** git bundles + source archive + sha256 manifest, mirrored at `public/downloads/` (served by the running app) and `/home/z/`:
+  - `th-rea-r2-r8-full-6eebfe1-20261125.bundle` — sha256 `1ec5dc48a085b364ff4b92bd142e4113174699bb7db229adf33a9bbf5aa9b88a` (119,931,590 bytes; complete history, 5 refs, `bundle verify` OK)
+  - `th-rea-r2-r8-thin-6eebfe1-20261125.bundle` — sha256 `c2b09f1949be14fb5d90aa1c7ba1c30a22090f9124548df8607187786d34864d` (6,937,476 bytes; the 6-commit delta on `bb284f6`, prerequisite recorded)
+  - `th-rea-r2-r8-src-6eebfe1-20261125.tar.gz` — sha256 `2f53d15551b2861184348c64ffb1e41de2f531ef94e043618af2d43b914b0ff0` (94,249,258 bytes)
+  - Final-HEAD bundles at this commit's SHA are created alongside (see checksum manifest `public/downloads/th-rea-r2-r8-checksums-20261125.txt`, disk-only/gitignored).
+- CI: GitLab mirror pipelines have NOT run for any candidate SHA (nothing pushed). Local: `bun run lint` exit 0 at every commit incl. A7/A8/final. MR !1 (CI custody) inspected and untouched; Issue #1 untouched.
 
-## C. Existing-vs-new (per phase)
+## C. GitLab delivery — status and the prepared unblock path
 
-| Phase | Existing retained | Gaps closed | Verified | Residual |
-|---|---|---|---|---|
-| R2 | shell, theme, feedback, PWA, staff gate | nav families/mega-menus/search/cities/utility/footer + **staff-entry removal** | all, 1280+375, 0 errors | genre view reuses category+q (by design) |
-| R3 | home v3, event cards, engine filters | rails depth, 7 view surfaces, honest empties | all + empty states | search keyword↔category gap (minor); parking gated (D-R6, no inventory) |
-| R4 | passes view, wallet, orders API | sessions, favorites/alerts, transfers, claim-landing auth | full E2E + negatives + recon | passkeys GATED (not decorative); reminders surface minimal |
-| R5 | promo engine, checkout | gift cards (REA liability), VIP, deals, seller verification | 42-case battery + browser | external insurance/travel gated (D-R4); gift-card refund admin-side |
-| R6 | EventScreen/seat map/queue/checkout | hero/status/countdown, .ics, alerts gate, queue plain-language, all-in framing | live pages + queue polling + one full purchase | installments not present (no approved provider) |
-| R7 | resale marketplace + engine caps | sell landing (real policy), 11-Q FAQ, seller dashboard to VERIFIED, listings | stepper E2E + regression | payout execution stays admin (amendment 02) |
-| R8 | promoter console, POS, clients AR, API program, MCP | developer ecosystem (catalog/widgets/docs) | 12/13 classes endpoint-verified + 429 reproduced | **A7 venue editor + A8 branded portal NOT started**; Data Feeds class UNAVAILABLE |
+**BLOCKED — credentials, not engineering.** Facts: (a) `~/.gitlab-token` was wiped by the sandbox recycle (4th occurrence — the standing failure class); (b) the moderator's second return **forbids asking the Founder to paste a PAT into chat**; (c) the sandbox contains **no SSH client binaries** (`ssh`/`ssh-keygen` absent — verified), so SSH-key push cannot run locally regardless of key registration; (d) no other credential store exists locally (audited). I will not claim GitLab delivery until server-side verification succeeds.
 
-## D. Agent execution register
+**Prepared founder-side path (no secret transits chat; credentials live only founder-side):**
+1. Download the final thin bundle (or full bundle) + checksums from the running app: `/downloads/th-rea-r2-r8-thin-<finalsha>.bundle` (verify: `sha256sum -c`).
+2. On the Founder's machine (their GitLab credentials, their clone): `bash scripts/push-branch-to-gitlab.sh <bundle-path>` — the committed script fetches the branch from the bundle and pushes `feat/th-rea-gap-closure-r2-r8` with GitLab push options that **create the Draft MR into main automatically** (title pre-set).
+3. Server-side verification then lands back through the connected GitLab tools (branch read-back + commit list + pipeline), and the Draft MR URL + exact remote SHA are reported to the Moderator — this session re-verified that channel works.
+4. Alternative the Founder may prefer at their sole discretion: register an SSH key or restore a token through their own secure channel outside chat — the sandbox then pushes directly (documented one-command path; the SSH binary absence would need resolving for the SSH variant).
 
-Actually dispatched (roster): **A0** (lead: contracts, security fix, authorization, integration, QA sweep, this report) · **A1** shell (delivered+verified) · **A2** discovery (delivered+verified) · **A3** accounts+engine (delivered via an interrupted-then-verified path; ownership defects found and fixed by A0) · **A4** commerce (delivered+verified; folded into e0a79e4 by recovery) · **A6** sell (delivered+verified twice) · **A5** event depth (interrupted run; work in tree COMPLETED + verified directly by A0 after dispatch budget exhausted) · **A9** developer (interrupted run; FINISH agent delivered+verified) · **A10** compact QA battery executed by A0 (all surfaces, zero page errors). NOT dispatched: A7, A8 (budget) — listed honestly.
+**Expected artifacts once unblocked:** Draft MR `https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/<n>` (`feat/th-rea-gap-closure-r2-r8` → `main`), remote candidate SHA = this commit's SHA, mirror pipeline result, independent review request at that exact HEAD.
 
-## E. Functional walkthroughs (reproducible)
+## D. Agent execution register (both dispatch rounds)
 
-- Consumer: `/` → mega-menu Concerts → `?view=category&id=concerts&q=amapiano` → home artist card → `?view=artist&id=...` → `/?event=african-stars-tour-harare` → queue → seat map → all-in checkout (captcha→hold→intent→sandbox pay) → `?view=passes`.
-- Account: `?view=account` register → `?view=myaccount` favorites/alerts → passes → Transfer → claim at `/?claim=CODE`.
-- Commercial: `?view=giftcards` buy/balance/redeem · `?view=vip` reserve · `?view=deals` real codes.
-- Seller: `?view=sell` → sign in → dashboard stepper → VERIFIED → my-listings.
-- Developer: `?view=developer` — catalog + widgets + quickstart curls (all verified against :3021).
-- Corporate: back-of-house via `/?staff=1` (unadvertised) — promoter/POS/clients consoles preserved (prior drill evidence stands).
+- **A0 (lead, this session):** moderator-return triage; lineage reconciliation (the 5-vs-6 fix: `a04efd3` omitted in the first return); P0 preservation (bundles/checksums before further work — per Priority 0.1); SSH/auth audit (SSH binaries absent; PAT-in-chat refused per directive); serial dispatch of A7 continuation + A8 + A10 (tool-layer outage managed: sequential-call discipline, progress files, state verification before every re-dispatch — the interrupted A7 run's tree was verified and continued, not restarted, per the standing rule); final integration: route-count copy fix, gitignore rules for delivery artifacts, this report + matrix v2; branch pointer custody.
+- **A7 (5-a, venue layout editor):** first run interrupted mid-mission (tool-layer fault) with engine endpoints already built and curl-verified; continuation agent verified the interrupted tree feature-complete, fixed one duplicate import, completed browser walkthrough + screenshots, lint 0, commit `02e6584` + branch pointer. Deviations documented: no DRAFT status exists in this engine → honest zero-engagement virgin-house guard instead (documented in code + commit).
+- **A8 (5-b, branded client portal):** single run — engine portal module + db v2.11 additive + UI portal + admin panel; full curl battery (happy + 15+ negatives); browser walkthrough zero console errors; lint 0; commit `ca79d82` + branch pointer. Residuals honestly enumerated (matrix §Progress).
+- **A10 (independent-posture battery):** fresh agent with no build exposure; 68/68 PASS; findings recorded (incl. the stale route-count copy — fixed in the final commit; the gift-card tamper-detection live proof; the localStorage posture notes).
+- **First round (context from the prior filing):** A1 shell, A2 discovery, A3 accounts, A4 commerce, A6 sell, A5 event depth, A9 developer — delivered + verified then; preserved and regression-rechecked by A10 now.
 
-## F. Benchmark coverage (E1–E20)
+## E. Functional walkthroughs (reproducible at final HEAD)
 
-E1 shell ✔ · E2 search ✔ · E3/E4 taxonomy ✔ (own ZW/ZA content, D-R1 default) · E5 cities ✔ (D-R2) · E6 mega-menu ✔ · E7 mobile drawer ✔ · E8 rails ✔ · E9 search page ✔ (parking gated: real policy, no fake rows) · E10 artist/venue ✔ · E11 seat map/onsale ✔ · E12 queue ✔ · E13 all-in ✔ · E14 sell+FAQ+sellers ✔ · E15 gift cards ✔ · E16 VIP/deals ✔ · E17 passes/transfer/wallet ✔ · E18 account topics ✔ (passkeys gated, Request-class registration = alerts/watchlist, setlists N/A) · E19 corporate family ◐ (consoles preserved; TM1-class editor + Account-Manager-class portal = REMEDIATE) · E20 API program ✔ (12/13 LIVE, honest UNAVAILABLE). Deliberate design-arounds: US taxonomies→ZW/ZA own set; PayPal/partner badges omitted (D-R8); resale capped at face (our Africa-first policy vs TM open resale).
+- Consumer golden path: `/` → mega-menu → category/search → event page → queue → seat map → all-in checkout (captcha → hold → intent → sandbox pay) → passes. (A10 S5/S9 re-proven live.)
+- Account: register → login → favorites → transfer → claim at `/?claim=CODE` (replay 409). (A10 S2.)
+- Commerce: gift cards issue/redeem/balance + liability ledger invariant; VIP reserve; deals. (A10 S3/S4.)
+- Seller: `?view=sell` → sign in → two-deposit verification → VERIFIED → listings. (A10 S6.)
+- Promoter/BOH (A7): `/?staff=1` → demo promoter card → Promoter tab → venue editor: load virgin event → drag-reorder → change tier price → save → persistence + pulse entry; sold house → honest `VENUE_MAP_LOCKED` 409. Screenshots `assets/a7-*.png`.
+- Client portal (A8): `/?view=portal&id=<client-id>` → code sign-in → branded dashboard → purchase → upgrade → invoices → settle-request; wrong code 401, brute 429. Screenshots `assets/a8-*.png`.
+- Developer: `?view=developer` — 13-class catalog (12 LIVE one-curl-each verified by A10), widgets, quickstart.
+- Corporate back-of-house: consoles preserved (regression-verified).
 
-## G. Test and security evidence
+## F. Benchmark coverage (E1–E20, final)
 
-Engine batteries (curl/python, all documented in-commit): accounts negatives (409/401/429), transfer refusals (403 non-owner/self/pending, 409 disabled-event/double-claim), commerce 42-case, VIP sold-out 409, webhooks signature 400, partner-key 429, anonymous 401. Ledger: three-way recon all-match at every checkpoint; gift-card liability journal==balances. Browser: every surface at 1280+375, zero page errors; screenshots in `platform/ops/reports/assets/`. Security: public chrome carries zero BOH entries (verified by text search); staff route unadvertised + RBAC; auth rate-limited (engine + Next proxy); sensitive fields masked. Known weaknesses (honest): duplicate-hold returns 500 (should be 409); search keyword does not match category names; agent-browser fork pressure near run end (system resource, not product).
+E1 ✔ (incl. removal proof) · E2 ✔ EXTENDED · E3/E4 ✔ (own ZW/ZA set, D-R1) · E5 ✔ · E6 ✔ · E7 ✔ · E8 ✔ · E9 ✔ (parking gated: real policy, no fake rows) · E10 ✔ · E11 ✔ · E12 ✔ (pre-existing queue engine + extended surface) · E13 ✔ (passkeys gated honestly) · E14 ✔ · E15 ✔ · E16 ✔ · E17 ✔ · E18 ✔ · E19 **✔ COMPLETE NOW** (venue editor + branded portal delivered; consoles preserved) · E20 ✔ (12/13 LIVE, Data Feeds honestly UNAVAILABLE). Design-arounds unchanged: ZW/ZA taxonomy, no unverified partner badges (D-R8), resale capped at face (Africa-first policy).
 
-## H. Outstanding decisions and unblock conditions
+## G. Test and security evidence (final HEAD)
 
-D-R1..D-R8 recorded (D-RGO APPROVED; R2/R3/R5/R8 APPROVED postures; R1/R4/R6/R7 DEFERRED with activation gates intact). **Independent reviewer NOT yet appointed** — the directive requires one before ACCEPT; recommend appointing at PAT recovery so review and MR land together. **A7/A8 unblock:** one focused agent run each (specs live in the dispatch text + matrix). **PAT:** re-paste → documented one-command recovery → push 6 commits fast-forward → Draft MR → mirror CI → report URL to the Moderator. Production boundaries all honored: no deploy, no real payments, no store publish, no destructive migrations, no unauthorized merge.
+- **A10 battery:** 68 PASS / 0 FAIL / 0 BLOCKED; every check quoted with command + output (`rea-gap-closure-independent-battery-2026-11-25.md`). Highlights: register→login→session-hash-at-rest verified; 429 rate-limits; transfer/refusal matrix; gift-card liability detects direct-DB tamper (`ok:false` while un-journaled row existed); VIP release via crafted expiry; seat race 409 with loser order intact; all-in math exact; portal isolation hostile tests; 13-class API count; staff-entry removal (source grep + DOM walk, both zero); localStorage posture notes named honestly (fan `th_fan_session`, BOH `th_boh_session`; same-origin transport, sha256-at-rest, revocable — no HttpOnly/CSP claim).
+- **Accounting:** `/api/ops/stats` seats `conservation_ok:true` through all abuse; `/api/admin/recon` `all_ok:true`, discrepancies `[]` after every batch; portal purchases post `hold_placed` through the unchanged corporate-order wall (capture at admin settle).
+- **Browser:** zero console/page errors on all surfaces at 1440×900 and 375×812 (A10 S9/S11); scrollWidth == 375 (no horizontal overflow); footer pinned on short pages / pushed on long pages.
+- **Known residuals (honest, none blocking):** duplicate-hold edge returns 500 (should be 409) — unchanged, engine order-core intentionally not touched at final stage without a full regression cycle; search keyword does not match category names; reminders surface minimal; A7: create-mode all-in preview deferred, per-card chips centralized, pulse rows are 3s-read-model snapshots; A8: no portal-side cancel (admin-only), code `issued_at` not persisted, `portal_code_hash` visible to staff via the legacy `SELECT *` shape (hash only, raw code never persists), portal token treated as unauthenticated (401) on DELETE-code; mobile event-performance companion still PARTIAL.
 
-## I. Release controls — what was intentionally NOT performed
+## H. Independent reviewer request (moderator Priority 3)
 
-No merge to main (Draft MR blocked on PAT anyway), no production deployment, no real payment activation (sandbox rails only), no destructive DB migrations (additive schema v2.9/v2.10 only), no domain cutover, no app-store publication (TWA build untouched), MR !1/Issue #1 left open (owner authority).
+**Independent reviewer: NOT YET APPOINTED (owner-side action).** The directive's acceptance rules require an independent review of the exact final MR HEAD before ACCEPT. Everything is prepared for that review to be mechanical: the final SHA is frozen in this branch; the A10 battery (agent-run, 68/68) is submitted as *preliminary* evidence, explicitly NOT independent acceptance; the reviewer's checklist is the moderator's own §5 list and every item already has a reproducible command in the battery report. **Request:** appoint the reviewer at (or after) the founder-side push, so the review targets the exact remote HEAD and the Draft MR diff; disposition slots: ACCEPT / REMEDIATE / REJECT per the directive.
 
-## J. One final decision request
+## I. Required return (moderator §6, point-by-point)
 
-**REMEDIATE** — with the named correctables: (1) A7 venue layout editor, (2) A8 branded client portal, (3) GitLab push + Draft MR + independent review once the PAT is re-pasted. Everything else in R2–R8 is implemented, browser-verified, and regression-green; the disposition awaits the independent reviewer + Moderator per the directive's acceptance rules.
+1. **GitLab Draft MR URL:** BLOCKED on credentials (no PAT — chat-paste forbidden; no SSH binaries in sandbox). Prepared: `scripts/push-branch-to-gitlab.sh` (committed) creates the Draft MR via push options when the Founder pushes the bundle founder-side. Expected URL form: `https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/<n>`. Not claimed as delivered.
+2. **Exact remote candidate SHA:** none exists yet (nothing pushed — remote main verified unchanged at `bb284f6`). Local candidate: this commit's SHA on `feat/th-rea-gap-closure-r2-r8`, pure fast-forward from `bb284f6`; final bundles + sha256 manifest published disk-side (§B).
+3. **Corrected complete commit chain:** §B — nine commits from `bb284f6` (incl. the previously-omitted `a04efd3` custody record and the new A7/A8/final commits). Reconciliation of the 5-vs-6 discrepancy: first return listed five IDs while claiming six; the sixth was `a04efd3` (no tree delta — fold-transparency record).
+4. **Agent contributions and integration custody:** §D — A0 lead-integration custody throughout; A7/A8 delivered under single-writer boundaries (serial dispatch; shared files pre-planned); A10 independent-posture battery; first-round agents' work preserved and regression-rechecked.
+5. **R2–R8 source-delta and acceptance matrix:** `platform/ops/research/rea-gap-closure-matrix-2026-11-25.md` — every row classified PRE_EXISTING / PRE_EXISTING_DEFECT→FIXED / EXTENDED / NEWLY_IMPLEMENTED (+ VERIFIED / BLOCKED) with commit-mapped source evidence; the five moderator-directed disambiguation items answered in matrix §0.1 (three-segment search EXTENDED from the pre-existing hero-band form; queue polling PRE_EXISTING; resale engine + consoles PRE_EXISTING with only the new surfaces claimed; staff-entry removal PROVEN source+DOM; demo-token→session isolation reviewed with the localStorage posture named).
+6. **Independent reviewer identity and disposition:** §H — not appointed (owner-side); requested for the exact final MR HEAD; A10 battery submitted as preliminary evidence only.
+7. **Reproducible CI, security, accounting, browser results:** §B (lint exit 0 per commit; mirror CI pending push), §G (security/accounting/browser, all quoted in the A10 report), §E (walkthrough commands). Failure records: the A7 interrupted run (tool-layer fault, recovered by verify-and-continue), the first-attempt SQLite FK ordering bug (fixed, documented in .a7-progress.md), A10's honest notes (none FAIL).
+8. **Outstanding requirements and owner-side approvals:** (a) founder-side GitLab push of the branch → Draft MR creation (script provided; or the Founder's own preferred secure credential path); (b) independent reviewer appointment; (c) founder sign-offs standing from before: D-R4 insurance/travel, D-R6 parking, D-R7 deferred items, passkey scope, production boundaries (no merge/deploy/live payments/store publish without separate authorization) — all honored.
+
+## J. Release controls — what was intentionally NOT performed
+
+No merge to remote main; no production deployment; no real payment activation (sandbox rails + invoice-terms flows only); no destructive DB migration (v2.11 additive); no domain cutover; no app-store publication; MR !1 and Issue #1 left open (CI custody); no remote history rewritten; no credentials requested through chat.
+
+## K. One final decision request
+
+**REMEDIATE (narrowed):** engineering scope is complete (A7/A8 delivered+verified; 68/68 battery). The remaining correctables are credential/ceremony, not code: (1) founder-side push + Draft MR (script provided); (2) independent reviewer appointment at the exact remote HEAD. Disposition per the directive's acceptance rules after those land.

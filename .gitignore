@@ -75,3 +75,15 @@ platform/remotes/
 # with each rehearsal keystore; production lands a tracked file carrying the
 # Play App Signing certificate owner-side).
 public/.well-known/assetlinks.json
+
+# TH-REA-GAP-CLOSURE-R2-R8-01 delivery artifacts (2026-11-25): git bundles,
+# source archives and checksum manifests under public/downloads are DISK-ONLY
+# founder hand-off artifacts (served by the Next static root; never tracked),
+# and the per-agent progress logs are untracked working evidence.
+public/downloads/*.bundle
+public/downloads/*.tar.gz
+public/downloads/th-rea-r2-r8-checksums-*.txt
+.a7-progress.md
+.a8-progress.md
+.a10-progress.md
+.recon2-scratch.md

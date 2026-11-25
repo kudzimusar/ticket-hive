@@ -7,7 +7,7 @@
  * API Status · Widgets).
  *
  * HONESTY CONTRACT: every `LIVE` entry below was verified against the engine
- * route table in mini-services/engine-core/src/index.ts (161 route
+ * route table in mini-services/engine-core/src/index.ts (176 route
  * registrations on :3021) and/or curled live. Classes with no real endpoint
  * are marked UNAVAILABLE with the specific gap — nothing is invented.
  */
