@@ -30,5 +30,6 @@ lint:
     - key: bun-cache
       paths: [.bun-cache]
   script:
-    - bun install
+    # Mirror installs must match the checked-in bun.lock; do not silently resolve drift.
+    - bun install --frozen-lockfile
     - bun run lint
