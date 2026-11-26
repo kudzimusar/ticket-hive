@@ -39,7 +39,7 @@ Mapped 1:1 to the execution contract's "Environment automation deliverables (W0)
 | 2 | bootstrap / doctor / test / teardown scripts | `scripts/oss/{bootstrap,doctor,test,teardown}.sh` | **RUNNABLE — executed, see §3** |
 | 3 | Typed `.env.oss.example`, no real values, no sensitive NEXT_PUBLIC_* | `platform/ops/environments/.env.oss.example` (21 canonical keys; `.gitignore` negation added so it actually tracks — see §5) | CONFIGURED |
 | 4 | Provider modes `mock\|sandbox\|disabled`, live prohibited, feature flags, graceful failure | `mini-services/engine-core/src/provider-mode.ts` + `partners.ts` gate + `db.ts` schema v2.12 + health readout | **WIRED + live-proven (fail-closed default)** |
-| 5 | CI jobs + docs: startup, resources, egress, backup/restore | `platform/ops/ci/oss-ci.yml` (3 jobs: scripts syntax, env template, compose config) + `runbooks/oss-e0-local-environment.md` + `platform/ops/README.md` fix | CONFIGURED (first pipeline = proof) |
+| 5 | CI jobs + docs: startup, resources, egress, backup/restore | 3 inline jobs in `.gitlab-ci.yml` (oss-scripts-syntax, oss-env-template, oss-compose-config — inline per the pattern MR !3 proved green; an `include: - local:` variant failed pipeline creation on this project and was abandoned) + `runbooks/oss-e0-local-environment.md` + `platform/ops/README.md` fix | CONFIGURED (first pipeline = proof) |
 | 6 | Owner access matrix / access manifest | Arrive via MR !2 (docs branch) — this branch references them and the first-return Owner asks are in §6 | REFERENCED |
 
 **Code touched (additive only — no checkout/ledger/order logic changed):** `provider-mode.ts` (new, 54 lines), `partners.ts` (+12 lines: import + fail-closed gate), `index.ts` (+19 lines: import + health providers readout), `db.ts` (schema v2.12: `webhook_deliveries.status` CHECK gains `SKIPPED`, house-pattern guarded rebuild for existing DBs).
@@ -60,7 +60,9 @@ Mapped 1:1 to the execution contract's "Environment automation deliverables (W0)
 | `bash platform/ops/ci/artifact-leak-check.sh` | **PASS** (with all new files staged) |
 | `bash platform/ops/ci/vault-check.sh` | **PASS** (runbook/report floors raised, not lowered) |
 
-**Found-and-fixed during verification (honest record):** the first live emit proof crashed with `CHECK constraint failed: status IN ('PENDING','DELIVERED','FAILED')` — the `webhook_deliveries.status` constraint predated `SKIPPED`. Fixed by schema v2.12 (DDL widened for fresh DBs + guarded idempotent table rebuild for existing DBs, the established db.ts migration pattern); re-proof green above. One `PENDING` row from the failed first attempt remains in the ephemeral dev DB (resseedable fixture data, not tracked anywhere).
+**Found-and-fixed during verification (honest record):**
+1. The first live emit proof crashed with `CHECK constraint failed: status IN ('PENDING','DELIVERED','FAILED')` — the `webhook_deliveries.status` constraint predated `SKIPPED`. Fixed by schema v2.12 (DDL widened for fresh DBs + guarded idempotent table rebuild for existing DBs, the established db.ts migration pattern); re-proof green above. One `PENDING` row from the failed first attempt remains in the ephemeral dev DB (resseedable fixture data, not tracked anywhere).
+2. The first CI shape (three jobs in `platform/ops/ci/oss-ci.yml` wired via `include: - local:`) failed pipeline creation instantly on both push and MR-event pipelines (zero jobs, `yaml_errors: null`) while the base config ran green. The jobs were inlined into `.gitlab-ci.yml` — the exact inline pattern MR !3 proved green on this project — and exotic constructs stripped; the follow-up commit records the change.
 
 ## 4. Compose overlay design (E1 tooling, W0 proves config only)
 
