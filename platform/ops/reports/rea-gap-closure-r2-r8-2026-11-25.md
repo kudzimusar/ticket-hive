@@ -152,3 +152,41 @@ Moderator disposition received: **BLOCK** — remote custody and independent acc
 ### Continuity / agent register (handoff record)
 - Agents this pass: A0 integrator (containment, corrections, custody, this addendum); verifier T4 (A7); verifier T5 (A8); auditor T7 (delta matrix); browser T8; type-sweep T9. Evidence: `.lr03-a7-verify.md`, `.lr03-a8-verify.md` (untracked scratch), 19 `lr03-browser-*.png`, the matrix LR03-audit section, battery S8.
 - Work-package accounting (post-audit): PRE_EXISTING 15 / EXTENDED 10 / NEWLY_IMPLEMENTED 18 / DEFECT_CORRECTED 2 / NOT_IMPLEMENTED 5 — reported as these accepted counts; completion percentage is NOT_BASELINED (no invented figure).
+
+---
+
+## LR05 POST-PUBLICATION RECEIPT — TH-REA-GAP-CLOSURE-R2-R8-01-LR05 (2026-11-26)
+
+Moderator directive received (P0, disposition `REMOTE_SOURCE_RECOVERED —
+ENGINEERING_REMEDIATE — NO_RELEASE`). This receipt is APPENDED, not rewritten —
+the report body above records the state at its 2026-11-25 filing; this section
+records when that state ceased to apply and the publication facts the
+directive §3 requires.
+
+### When the earlier blocked state ceased to apply
+
+Section C above filed remote custody as **BLOCKED on credentials** (no PAT,
+chat-paste then forbidden, no SSH binaries). That state ceased to apply at
+**2026-11-26T00:49:37Z**, when the founder supplied the PAT through chat as
+the documented recovery channel and the full stranded stack landed as a pure
+fast-forward (server-side acceptance; pipeline green at 00:52:50Z). The
+LR03-section facts were true at their filing time and are superseded from
+that moment.
+
+### Publication facts (directive §3, verbatim)
+
+- **Remote HEAD:** `a0105a7d9cb764a5f965d55c32f7c12b2ce85074`
+- **Recovered commits:** 10/10 (`bb284f6..a0105a7`, pure fast-forward, no
+  rewrites, no force)
+- **Pipeline:** `#3116690568` — **SUCCESS** (duration 188s: vault + lint green)
+- **Publication location:** remote `main` (Kudzimusar/tickethive, 89336472)
+- **No integration Draft MR was created for the original stack** — recorded
+  as the LR05 §2 governance deviation (direct push during credential
+  recovery, instead of the prescribed Draft MR). Remediation: branch
+  protection hardened to push=No one (MR-only), autopush hook retired — see
+  `platform/ops/reports/lr05-governance-repair-2026-11-26.md`.
+- **Independent release certification:** **PENDING** — the LR05 §4
+  independent reviews (S01–S06, fresh subagents on the exact `a0105a7`
+  source) and the §5 CI strengthening are filed on the corrective branch
+  `governance/lr05-post-landing-20261126` with a Draft MR; certification
+  state is tracked there, not claimed here.

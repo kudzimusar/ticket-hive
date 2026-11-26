@@ -1,10 +1,15 @@
 # TicketHive mirror CI — "everything saved and working on GitLab" (founder
-# word 2026-11-25). Two honest stages:
-#   vault — the R7 evidence vault travels with the code, verified by content
-#   lint  — the app lints green on the mirror
-# The engine drill battery stays in the sandbox rig (it runs against the live
-# engine DB, which is deliberately NOT in git — the UID hardening fix). CI is
-# the mirror's heartbeat, not a second gate review.
+# word 2026-11-25). LR05 (2026-11-26) strengthened the ladder: the vault and
+# lint stages are UNCHANGED; the test stage now carries the LR05 §5
+# non-production check set — TypeScript (root + engine), the independent
+# negative-test battery (S01–S06, isolated /tmp fixtures, never the live
+# data), the artifact-leak and strict secret scans (these FAIL, unlike the
+# allow_failure SAST/Secret-Detection templates), and a production
+# compilation job (the sandbox forbids `next build` locally — CI is the
+# suitable environment the directive names). The engine drill battery stays
+# in the sandbox rig (it runs against the live engine DB, which is
+# deliberately NOT in git — the UID hardening fix); the tests/ battery uses
+# isolated ENGINE_DB_PATH fixtures instead.
 #
 # Founder's project settings honored (2026-11-23): SAST + Secret Detection
 # were enabled at project creation — carried here as include templates.
@@ -12,7 +17,7 @@ include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
 
-stages: [vault, lint, test]
+stages: [vault, lint, test, build]
 
 vault:
   stage: vault
@@ -33,3 +38,62 @@ lint:
     # Mirror installs must match the checked-in bun.lock; do not silently resolve drift.
     - bun install --frozen-lockfile
     - bun run lint
+
+# LR05 §5: TypeScript — root and engine (root tsc excludes mini-services;
+# the engine carries its own tsconfig — both must be clean).
+typecheck:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - bunx tsc --noEmit
+    - cd mini-services/engine-core && bunx tsc --noEmit
+
+# LR05 §4/§5: the independent negative-test battery (S01–S06) + harness
+# probe. One file = one process = one fresh ENGINE_DB_PATH fixture in /tmp
+# (never the live data dir, never port 3021). The engine has no npm deps —
+# no install needed.
+engine-tests:
+  stage: test
+  image: oven/bun:1
+  script:
+    - bash platform/ops/ci/engine-tests.sh
+
+# LR03 §3 (carried): no preservation artifacts tracked or web-served.
+artifact-leak:
+  stage: test
+  image: alpine:3.20
+  script:
+    - apk add --no-cache bash
+    - bash platform/ops/ci/artifact-leak-check.sh
+
+# LR05 §5: strict secret scan — FAILS on credential-shaped literals in the
+# tree or branch delta (the SAST/Secret-Detection templates allow_failure).
+secret-scan:
+  stage: test
+  image: alpine:3.20
+  script:
+    - apk add --no-cache bash
+    - bash platform/ops/ci/secret-scan.sh
+
+# LR05 §5: production compilation in a suitable CI environment — the
+# sandbox's environment policy forbids `next build` locally (documented
+# honest limitation since LR03); the mirror is where that proof belongs.
+next-build:
+  stage: build
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+    ENGINE_DEMO_TOKENS: "0"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - bunx prisma generate
+    - bun run build
