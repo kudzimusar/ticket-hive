@@ -87,10 +87,18 @@ export function CatalogueWorkspace({
   onOpenDemoCandidate,
 }: CatalogueWorkspaceProps) {
   const [section, setSection] = useState<CatalogueSectionId>("overview");
+  /* integration (task 3-c): deep-link focus for the private-demo journey —
+   * the organizations drawer emits onOpenDemoCandidate; the workspace
+   * routes it to the Demo Studio section and focuses the candidate. */
+  const [demoFocus, setDemoFocus] = useState<string | null>(null);
+  const openDemo = useCallback((c: { external_id: string; candidate_title: string }) => {
+    setSection("demo");
+    setDemoFocus(c.external_id);
+  }, []);
 
   const ctx = useMemo<CatalogueContextValue>(
-    () => ({ role, token, onToast, onOpenDemoCandidate }),
-    [role, token, onToast, onOpenDemoCandidate],
+    () => ({ role, token, onToast, onOpenDemoCandidate: openDemo }),
+    [role, token, onToast, openDemo],
   );
 
   const active = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
@@ -178,7 +186,9 @@ export function CatalogueWorkspace({
               {section === "intake" && <IntakeSection />}
               {section === "evidence" && <EvidenceSection />}
               {section === "outreach" && <OutreachSection />}
-              {section === "demo" && <DemoStudioSection />}
+              {section === "demo" && (
+                <DemoStudioSection focusExternalId={demoFocus} onFocusConsumed={() => setDemoFocus(null)} />
+              )}
             </div>
           </div>
         </div>

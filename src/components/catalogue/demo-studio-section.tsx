@@ -301,7 +301,17 @@ function DemoOverlay({
 /* the section                                                         */
 /* ------------------------------------------------------------------ */
 
-export function DemoStudioSection() {
+export interface DemoStudioSectionProps {
+  /** Host deep-link: open this candidate (READY only) once loaded. */
+  focusExternalId?: string | null;
+  /** Called after the focus request is consumed (opens or is skipped). */
+  onFocusConsumed?: () => void;
+}
+
+export function DemoStudioSection({
+  focusExternalId,
+  onFocusConsumed,
+}: DemoStudioSectionProps = {}) {
   const { role, token, onToast, onOpenDemoCandidate } = useCatalogue();
 
   const [candidates, setCandidates] = useState<DemoCandidate[] | null>(null);
@@ -421,6 +431,19 @@ export function DemoStudioSection() {
     },
     [enriched, onOpenDemoCandidate, role, token],
   );
+
+  /* host deep-link (task 3-c): when the workspace routes a focus request
+   * here, open the candidate (READY only) once the gallery has loaded;
+   * consume the request either way so it cannot re-trigger. */
+  useEffect(() => {
+    if (!focusExternalId) return;
+    const c = candidates?.find((x) => x.external_id === focusExternalId);
+    if (!c) return; // gallery still loading — effect re-runs when it arrives
+    if (c.demo_status === "READY" && openId !== c.external_id) {
+      openCandidate(c);
+    }
+    onFocusConsumed?.();
+  }, [focusExternalId, candidates, openId, openCandidate, onFocusConsumed]);
 
   const closeOverlay = useCallback(() => {
     setOpenId(null);

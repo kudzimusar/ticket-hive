@@ -59,6 +59,7 @@ import { ChannelsConsole } from "@/components/channels/channels-console";
 import { ResaleMarket } from "@/components/resale/resale-market";
 import { ClientsConsole } from "@/components/clients/clients-console";
 import { ApiConsole } from "@/components/apis/api-console";
+import { CatalogueWorkspace } from "@/components/catalogue/catalogue-workspace";
 import {
   BackOfHouseHome,
   StaffSignIn,
@@ -635,6 +636,12 @@ export function AppShell({
             {workTab === "gate" && <GateConsole />}
             {workTab === "promoter" && <PromoterConsole onOpenEvent={openEventFromWorkspace} />}
             {workTab === "clients" && <ClientsConsole />}
+            {workTab === "catalogue" && (
+              <CatalogueWorkspace
+                role={staffSession.role === "admin" ? "admin" : "staff"}
+                token={staffSession.token}
+              />
+            )}
             {workTab === "apis" && <ApiConsole />}
             {workTab === "channels" && <ChannelsConsole onViewPasses={openPassesFromWorkspace} />}
             {workTab === "console" && <TrackAConsole />}

@@ -33,7 +33,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertCircle, ArrowRight, Building2, Hexagon, Loader2, Lock,
+  AlertCircle, ArrowRight, Building2, Hexagon, Library, Loader2, Lock,
   Megaphone, MessageCircle, RadioTower, ScanLine, ShieldCheck, Webhook,
 } from "lucide-react";
 
@@ -87,7 +87,7 @@ export function clearStaffSession() {
 
 /* ---------------- workspace tab catalog ---------------- */
 
-export type WorkspaceTab = "home" | "gate" | "promoter" | "clients" | "apis" | "channels" | "console";
+export type WorkspaceTab = "home" | "gate" | "promoter" | "clients" | "catalogue" | "apis" | "channels" | "console";
 
 /** Which destinations a role may open. The engine's REQUIRED_ROLE matrix is
  * the authority — this only mirrors it for the nav (gate/staff ≥ promoter;
@@ -97,6 +97,7 @@ export const WORKSPACE_TABS: { id: WorkspaceTab; label: string; icon: React.Reac
   { id: "gate", label: "Gate ops", icon: <ScanLine className="h-4 w-4" aria-hidden />, roles: ["staff", "admin"] },
   { id: "promoter", label: "Promoter", icon: <Megaphone className="h-4 w-4" aria-hidden />, roles: ["promoter", "staff", "admin"] },
   { id: "clients", label: "Clients", icon: <Building2 className="h-4 w-4" aria-hidden />, roles: ["staff", "admin"] },
+  { id: "catalogue", label: "Catalogue", icon: <Library className="h-4 w-4" aria-hidden />, roles: ["staff", "admin"] },
   { id: "apis", label: "APIs", icon: <Webhook className="h-4 w-4" aria-hidden />, roles: ["staff", "admin"] },
   { id: "channels", label: "Channels", icon: <MessageCircle className="h-4 w-4" aria-hidden />, roles: ["staff", "admin"] },
   { id: "console", label: "Track A console", icon: <Hexagon className="h-4 w-4" aria-hidden />, roles: ["admin"] },
