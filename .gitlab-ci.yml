@@ -51,6 +51,7 @@ typecheck:
       paths: [.bun-cache]
   script:
     - bun install --frozen-lockfile
+    - bunx prisma generate
     - bunx tsc --noEmit
     - cd mini-services/engine-core && bunx tsc --noEmit
 

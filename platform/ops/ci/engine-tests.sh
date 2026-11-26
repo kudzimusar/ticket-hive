@@ -6,14 +6,27 @@
 # which would share one engine across files). Exit 0 = all files green.
 # The live rig is never touched: fixtures live in /tmp, ports are 3022/3024
 # class, never 3021 (see each file's harness header).
+#
+# CI note: the oven/bun image carries no git binary — the repo root comes
+# from CI_PROJECT_DIR when set (GitLab runners) and falls back to
+# git rev-parse locally (sandbox rig).
 set -uo pipefail
-cd "$(git rev-parse --show-toplevel)/mini-services/engine-core" || exit 2
+ROOT="${CI_PROJECT_DIR:-}"
+if [ -z "$ROOT" ]; then
+  ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || true
+fi
+[ -n "$ROOT" ] || { echo "engine-tests: no repo root (CI_PROJECT_DIR unset and git unavailable)"; exit 2; }
+cd "$ROOT/mini-services/engine-core" || exit 2
+
+# belt-and-braces per-file timeout (coreutils present locally; optional in CI)
+TIMEOUT_BIN="$(command -v timeout 2>/dev/null || true)"
+run_one() { if [ -n "$TIMEOUT_BIN" ]; then "$TIMEOUT_BIN" 180 bun test "$1"; else bun test "$1"; fi; }
 
 pass=0; fail=0; failed_files=()
 for f in tests/*.test.ts; do
   [ -e "$f" ] || continue
   echo "── $f"
-  if timeout 180 bun test "$f" > /tmp/engine-test-out.log 2>&1; then
+  if run_one "$f" > /tmp/engine-test-out.log 2>&1; then
     pass=$((pass + 1))
     grep -E "^ *[0-9]+ (pass|fail)" /tmp/engine-test-out.log | tail -2 | sed 's/^/   /'
   else
