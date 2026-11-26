@@ -94,6 +94,8 @@ Requested on integration HEAD 48fb503 via a fresh-context reviewer (Task 5-a). *
 
 **Re-review requested on the remediated HEAD.**
 
+**ROUND 2 — DISPOSITION: ACCEPT** (Independent Reviewer, Task 5-a round 2, reviewed at d2aaced). All five findings verified fixed by independent inspection + live probes; the honest find independently confirmed against a0105a7 (the contradictory pair pre-existed on main); the reviewer's own full battery run: **20/20 PASS** (D1–D4, CD1, FD1, S6–S8, GA1, P2W1, P2R1, P2KE1, P2NG1, P2GH1, P2G1, P2C1, P2M1, P2V1, CAT1 — run_bf2bc2e49f0c among the filed rows); lint clean, tsc 0 errors. Reviewer's sole observation (no action required): anonymous detail views are fail-closed by design — the admin operator class applies to transactions, admins use the catalog/ops surfaces.
+
 ## 9. Release control
 
 Main merge: **HELD** · Production deployment: **HELD** · Real event publication: **HELD** (publication path exists but no record is authorized) · Payment/provider activation: **HELD** · Production database migrations: **HELD** (additive migrations proven on the live engine DB + designed for fresh boot) · Billing changes: **HELD**.
