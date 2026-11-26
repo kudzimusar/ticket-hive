@@ -26,6 +26,13 @@ environments:
   production:
     allowed: false
     requires: separate_release_go
+agent_access:
+  plane: build_time_only
+  state: invitations_not_issued
+  gitlab_role: minimum_required
+  allowed_mcp_servers: []
+  runtime_token_reuse: false
+  owner_action: invite_agent_to_approved_workspace_and_tools
 integrations:
   - id: gitlab_ci
     phase: P0
