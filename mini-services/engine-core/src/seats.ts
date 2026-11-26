@@ -27,7 +27,7 @@
 import { db, now } from "./db";
 // task 2-a (Agent C): publication visibility — the seat map is a public
 // consumer (directive §7.2); unpublished events expose no map.
-import { publicEventVisible } from "./catalog/publication";
+import { commerceEventVisible } from "./catalog/publication";
 
 export class SeatsError extends Error {
   constructor(
@@ -83,9 +83,9 @@ export function seatMapForEvent(slugOrId: string): {
   const event = db.query("SELECT id, slug, status, publication_status FROM events WHERE slug = ? OR id = ?").get(slugOrId, slugOrId) as
     | { id: string; slug: string; status: string; publication_status: string | null }
     | undefined;
-  // task 2-a: no seat-level map for any event that is not on the public
-  // catalog — the route answers the same 404 it always did for unmapped events.
-  if (!event || !publicEventVisible(event)) return null;
+  // task 2-a + remediation (5-a): the commerce predicate — public catalog or
+  // DRILL sandbox; staged/unpublished expose no map (404 as unmapped).
+  if (!event || !commerceEventVisible(event)) return null;
   const seats = db
     .query(
       `SELECT s.id, s.section, s.row_label, s.seat_num, s.status, s.tier_id,

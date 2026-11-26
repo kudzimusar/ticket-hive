@@ -15,7 +15,7 @@ import { db, inventoryIntegrity, now, PORT } from "./db";
 // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the canonical
 // publication-visibility predicate (directive §7.2) — every public event
 // consumer below asserts it server-side.
-import { PUBLIC_EVENT_SQL, publicEventVisible, backfillEventsPublication } from "./catalog/publication";
+import { PUBLIC_EVENT_SQL, commerceEventVisible, backfillEventsPublication } from "./catalog/publication";
 import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
@@ -323,9 +323,11 @@ route("GET", "/api/events", ({ url }) => {
 route("GET", "/api/events/:slug", ({ params }) => {
   const slug = params.slug;
   const row = db.query("SELECT * FROM events WHERE slug = ?").get(slug) as any;
-  // task 2-a (directive §7.2): unpublished/staged events are invisible at the
-  // detail surface too — same 404 as a missing slug, no existence oracle.
-  if (!row || !publicEventVisible(row)) return err("NOT_FOUND", "event not found", 404);
+  // task 2-a + remediation (5-a): unpublished/STAGED events are invisible at
+  // the detail surface — same 404 as a missing slug, no existence oracle.
+  // DRILL fixtures (the sandbox rehearsal class) remain viewable here exactly
+  // as before R2; every public LIST keeps excluding them.
+  if (!row || !commerceEventVisible(row)) return err("NOT_FOUND", "event not found", 404);
   const zones = db.query("SELECT * FROM zones WHERE event_id = ?").all(row.id) as any[];
   const evt = publicEvent(row);
   let venueMap: unknown = null;
@@ -366,9 +368,9 @@ route("GET", "/api/captcha", () => {
 
 route("POST", "/api/pricing/preview", ({ body, user }) => {
   const event = db.query("SELECT * FROM events WHERE slug = ? OR id = ?").get(body?.slug ?? body?.event_id, body?.slug ?? body?.event_id) as any;
-  // task 2-a: pricing is a public consumer — the event must be visible
-  // (directive §7.2) before any quote is shown.
-  if (!event || !publicEventVisible(event)) return err("NOT_FOUND", "event not found", 404);
+  // task 2-a + remediation (5-a): pricing follows the same commerce predicate
+  // as detail — public catalog + DRILL sandbox; staged/unpublished 404.
+  if (!event || !commerceEventVisible(event)) return err("NOT_FOUND", "event not found", 404);
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
   if (!tier) return err("NOT_FOUND", "tier not found", 404);
   const railId = (body.rail ?? railsForMarket(event.market)[0].id) as RailId;

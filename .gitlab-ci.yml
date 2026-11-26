@@ -33,3 +33,20 @@ lint:
     # Mirror installs must match the checked-in bun.lock; do not silently resolve drift.
     - bun install --frozen-lockfile
     - bun run lint
+
+# TH-CATALOG-INGEST-UX-01-LR01-R2: the hermetic catalogue intake checks ride CI
+# (review 5-a remediation item 4). intake-verify is fully self-contained —
+# it parses the committed fixture (xlsx + csv) and asserts the parser contract
+# (row counts, dedup, neutralization, precision, market rules); no live
+# engine or DB is needed.
+catalog-intake:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - cd mini-services/engine-core && bun install --frozen-lockfile && bun src/catalog/intake-verify.ts

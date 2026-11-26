@@ -40,7 +40,7 @@ import type { SQLQueryBindings } from "bun:sqlite";
 import { db, now } from "./db";
 // task 2-a (Agent C): publication visibility — the conversational browse
 // feed is a public consumer (directive §7.2 “channels and downstream feeds”).
-import { PUBLIC_EVENT_SQL, publicEventVisible } from "./catalog/publication";
+import { PUBLIC_EVENT_SQL, commerceEventVisible } from "./catalog/publication";
 import type { AuthUser } from "./auth";
 import { createOrder, holdSeats, startPayment, orderView, admitQueue } from "./order-core";
 import { sandboxPay } from "./rails";
@@ -440,14 +440,14 @@ export function converse(channel: Channel, phone: string, inbound: string, opts:
   // global commands
   // deep link first (production pattern: wa.me links and posters say "send
   // BUY <event> to +263 …") — it jumps straight past browse to the event's
-  // tier menu. task 2-a: publication visibility now gates this path too —
-  // hidden DRILL fixtures used to be reachable ONLY here; with DRILL backfilled
-  // to UNPUBLISHED the deep link serves the same public discovery truth as
-  // browse (directive §7.2), and ordering is refused downstream regardless.
+  // tier menu. task 2-a + remediation (5-a): the deep-link lookup follows the
+  // commerce predicate — public catalog + DRILL sandbox fixtures (the P2W1
+  // conversational journeys rehearse against sandbox events); browse lists
+  // stay strictly PUBLIC_EVENT_SQL. Staged/unpublished are not found.
   const deep = /^buy\s+([\w-]+)\s*$/i.exec(text);
   if (deep) {
     const ev = db.query("SELECT * FROM events WHERE slug = ?").get(deep[1]) as any;
-    if (!ev || !publicEventVisible(ev)) {
+    if (!ev || !commerceEventVisible(ev)) {
       say(`I couldn't find an event called "${deep[1]}" — reply MENU to browse what's live.`);
       return { session_id: session.id, replies: out, end: false };
     }

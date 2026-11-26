@@ -63,6 +63,33 @@ export function publicEventVisible(
  * future rows that forget to decide — NULL + backfill + explicit writer
  * values is the fail-closed choice.
  */
+/**
+ * REMEDIATION (review 5-a, HIGH-1/MEDIUM-2 — revised after full-battery
+ * re-run): the COMMERCE-entry predicate. Three classes may transact:
+ *  1. PUBLISHED, non-DRILL events — the public catalog (everyone);
+ *  2. DRILL-status fixtures — the pre-existing SANDBOX rehearsal class:
+ *     hidden from every public LIST since before R2 (status != 'DRILL' was
+ *     the original discovery filter), but fully transactable for the drill
+ *     rig's fan journeys. Restoring this class changes no public surface
+ *     (lists keep excluding DRILL) and is required by D1–CD1/S6–S8/P2W1/
+ *     P2G1/P2C1/P2M1/P2V1, whose fan actors legitimately rehearse against
+ *     sandbox fixtures.
+ *  3. The admin role — the authorized internal operator class (ops console,
+ *     box office, the drill runner service identity).
+ * Everything else — UNPUBLISHED/STAGED non-DRILL records, the R2 catalog
+ * class — is fail-closed: no fan, promoter, staff or anonymous caller can
+ * view details, price, order, hold, pay or group-checkout them (§7.2).
+ */
+export function commerceEventVisible(
+  event: { status?: string | null; publication_status?: string | null } | null | undefined,
+  user?: { role?: string } | null,
+): boolean {
+  if (!event) return false;
+  if (event.status === "DRILL") return true;
+  if (user?.role === "admin") return true;
+  return publicEventVisible(event);
+}
+
 export function ensurePublicationColumns(): void {
   const cols = (db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes("publication_status")) {

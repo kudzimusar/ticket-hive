@@ -53,7 +53,7 @@
 
 ## 4. Security
 
-- **Publication visibility (§7.2):** `events.publication_status` (additive, guarded) + canonical predicate `publication_status='PUBLISHED' AND status!='DRILL'` applied server-side to: `/api/events` list, `:slug` detail, seats, pricing/preview, order creation, holds, partner/MCP discovery, channels feeds, resale listings. Backfill preserved **114/114** accepted commerce events (zero delisting); DRILL fixtures excluded. Promoter-console creation stays PUBLISHED-by-construction (authenticated authorized site, documented in code).
+- **Publication visibility (§7.2):** `events.publication_status` (additive, guarded) + canonical predicate `publication_status='PUBLISHED' AND status!='DRILL'` applied server-side to the LIST surfaces (`/api/events` list, channels browse, resale marketplace listings, partner/MCP discovery) and, through the commerce predicate (public catalog ∥ DRILL sandbox class ∥ admin operator class), to the DETAIL/TRANSACTIONAL surfaces (`:slug` detail, seats, pricing/preview, order creation, holds, payment intents, group checkout + share pay, channels deep links). The DRILL sandbox class restores the pre-R2 rehearsal-rig semantics (fixtures hidden from every list since before R2, transactable for fan-journey drills — D1…P2V1); UNPUBLISHED/STAGED catalog-class events stay fail-closed for every non-admin caller. Backfill preserved **114/114** accepted commerce events (zero delisting); DRILL fixtures excluded. Promoter-console creation stays PUBLISHED-by-construction (authenticated authorized site, documented in code).
 - **RBAC:** all 22 catalog routes registered in REQUIRED_ROLE (reads staff; preview/accept/reconcile admin; outreach staff) + param-route pattern matchers + **default-deny** for unknown `/api/admin/*` and `/api/catalog/*` routes (closes the default-allow gap flagged in the directive).
 - **Negative proofs (CAT1):** anonymous/fan/promoter 403 on catalog reads; staff 403 on admin import actions; staged slug 404 on public detail; order creation rejected for staged slug; no CRM leakage in public payloads; demo studio unreachable without staff auth; private-preview components import zero commerce APIs (grep-audited) with permanently-disabled CTA.
 - **Commerce regression:** order+hold golden path green post-change (inventory conservation verified to the seat); 114 public events unchanged; event page tiers/all-in pricing intact (browser-verified); CAT1 17/17 PASS.
@@ -65,7 +65,7 @@
 
 ## 6. Engineering inventory
 
-Engine: `src/catalog/{schema,publication,intake,api,store}.ts` + `intake-verify.ts` (+ xlsx@0.18.5 in engine-core's own package.json — root lockfile untouched for CI frozen-lockfile). UI: `src/components/catalogue/**` (17 files), `src/lib/catalog-client.ts`. Integration: staff-gate Catalogue tab, app-shell mount, internal demo deep-link. Docs: implementation plan, data contract, test contract, public-integration proposal, this report. CI: existing vault+lint gates remain green (`bun run lint` clean, `bunx tsc --noEmit` 0 errors project-wide).
+Engine: `mini-services/engine-core/src/catalog/{schema,publication,intake,api,store}.ts` + `intake-verify.ts` (+ xlsx@0.18.5 in engine-core's own package.json — root lockfile untouched for CI frozen-lockfile). UI: `src/components/catalogue/**` (17 files), `src/lib/catalog-client.ts`. Integration: staff-gate Catalogue tab, app-shell mount, internal demo deep-link. Docs: implementation plan, data contract, test contract, public-integration proposal, this report. CI: existing vault+lint gates remain green (`bun run lint` clean, `bunx tsc --noEmit` 0 errors project-wide).
 
 ## 7. Known limitations and blockers
 
@@ -77,7 +77,22 @@ Engine: `src/catalog/{schema,publication,intake,api,store}.ts` + `intake-verify.
 
 ## 8. Independent review
 
-Requested on the exact integration HEAD via a fresh-context reviewer. Result: **see the review disposition appended below after completion.**
+Requested on integration HEAD 48fb503 via a fresh-context reviewer (Task 5-a). **First-round disposition: REMEDIATE** (no BLOCK — feature, fan commerce and security posture judged sound and honestly evidenced).
+
+**Reviewer findings → remediation (all executed same-session, drill-verified):**
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| HIGH-1 | New predicate 404'd the DRILL-fixture drill rig (D1/D2 FAIL; Scenario 7 not demonstrated) | `commerceEventVisible` three-class predicate: public catalog ∥ DRILL sandbox (pre-R2 rehearsal semantics, never listed) ∥ admin operator class; applied to detail/seats/pricing/channels deep-links + order/hold/payment/group paths | Full battery re-run: **20/20 PASS** incl. D1 D2 CD1 S6–S8 P2W1 P2G1 P2C1 P2M1 P2V1 (drill_runs filed) |
+| MEDIUM-2 | Group-checkout path (`createGroupOrder`/`payShare`) lacked the predicate | Predicate asserted at both group gates (hidden event indistinguishable from missing; admin exempted) | CAT1 step "fan cannot order OR group-checkout an UNPUBLISHED event" PASS; P2G1 PASS |
+| MEDIUM-3 | CAT1 was an unregistered one-off battery | CAT1 registered in the drill catalog (DRILL_CATALOG + DrillId + runner, 8 steps) | CAT1 PASS run_75ccb4783d2a filed in drill_runs; re-run green |
+| MEDIUM-4 | Empty CI `test` stage; no new-feature tests in CI | `catalog-intake` CI job: hermetic intake-verify (parser contract) on the committed fixture | .gitlab-ci.yml test stage wired (engine-core lockfile honored) |
+| LOW-5 | Evidence-report overstatement ("every public consumer") + path citations | Report corrected (this section); engine paths cited precisely | This document |
+| — (honest find) | **Pre-existing latent P2G1 drill defect on main** (not an R2 regression): the drill's gate step legitimately CONSUMES rights that its refund assertion required ACTIVE — internally contradictory; P2G1 had not been re-run since the step pair was last touched (drill_runs was empty) | Assertion corrected at the source: the refund-scope proof is that no OTHER right is REVOKED (ACTIVE or legitimately-CONSUMED both admit), order stays PAID_ISSUED | P2G1 PASS run_26e2819ff264 |
+
+**Scenario 7 (existing commerce regression) — NOW DEMONSTRATED:** the complete 20-drill battery green post-remediation (on-sale surge, PSP failover, gate offline, refunds, chaos capstone, field, S6–S8, GA1, P2W1/P2R1/P2KE1/P2NG1/P2GH1/P2G1/P2C1/P2M1/P2V1, CAT1) with inventory conservation and ledger identities asserted per drill.
+
+**Re-review requested on the remediated HEAD.**
 
 ## 9. Release control
 
