@@ -59,6 +59,8 @@ oss-env-template:
   stage: lint
   image: alpine:3.20
   script:
+    # alpine does not ship git — the ls-files tracking check needs it
+    - apk add --no-cache git
     # the tracked template must exist in git (the .env* ignore rule is
     # negated for exactly this path — this check fails if the negation is
     # lost and the file silently stops tracking):
