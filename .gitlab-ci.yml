@@ -69,7 +69,7 @@ oss-env-template:
       if grep -nEi '(sk_live_[A-Za-z0-9]+|whsec_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|xox[baprs]-|-----BEGIN (RSA|EC|OPENSSH|PGP) PRIVATE KEY)' platform/ops/environments/.env.oss.example; then
         echo "FAIL: real-looking secret in .env.oss.example"; exit 1
       fi
-    - grep -q '^TH_PARTNER_WEBHOOK_PROVIDER=disabled$' platform/ops/environments/.env.oss.example
+    - 'grep -Eq "^TH_PARTNER_WEBHOOK_PROVIDER=disabled([[:space:]]|$)" platform/ops/environments/.env.oss.example'
     - echo "env template OK - placeholders only, provider seam defaults disabled"
 
 oss-compose-config:
