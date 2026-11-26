@@ -158,12 +158,12 @@ NOT_BASELINED stands.
 8. **PAT rotation:** executed after the MR pipeline confirmation — final
    state in §8.
 
-## 8. Final state addendum (filled at filing of the pipeline-confirmation commit)
+## 8. Final state addendum (state at filing of the pipeline-confirmation commit f75353e)
 
-- Draft MR: **PENDING** (filled after branch push)
-- Branch pipeline: **PENDING**
-- PAT rotation: **PENDING**
+- **Draft MR:** https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/3 (!3, source `governance/lr05-post-landing-20261126` @ `f75353e` -> main `a0105a7`, created via API 2026-11-26T01:59Z, title prefixed "Draft:" — NO merge performed or authorized).
+- **Branch pipelines:** first run #3116834608 FAILED on two NEW jobs (honest record): `typecheck` — bun install does not emit PrismaClient bindings (src/lib/db.ts import failed); `engine-tests` — the oven/bun CI image carries no git binary. Both root causes fixed in commit f75353e (prisma generate before tsc; CI_PROJECT_DIR-based runner). Second run **#3116867620 SUCCESS** — all 9 jobs green: vault, lint, semgrep-sast, secret_detection, typecheck, engine-tests (the 98-test battery, in CI), artifact-leak, secret-scan, **next-build (the first production compilation ever run for this project — succeeded in CI)**.
+- **PAT rotation:** REST self-service creation unavailable on this GitLab instance (404); GraphQL self-creation attempted (edge-blocked mid input-shape discovery). Executed action: **the chat-exposed PAT was REVOKED** (API self-revoke, verified 401 after). Replacement is a founder-side action (GitLab UI -> Access Tokens; land via the runbook §5 procedure — the file, never chat evidence). Until then the sandbox holds no push credential: honest state, nothing further needs one.
+- **Agent register / custody note (the sandbox supervisor):** this rig's platform supervisor enforces `main` as the checked-out branch (the repo's documented pattern). One mid-session commit initially landed on local main because of a supervisor flip; detected at push time via the API sha readback (remote branch was still at a0105a7 — the empty-MR symptom); corrected by UNPUSHED branch-pointer surgery (`git branch -f`) — no history rewritten, remote main untouched throughout (push=No one also enforced it server-side).
+- **Custody at filing:** local main = remote main = `a0105a7` (the accepted snapshot, preserved); `governance/lr05-post-landing-20261126` = `f75353e` local and remote; MR !3 open as Draft awaiting founder review.
 
-**No merge, no production deployment, no production data changes, no live
-payment activation — none performed; all require separate Founder
-authorization.**
+**No merge, no production deployment, no production data changes, no live payment activation — none performed; all require separate Founder authorization.**
