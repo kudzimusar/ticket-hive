@@ -17,6 +17,10 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { db, now, PORT } from "./db";
+// task 2-a (Agent C): publication visibility — partner/MCP discovery is a
+// public consumer (directive §7.2); the same canonical predicate as the fan
+// surfaces gates what partners and AI agents can see.
+import { PUBLIC_EVENT_SQL, publicEventVisible } from "./catalog/publication";
 import { quote, railsForMarket, type Market } from "./pricing";
 
 /* ---------------- partner API keys (B17 "policy now") ---------------- */
@@ -299,7 +303,9 @@ export function mcpToolExecute(name: string, args: Record<string, unknown>): { o
   if (name === "search_events") {
     const q = String(args.q ?? "").trim().toLowerCase();
     const market = ["ZW", "ZA", "KE", "NG", "GH"].includes(String(args.market)) ? String(args.market) : null;
-    let rows = db.query("SELECT * FROM events WHERE status != 'DRILL' ORDER BY starts_at").all() as any[];
+    // task 2-a: PUBLIC_EVENT_SQL (was: bare status != 'DRILL') — partner/MCP
+    // discovery lists only published, non-DRILL events.
+    let rows = db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL} ORDER BY starts_at`).all() as any[];
     if (market) rows = rows.filter((r) => r.market === market);
     if (q) rows = rows.filter((r) => `${r.title} ${r.city} ${r.category} ${r.organizer} ${r.venue}`.toLowerCase().includes(q));
     return { ok: true, result: { count: rows.length, events: rows.slice(0, 8).map(compactEvent) } };
@@ -307,13 +313,15 @@ export function mcpToolExecute(name: string, args: Record<string, unknown>): { o
   if (name === "get_event") {
     const slug = String(args.slug ?? "");
     const row = db.query("SELECT * FROM events WHERE slug = ?").get(slug) as any;
-    if (!row || row.status === "DRILL") return { ok: false, message: `event '${slug}' not found in the live catalog` };
+    // task 2-a: canonical predicate replaces the DRILL-only check.
+    if (!row || !publicEventVisible(row)) return { ok: false, message: `event '${slug}' not found in the live catalog` };
     return { ok: true, result: compactEvent(row) };
   }
   if (name === "preview_pricing") {
     const slug = String(args.slug ?? "");
     const row = db.query("SELECT * FROM events WHERE slug = ?").get(slug) as any;
-    if (!row || row.status === "DRILL") return { ok: false, message: `event '${slug}' not found in the live catalog` };
+    // task 2-a: canonical predicate replaces the DRILL-only check.
+    if (!row || !publicEventVisible(row)) return { ok: false, message: `event '${slug}' not found in the live catalog` };
     const qty = Math.max(1, Math.min(10, Math.floor(Number(args.qty ?? 1))));
     const tierName = String(args.tier ?? "").trim().toLowerCase();
     const tiers = db.query("SELECT * FROM tiers WHERE event_id = ? ORDER BY price_minor").all(row.id) as any[];

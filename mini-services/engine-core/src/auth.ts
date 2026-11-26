@@ -132,10 +132,78 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   // the latest run + its filed pack are staff-readable (followup is reading).
   "POST /api/runway/artifacts/run": "admin",
   "GET /api/runway/artifacts/latest": "staff",
+  // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalogue
+  // workstream's routes — fail-closed by default (see the DEFAULT-DENY note
+  // in checkRole) with these explicit grants. Reads are staff (the
+  // back-of-house intelligence surfaces: research, CRM, staged editions,
+  // evidence — never public); EXECUTE-class import actions (preview creates
+  // a run row, accept/reconcile move research rows into linked domain state)
+  // are admin; outreach logging is staff. Param routes use the REGISTERED
+  // pattern form (":id") — checkRole matches concrete request paths against
+  // those patterns (fetch() builds guardKeys from concrete paths).
+  "GET /api/catalog/overview": "staff",
+  "GET /api/catalog/organizations": "staff",
+  "GET /api/catalog/organizations/:id": "staff",
+  "GET /api/catalog/series": "staff",
+  "GET /api/catalog/series/:id": "staff",
+  "GET /api/catalog/editions": "staff",
+  "GET /api/catalog/venues": "staff",
+  "GET /api/catalog/venues/:id": "staff",
+  "GET /api/catalog/imports": "staff",
+  "GET /api/catalog/imports/:id": "staff",
+  "GET /api/catalog/imports/:id/rows": "staff",
+  "GET /api/catalog/ocr": "staff",
+  "GET /api/catalog/sources": "staff",
+  "GET /api/catalog/research-queue": "staff",
+  "GET /api/catalog/outreach": "staff",
+  "GET /api/catalog/rights": "staff",
+  "GET /api/catalog/demo/candidates": "staff",
+  "GET /api/catalog/demo/candidates/:id": "staff",
+  "POST /api/catalog/imports/preview": "admin",
+  "POST /api/catalog/imports/:id/accept": "admin",
+  "POST /api/catalog/imports/:id/reconcile": "admin",
+  "POST /api/catalog/outreach": "staff",
 };
 
+/** Param-route matchers precomputed from REQUIRED_ROLE: route() registers
+ * patterns with ":name" segments (e.g. "GET /api/catalog/imports/:id/rows")
+ * while fetch() builds guardKeys from CONCRETE request paths — these bridge
+ * the two, so a registered param route guards by its pattern rather than
+ * passing open. No pre-existing REQUIRED_ROLE key contains ":", so this
+ * changes nothing for the existing matrix; it exists for the catalog family
+ * (and any future param route added the same way). */
+const PARAM_ROUTE_ROLES: { re: RegExp; role: Role }[] = Object.entries(REQUIRED_ROLE)
+  .filter(([key]) => key.includes("/:"))
+  .map(([key, role]) => {
+    const [method, path] = key.split(" ");
+    const pattern = path
+      .split("/")
+      .map((seg) => (seg.startsWith(":") ? "[^/]+" : seg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+      .join("/");
+    return { re: new RegExp(`^${method} ${pattern}$`), role };
+  });
+
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {
-  const required = REQUIRED_ROLE[routeKey];
-  if (!required) return { ok: true };
+  const required =
+    REQUIRED_ROLE[routeKey] ?? PARAM_ROUTE_ROLES.find((p) => p.re.test(routeKey))?.role;
+  if (!required) {
+    // DEFAULT-DENY (task 2-a, fail-closed — the directive §6-C gap): any
+    // /api/admin/* or /api/catalog/* route NOT registered in REQUIRED_ROLE
+    // requires admin instead of passing open. Unmapped routes there are
+    // exactly the unreviewed privileged surface the prior default-allow
+    // exposed (e.g. /api/admin/promo-metrics and /api/admin/group-metrics
+    // answered anonymously before this). Every OTHER unknown route keeps the
+    // existing public default-allow (fan endpoints, /api/events, /api/captcha,
+    // wallet device registrations, partner webhooks, /api/mcp …).
+    const path = routeKey.slice(routeKey.indexOf(" ") + 1);
+    if (path.startsWith("/api/admin/") || path.startsWith("/api/catalog/")) {
+      // "requires admin" in the matrix's own semantics: admins pass, every
+      // lesser role (and anonymous, whom fetch() casts to fan) is 403'd.
+      // (A literal ok:false here would lock admins out of unmapped admin
+      // routes — e.g. /api/admin/promo-metrics — breaking the admin console.)
+      return { ok: RANK[user.role] >= RANK.admin, required: "admin" };
+    }
+    return { ok: true };
+  }
   return { ok: RANK[user.role] >= RANK[required], required };
 }

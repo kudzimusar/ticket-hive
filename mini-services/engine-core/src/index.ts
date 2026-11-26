@@ -12,6 +12,10 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { db, inventoryIntegrity, now, PORT } from "./db";
+// TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the canonical
+// publication-visibility predicate (directive §7.2) — every public event
+// consumer below asserts it server-side.
+import { PUBLIC_EVENT_SQL, publicEventVisible, backfillEventsPublication } from "./catalog/publication";
 import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
@@ -306,8 +310,10 @@ route("GET", "/api/events", ({ url }) => {
   const city = url.searchParams.get("city");
   const category = url.searchParams.get("category");
   const q = url.searchParams.get("q")?.toLowerCase();
-  let rows = db.query("SELECT * FROM events ORDER BY starts_at").all() as any[];
-  rows = rows.filter((r) => r.status !== "DRILL"); // drill fixtures stay out of public discovery
+  // task 2-a: PUBLIC_EVENT_SQL replaces the bare status!='DRILL' filter —
+  // public discovery lists ONLY explicitly published, non-DRILL events
+  // (publication_status NULL fails closed; directive §7.2).
+  let rows = db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL} ORDER BY starts_at`).all() as any[];
   if (city) rows = rows.filter((r) => r.city === city);
   if (category) rows = rows.filter((r) => r.category === category);
   if (q) rows = rows.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(q));
@@ -317,7 +323,9 @@ route("GET", "/api/events", ({ url }) => {
 route("GET", "/api/events/:slug", ({ params }) => {
   const slug = params.slug;
   const row = db.query("SELECT * FROM events WHERE slug = ?").get(slug) as any;
-  if (!row) return err("NOT_FOUND", "event not found", 404);
+  // task 2-a (directive §7.2): unpublished/staged events are invisible at the
+  // detail surface too — same 404 as a missing slug, no existence oracle.
+  if (!row || !publicEventVisible(row)) return err("NOT_FOUND", "event not found", 404);
   const zones = db.query("SELECT * FROM zones WHERE event_id = ?").all(row.id) as any[];
   const evt = publicEvent(row);
   let venueMap: unknown = null;
@@ -358,7 +366,9 @@ route("GET", "/api/captcha", () => {
 
 route("POST", "/api/pricing/preview", ({ body, user }) => {
   const event = db.query("SELECT * FROM events WHERE slug = ? OR id = ?").get(body?.slug ?? body?.event_id, body?.slug ?? body?.event_id) as any;
-  if (!event) return err("NOT_FOUND", "event not found", 404);
+  // task 2-a: pricing is a public consumer — the event must be visible
+  // (directive §7.2) before any quote is shown.
+  if (!event || !publicEventVisible(event)) return err("NOT_FOUND", "event not found", 404);
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
   if (!tier) return err("NOT_FOUND", "tier not found", 404);
   const railId = (body.rail ?? railsForMarket(event.market)[0].id) as RailId;
@@ -1077,10 +1087,17 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
     })),
   };
   const tx = db.transaction(() => {
-    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, venue_map_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    // task 2-a (directive §7.2): promoter-console events are PUBLISHED at
+    // creation, authorized-by-construction — this route is the existing
+    // authenticated promoter self-service creation site (REQUIRED_ROLE
+    // "promoter"+), the exact class of site directive §7.1 names as the
+    // ONLY legitimate path into the commerce model. Catalog-imported records
+    // NEVER enter events in this task. Explicit values (not a column
+    // default) keep the fail-closed rule honest for every other writer.
+    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, venue_map_json, publication_status, published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, slug, title, String(body?.category ?? "music"), String(body?.city ?? (market === "ZW" ? "Harare" : "Johannesburg")), market, market,
        String(body?.venue ?? "TBA"), startsAt, String(body?.organizer ?? user?.name ?? "Promoter"),
-       String(body?.cover ?? "/brand/cat-music.png"), String(body?.description ?? ""), String(body?.currency ?? (market === "ZW" ? "USD" : "ZAR")), JSON.stringify(venueMap)]);
+       String(body?.cover ?? "/brand/cat-music.png"), String(body?.description ?? ""), String(body?.currency ?? (market === "ZW" ? "USD" : "ZAR")), JSON.stringify(venueMap), "PUBLISHED", now()]);
     // LR03 D1: the creating principal owns the venue-map surface from birth
     // (additive event_owners row — module-owned schema; db.ts stays frozen)
     db.run("INSERT OR IGNORE INTO event_owners (event_id, owner_id, owner_name, claimed_at) VALUES (?,?,?,?)", [id, user.id, user.name, now()]);
@@ -2034,6 +2051,10 @@ route("GET", "/api/ledger/replay", () => json({ balances: replay(), invariants: 
 
 route("POST", "/api/admin/reseed", () => {
   seed();
+  // task 2-a: a destructive reseed recreates the accepted commerce catalog
+  // with NULL publication_status — re-run the presence-guarded compatibility
+  // backfill (non-DRILL → PUBLISHED) so a reseed cannot delist the catalog.
+  backfillEventsPublication();
   return json({ reseeded: true });
 });
 
@@ -2892,6 +2913,11 @@ function normalizePath(path: string): string {
 }
 
 seedIfEmpty();
+// task 2-a: a FRESH database seeds its accepted commerce catalog AFTER db.ts's
+// module-load backfill already ran — re-run the presence-guarded compatibility
+// rule so fresh boots mark the seeded non-DRILL catalog PUBLISHED (zero
+// delisting). No-op on the live DB (no NULL publication_status rows remain).
+backfillEventsPublication();
 // P2-S7: the demo codes land idempotently on the LIVE events (no destructive
 // reseed — INSERT OR IGNORE on the UNIQUE code; fresh DBs get them here too)
 ensureDemoPromoCodes();

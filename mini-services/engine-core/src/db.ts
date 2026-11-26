@@ -6,6 +6,15 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { seedMarketEntries } from "./market-entries";
+// TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalog upstream
+// registry (14 research/CRM/staging tables, directive §7.1 — adjacent to the
+// commerce model, NEVER writing events/clients/orders) and the publication
+// visibility axis on events (directive §7.2). Both modules import { db }
+// from this module — the same circular-but-call-time pattern
+// market-entries.ts already uses; their migrations run below, after the full
+// base schema + every additive block above them.
+import { ensureCatalogSchema } from "./catalog/schema";
+import { ensureCatalogPublication } from "./catalog/publication";
 
 export const PORT = 3021;
 
@@ -1974,6 +1983,20 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   `);
   console.log("[migrate] schema v2.11 live: portal_sessions (client-scoped hashed bearers) + clients portal-code/brand columns (R8 — branded client portals, E19)");
 }
+
+/* ---- schema v3.0 — catalog R2 (TH-CATALOG-INGEST-UX-01-LR01-R2, task 2-a) ----
+ * The bounded upstream registry (catalog/schema.ts): 14 import/CRM/staging
+ * tables ADJACENT to the commerce model — imports write ZERO rows into
+ * events, tiers, zones, orders, holds, clients; linkage to commerce happens
+ * only at authorized creation sites (promoter self-service, admin accept).
+ * The publication axis (catalog/publication.ts) adds events.publication_status
+ * ('PUBLISHED'|'UNPUBLISHED'|'STAGED', fail-closed) + published_at, and runs
+ * the directive §7.2 zero-delisting compatibility backfill (non-DRILL →
+ * PUBLISHED, DRILL → UNPUBLISHED, presence-guarded on NULL). The sale axis
+ * (events.status) is untouched. Both are idempotent + additive: safe on the
+ * live engine DB, a fresh empty one, and every `bun --hot` reload. */
+ensureCatalogSchema();
+ensureCatalogPublication();
 
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
