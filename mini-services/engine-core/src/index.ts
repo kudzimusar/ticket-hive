@@ -17,6 +17,9 @@ import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
 import { appendEvent, checkInvariants, reconcile, reconcileDay, reconDays, fileReconRun, replay, splitsExactness } from "./ledger";
 import { issueRefund, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
+// TH-OSS-INTEGRATION-01-R2 W0: provider-mode seam (typed; "live" not
+// representable — see provider-mode.ts). Surfaced read-only in /api/health.
+import { PARTNER_WEBHOOK_PROVIDER, SEARCH_PROVIDER, MAIL_TRANSPORT, AI_PROVIDER, MAP_PROVIDER } from "./provider-mode";
 import {
   displayCode, displayFor, gateScan, issueRights, revocationSnapshot, revokeRight, offlineExpiresAt,
 } from "./pass";
@@ -2068,7 +2071,21 @@ route("POST", "/api/admin/refund", ({ body }) => {
 
 /* -- health -- */
 
-route("GET", "/api/health", () => json({ ok: true, service: "tickethive-engine-core", port: PORT, time: now() }));
+route("GET", "/api/health", () => json({
+  ok: true,
+  service: "tickethive-engine-core",
+  port: PORT,
+  time: now(),
+  // TH-OSS-INTEGRATION-01-R2 W0: redacted provider-mode readout (values are
+  // mode names only — never secrets) for scripts/oss/doctor.sh and ops.
+  providers: {
+    partner_webhooks: PARTNER_WEBHOOK_PROVIDER,
+    search: SEARCH_PROVIDER,
+    mail: MAIL_TRANSPORT,
+    ai: AI_PROVIDER,
+    map: MAP_PROVIDER,
+  },
+}));
 
 /* -- S5: daily three-way reconciliation (view 11 RECONCILE) -- */
 

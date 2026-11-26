@@ -11,6 +11,10 @@
 include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
+  # TH-OSS-INTEGRATION-01-R2 W0: OSS environment jobs (scripts syntax, env
+  # template, compose config). Kept in a separate file so the inline CI
+  # additions in the open governance MR !3 keep a minimal conflict surface.
+  - local: platform/ops/ci/oss-ci.yml
 
 stages: [vault, lint, test]
 

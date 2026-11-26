@@ -34,6 +34,29 @@ OpenTelemetry traces, public status page. Error-budget review per release.
 
 ## Local stack
 
+**E0 local core (no Docker, no accounts, $0):** app (Next, :3000) + engine
+(Bun engine-core, :3021) + SQLite fixtures + deterministic mocked rails.
+
 ```bash
-docker compose -f ops/docker-compose.dev.yml up -d
+bash scripts/oss/bootstrap.sh     # one command: install → prisma → engine → app → probes
+bash scripts/oss/doctor.sh        # read-only diagnostics
+bash scripts/oss/test.sh          # lint · tsc · engine smoke · leak/vault checks
+bash scripts/oss/teardown.sh      # non-destructive
 ```
+
+See `runbooks/oss-e0-local-environment.md` for ports, profiles, resource
+budgets, network egress and backup/restore.
+
+**Opt-in OSS service profiles (Docker hosts, loopback-only, pinned images):**
+
+```bash
+docker compose -f platform/ops/docker-compose.dev.yml \
+  -f platform/ops/compose.oss.yml --profile mailtest up -d
+```
+
+Profiles: `core` (Postgres ledger tests) · `mailtest` (Mailpit) · `search`
+(Meilisearch) · `ai-local` (Ollama) · `telemetry` (Uptime Kuma) · `outbox` /
+`analytics` / `business` (base-file services, gated). Nothing starts without
+an explicit `--profile`. The old bare
+`docker compose -f ops/docker-compose.dev.yml up -d` started everything on
+open host ports — do not use it.
