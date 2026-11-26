@@ -21,7 +21,12 @@ claims.
 | `intake-section.tsx` | 779 | §6 Intake & reconciliation — upload → preview (xlsx as base64, csv as text), run list, run drawer: counters, warnings, validation rows with **expandable verbatim raw vs normalized diff**, disposition/validation filters, admin-gated "Re-run reconciliation pass" + "Accept into internal staging" (visible-but-disabled for staff). |
 | `evidence-section.tsx` | 417 | §7 Evidence & rights — tabs: asset rights (UNPROVEN/PERMITTED/RESTRICTED), sources registry, OCR queue (queue semantics), research queue. |
 | `outreach-section.tsx` | 618 | §8 Outreach — honest pipeline (UNCONTACTED stays uncontacted), org/stage/query filters, record drawer, "Log activity" dialog (`POST /api/catalog/outreach`). |
-| `demo-studio-section.tsx` | 373 | §9 Demo Studio shell — candidate list with eligibility badges, disclosure banner, **Agent G integration slot** (see below). |
+| `demo-studio-section.tsx` | 645 | §9 Demo Studio — candidate gallery (every classified candidate, six DemoStatus badges, verbatim reasons), status filters, disclosure banner, and the private preview overlay host (**Agent G — see the Demo Studio section below**). |
+| `demo-studio/demo-kit.tsx` | 269 | Agent G shared primitives: status tone/hints, TicketHive brand-library artwork map, deterministic mock seeds, mock tiers, honest date/place lines, disclosure banners. |
+| `demo-studio/demo-event-preview.tsx` | 382 | Agent G attendee-facing read-only event page — cinematic hero, info dl, source-observed or clearly-fictional pricing, disabled checkout CTA, mock QR illustration. |
+| `demo-studio/demo-promoter-preview.tsx` | 348 | Agent G example promoter dashboard — illustrative metrics, attendance curve, sales funnel, allocation and settlement panels (all labelled fiction). |
+| `demo-studio/demo-pitch-summary.tsx` | 274 | Agent G rights-safe pitch summary with client-side "Copy summary" / "Download .md" exports (`buildSummaryMarkdown`). |
+| `demo-studio/demo-qr-illustration.tsx` | 127 | Agent G decorative mock QR/admission illustration (static SVG, encodes nothing). |
 
 Type companion: `src/lib/catalog-client.ts` — the typed API client **and the
 endpoint contract Agent D implements** (and Agent H tests). Do not fork these
@@ -122,3 +127,88 @@ token from the workspace role/token.
 - All cell values render as plain text — no link interpretation, no HTML.
 - Demo candidates are PRIVATE_PREVIEW_ONLY with the disclosure banner always
   visible.
+
+## Demo Studio (Agent G) — Task 3-a integration contract
+
+`demo-studio-section.tsx` is no longer a shell: it is the Demo Studio host,
+and everything under `src/components/catalogue/demo-studio/` is Agent G's
+isolated, commerce-free pitch experience. The old slot rules still bind
+(and are enforced in code):
+
+- **Data** — the ONLY network calls the Demo Studio makes are
+  `catalogClient.demoCandidates()` (gallery) and
+  `catalogClient.demoCandidate(id)` (card enrichment + preview payload),
+  both read-only `GET /api/catalog/demo/candidates[/:id]`. Gallery
+  enrichment uses `Promise.allSettled`, so partial detail failures degrade
+  to summary-only cards; a failed list call renders the shared
+  `ErrorState` with retry.
+- **Never commerce** — nothing imports from
+  `src/components/fan/fan-journey.tsx`, `seat-map.tsx` or
+  `group-checkout.tsx`; no `/api/engine/orders|holds|payments|pricing`
+  fetch exists anywhere under `demo-studio/`; the single checkout-style CTA
+  is permanently disabled with no handler ("Demonstration only — ticket
+  sales are disabled in private preview"). Visual parity with the real
+  event page is re-created with the same `th-*` tokens, `th-photo`
+  cinematic hero, `font-outfit` headings and tier-card grammar — not by
+  reusing its code or hooks.
+- **Mock tiers** — rendered only when `mock_tiers_allowed` is true AND
+  `pricing[]` is empty; every card is dashed-gold and labelled
+  "Illustrative only — not an offer" / "Fictional amount". Observed prices
+  render as "Source-observed pricing (not an offer)". When neither is
+  available, the honest gap is shown (scenario 9).
+
+### Component map
+
+| File | Role |
+|---|---|
+| `demo-studio-section.tsx` | Section host: candidate gallery grid (title/org/place/date+tz/status/verbatim reason), status filter pills + search, classification-coverage note ("Fixture candidates: N classified" — counts mirror the payload, never invented), the full-viewport preview overlay (shadcn Dialog, focus trap + Esc), sticky "Return to Demo Studio" control, org-context header with prospect link-back. |
+| `demo-studio/demo-kit.tsx` | Shared primitives + the six-status vocabulary, brand-library artwork map, deterministic FNV-1a hash, mock tiers, `DemoDisclosure` banners. |
+| `demo-studio/demo-event-preview.tsx` | Tab 1 — attendee-facing read-only event page (cinematic hero, info dl, pricing presentation, organizer card with prospect link, inert checkout rail, mock QR). |
+| `demo-studio/demo-promoter-preview.tsx` | Tab 2 — example promoter dashboard: illustrative stat cards, SVG attendance curve, funnel, allocation and settlement panels, "Illustrative" badges + watermarks, deterministic values. |
+| `demo-studio/demo-pitch-summary.tsx` | Tab 3 — rights-safe pitch summary; "Copy summary" (async clipboard) and "Download .md" (client-side Blob) — no server writes. Exports `buildSummaryMarkdown(detail)`. |
+| `demo-studio/demo-qr-illustration.tsx` | Decorative static-SVG mock admission pass (deterministic from the candidate id; encodes nothing, calls nothing). |
+
+### onOpenDemoCandidate flow
+
+1. The workspace host may pass `onOpenDemoCandidate` through
+   `CatalogueWorkspaceProps` → `useCatalogue()`.
+2. The Demo Studio section CONSUMES it: every preview opened from the
+   gallery calls it with
+   `{ external_id, candidate_title }` AFTER the overlay opens — the host
+   can deep-link, route or log demo usage. When no callback is wired the
+   gallery still opens previews self-hosted (nothing is disabled).
+3. The Organizations profile drawer emits the same callback; because the
+   context callback flows host-ward, a host that wants org-drawer
+   shortcuts to open previews should render `CatalogueWorkspace` and route
+   that callback back into the Demo Studio (e.g. switch the workspace to
+   the `demo` section and open the candidate id). The section itself never
+   routes.
+
+Overlay anatomy: shadcn `Dialog` at `max-w-[1200px]` / `94dvh` with a
+non-scrolling header (compact disclosure + candidate title + external ids +
+org context + "Prospect record" + "Return to Demo Studio" `DialogClose`)
+and a `Tabs` body (Attendee preview / Promoter example / Pitch summary)
+whose content panes scroll with `thin-scrollbar`. Esc and the X-free header
+button close; focus trap and aria labelling are Radix/shadcn defaults.
+
+### DemoCandidateDetail fields the preview consumes (Agent D must deliver)
+
+All fields from `DemoCandidate` (external_id, event_id, candidate_title,
+demo_status, status_reason, demo_scope, prepared_at, source_id, notes)
+plus the detail envelope — the preview renders **only** these, and every
+null below must stay null (honest gaps render, never fabricated values):
+
+| Path | Used for |
+|---|---|
+| `event.name`, `event.sector`, `event.entity_type`, `event.city`, `event.country`, `event.market_scope`, `event.organizer_name`, `event.evidence_class`, `event.external_id` | Hero badges, place fallback, organizer fallback, evidence pill, pitch context. |
+| `edition.edition_label`, `edition.date_local`, `edition.date_precision`, `edition.time_local`, `edition.timezone`, `edition.utc_derived`, `edition.city`, `edition.country`, `edition.market_scope`, `edition.status` | "Local date + IANA timezone + historical/prospective status" line, hero meta, market-scope badge, pitch context. |
+| `organization.name`, `organization.external_id`, `organization.org_type`, `organization.sector`, `organization.city`, `organization.country`, `organization.market_scope`, `organization.lead_stage`, `organization.evidence_class` | Organizer card, prospect link-back, pitch summary, gallery enrichment. |
+| `venue.name`, `venue.venue_type`, `venue.city`, `venue.country`, `venue.capacity_observed`, `venue.verified` | Venue line, verified/unverified + capacity-observed pills, gallery enrichment. |
+| `pricing[].tier_label`, `pricing[].observation_type`, `pricing[].currency`, `pricing[].minor_unit_exponent`, `pricing[].amount_min`, `pricing[].amount_max`, `pricing[].price_basis`, `pricing[].observed_at`, `pricing[].observed_at_precision`, `pricing[].source_id`, `pricing[].external_id` | "Source-observed pricing (not an offer)" cards and pitch summary lines. |
+| `mock_tiers_allowed` | Gate for the clearly-fictional mock tier set (deterministic amounts in the market-mapped display currency — never an offer). |
+
+Null/empty behaviour: missing event/edition/organization/venue renders
+honest "no … observed" floors; missing pricing with `mock_tiers_allowed`
+false renders the scenario-9 limitation note; `demo_status` gates the open
+action (READY only) while every non-READY candidate stays visible with its
+verbatim `status_reason`.

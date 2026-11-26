@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, CalendarRange, ChevronRight, Heart, LayoutList, MapPin, Ticket } from "lucide-react";
 import { EngineError, engineFetch, fmtDate, fmtTime, fmtMinorRetail, type EventSummary } from "@/lib/engine";
 import type { ViewProps } from "@/lib/views";
-import { CATEGORY_META, LoadingCards, EmptyState, PageHero, organizerStats, soonest } from "./kit";
+import { CATEGORY_META, LoadingCards, EmptyState, PageHero, PastBadge, isPastEvent, organizerStats, soonest } from "./kit";
 
 /* support-act billing, read from the real description where present */
 function supportLine(desc: string | undefined): string | null {
@@ -48,6 +48,19 @@ export function ArtistPage({ params, navigate }: ViewProps) {
     };
   }, [name]);
 
+  /* R2 task 3-b: bookable dates vs history — the engine lists PUBLISHED
+   * events regardless of date, so past editions never count as "upcoming";
+   * they render in their own labelled section below. Today every seeded
+   * event is future-dated, so this renders identically to before. */
+  const upcoming = useMemo(() => (events ?? []).filter((e) => !isPastEvent(e)), [events]);
+  const past = useMemo(
+    () =>
+      (events ?? [])
+        .filter(isPastEvent)
+        .sort((a, b) => new Date(b.starts_at).getTime() - new Date(a.starts_at).getTime()),
+    [events],
+  );
+
   /* R4 contract (A3, landed): favorites are event-scoped and session-
    * authenticated (GET/POST /api/favorites, POST body {event_id}). "Save
    * {artist}" = favoriting their announced events; the mount check shows the
@@ -75,13 +88,13 @@ export function ArtistPage({ params, navigate }: ViewProps) {
 
   const shown = useMemo(() => {
     if (!events) return null;
-    return events.filter((e) => {
+    return upcoming.filter((e) => {
       const t = new Date(e.starts_at).getTime();
       if (from && t < new Date(`${from}T00:00:00`).getTime()) return false;
       if (to && t > new Date(`${to}T23:59:59`).getTime()) return false;
       return true;
     });
-  }, [events, from, to]);
+  }, [events, upcoming, from, to]);
 
   /** month grids (Monday-first, en-GB) over the artist's live dates */
   const months = useMemo(() => {
@@ -164,12 +177,13 @@ export function ArtistPage({ params, navigate }: ViewProps) {
 
       {/* hero (E10) */}
       <PageHero
-        eyebrow={stat?.genre ? `${stat.genre.name} · ${stat.count} upcoming` : "Artist"}
+        eyebrow={stat?.genre ? `${stat.genre.name} · ${upcoming.length} upcoming` : "Artist"}
         title={name}
-        cover={soonest(events ?? [])[0]?.cover}
+        cover={soonest(upcoming)[0]?.cover}
         meta={
           <span suppressHydrationWarning>
-            {events === null ? "Loading…" : `${events.length} upcoming event${events.length === 1 ? "" : "s"}`}
+            {events === null ? "Loading…" : `${upcoming.length} upcoming event${upcoming.length === 1 ? "" : "s"}`}
+            {past.length > 0 ? ` · ${past.length} past` : ""}
             {stat && stat.cities.length > 0 ? ` · ${stat.cities.length} cit${stat.cities.length === 1 ? "y" : "ies"}` : ""}
             {stat?.genre ? ` · ${stat.genre.name}` : ""}
           </span>
@@ -269,10 +283,10 @@ export function ArtistPage({ params, navigate }: ViewProps) {
       {shown === null ? (
         <LoadingCards n={4} rows="list" />
       ) : shown.length === 0 ? (
-        events && events.length > 0 ? (
+        upcoming.length > 0 ? (
           <EmptyState
             title="No events inside that date range"
-            body={`${name} has ${events.length} announced date${events.length === 1 ? "" : "s"} — clear the range to see them all.`}
+            body={`${name} has ${upcoming.length} announced date${upcoming.length === 1 ? "" : "s"} — clear the range to see them all.`}
             actionLabel="Clear dates"
             onAction={() => {
               setFrom("");
@@ -281,8 +295,12 @@ export function ArtistPage({ params, navigate }: ViewProps) {
           />
         ) : (
           <EmptyState
-            title={`No announced events for ${name} yet`}
-            body="Sign in to My Account to set a ticket alert and hear first."
+            title={past.length > 0 ? `No upcoming events for ${name} right now` : `No announced events for ${name} yet`}
+            body={
+              past.length > 0
+                ? "The dates below have already happened — new dates will appear here first."
+                : "Sign in to My Account to set a ticket alert and hear first."
+            }
             actionLabel="Browse what's on sale"
             onAction={() => navigate("home")}
           />
@@ -408,6 +426,38 @@ export function ArtistPage({ params, navigate }: ViewProps) {
             </section>
           )}
         </div>
+      )}
+
+      {/* past dates (R2 task 3-b): labelled history, newest first — still
+       * deep-linkable, never counted as upcoming, no ticket CTA */}
+      {shown !== null && past.length > 0 && (
+        <section aria-label={`Past events for ${name}`} className="space-y-3">
+          <h2 className="font-outfit text-lg font-semibold text-th-ink">Past events</h2>
+          <ul className="space-y-2">
+            {past.map((e) => (
+              <li key={e.id}>
+                <button
+                  onClick={() => navigate("event", { id: e.slug })}
+                  className="flex w-full items-center gap-4 rounded-xl border border-th-line bg-th-surface p-3 text-left
+                    hover:bg-th-sunken transition-colors focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+                >
+                  <span className="h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-th-sunken">
+                    {e.cover ? (
+                      <img src={e.cover} alt="" aria-hidden loading="lazy" className="h-full w-full object-cover opacity-60" />
+                    ) : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-th-ink">{e.title}</span>
+                    <span className="mt-0.5 block truncate text-xs text-th-muted">
+                      {fmtDate(e.starts_at)} · {e.venue}, {e.city}
+                    </span>
+                  </span>
+                  <PastBadge />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

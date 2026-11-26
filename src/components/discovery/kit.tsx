@@ -94,6 +94,25 @@ export function StatusEyebrow({ e }: { e: EventSummary }) {
   );
 }
 
+/* ---------------- past-event labelling (agent F, R2 task 3-b) -------------- */
+/* The engine lists PUBLISHED events regardless of date (honest history, not
+ * just bookable inventory), so profile surfaces must separate the two: any
+ * event whose starts_at is before now is history — never counted, sorted or
+ * badged as "upcoming". Quiet by design: same pill anatomy as the status
+ * eyebrow, muted tone, no marketing claim. */
+export function isPastEvent(e: Pick<EventSummary, "starts_at">): boolean {
+  return new Date(e.starts_at).getTime() < Date.now();
+}
+
+/** the muted "Past" pill — history is labelled, not hidden */
+export function PastBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-th-line bg-th-surface px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-muted">
+      Past
+    </span>
+  );
+}
+
 /* ---------------- the event card (one anatomy across discovery) ------------ */
 
 export function EventCard({

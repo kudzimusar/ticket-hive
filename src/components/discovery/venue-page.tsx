@@ -9,10 +9,10 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { Armchair, ChevronRight, LayoutGrid, MapPin, Ticket } from "lucide-react";
-import { engineFetch, type EventDetail, type EventSummary } from "@/lib/engine";
+import { engineFetch, fmtDate, type EventDetail, type EventSummary } from "@/lib/engine";
 import { CITIES, cityBySlug } from "@/lib/taxonomy";
 import type { ViewProps } from "@/lib/views";
-import { EventCard, LoadingCards, EmptyState, PageHero, soonest } from "./kit";
+import { EventCard, LoadingCards, EmptyState, PageHero, PastBadge, isPastEvent, soonest } from "./kit";
 
 /** per-event seat-map hint, from the event DETAIL (E10) */
 function seatHint(detail: EventDetail | undefined): { text: string; icon: React.ReactNode } | null {
@@ -40,11 +40,24 @@ export function VenuePage({ params, navigate }: ViewProps) {
     };
   }, [name]);
 
+  /* R2 task 3-b: split the bookable run from history — the engine lists
+   * PUBLISHED events regardless of date, so a venue's past editions must
+   * never count (or read) as "upcoming". Today every seeded event is
+   * future-dated, so this renders identically to before. */
+  const upcoming = useMemo(() => (events ?? []).filter((e) => !isPastEvent(e)), [events]);
+  const past = useMemo(
+    () =>
+      (events ?? [])
+        .filter(isPastEvent)
+        .sort((a, b) => new Date(b.starts_at).getTime() - new Date(a.starts_at).getTime()),
+    [events],
+  );
+
   /* detail fetch per event (bounded, best-effort): the hints are REAL or absent */
   useEffect(() => {
-    if (!events || events.length === 0) return;
+    if (upcoming.length === 0) return;
     let alive = true;
-    const targets = events.slice(0, 18);
+    const targets = upcoming.slice(0, 18);
     Promise.all(
       targets.map((e) =>
         engineFetch<EventDetail>(`/api/events/${encodeURIComponent(e.slug)}`)
@@ -60,7 +73,7 @@ export function VenuePage({ params, navigate }: ViewProps) {
     return () => {
       alive = false;
     };
-  }, [events]);
+  }, [upcoming]);
 
   const cityEntry = useMemo(() => {
     const cityName = events?.[0]?.city;
@@ -74,7 +87,7 @@ export function VenuePage({ params, navigate }: ViewProps) {
 
   const city = cityEntry ? cityBySlug(cityEntry.slug) : undefined;
   const cityName = events?.[0]?.city;
-  const heroCover = events && events.length > 0 ? soonest(events)[0]?.cover : undefined;
+  const heroCover = upcoming.length > 0 ? soonest(upcoming)[0]?.cover : undefined;
 
   return (
     <div className="space-y-6">
@@ -85,7 +98,8 @@ export function VenuePage({ params, navigate }: ViewProps) {
         meta={
           <span suppressHydrationWarning>
             {cityName ? `${cityName} · ` : ""}
-            {events === null ? "Loading…" : `${events.length} upcoming event${events.length === 1 ? "" : "s"}`}
+            {events === null ? "Loading…" : `${upcoming.length} upcoming event${upcoming.length === 1 ? "" : "s"}`}
+            {past.length > 0 ? ` · ${past.length} past` : ""}
           </span>
         }
       >
@@ -111,7 +125,7 @@ export function VenuePage({ params, navigate }: ViewProps) {
 
       {events === null ? (
         <LoadingCards />
-      ) : events.length === 0 ? (
+      ) : upcoming.length === 0 ? (
         <EmptyState
           title="Nothing on sale at this venue right now"
           body="Check back soon — promoters list new dates here first."
@@ -122,7 +136,7 @@ export function VenuePage({ params, navigate }: ViewProps) {
         <section aria-label={`Upcoming events at ${name}`}>
           <h2 className="mb-3 font-outfit text-xl font-semibold text-th-ink">Upcoming at {name}</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {events.map((e) => {
+            {upcoming.map((e) => {
               const hint = details ? seatHint(details.get(e.slug)) : null;
               return (
                 <div key={e.id} className="space-y-2">
@@ -142,6 +156,38 @@ export function VenuePage({ params, navigate }: ViewProps) {
               Checking live seat availability at {name}…
             </p>
           )}
+        </section>
+      )}
+
+      {/* past editions (R2 task 3-b): labelled history, newest first — still
+       * deep-linkable, never counted as upcoming, no ticket CTA */}
+      {events !== null && past.length > 0 && (
+        <section aria-label={`Past events at ${name}`} className="space-y-3">
+          <h2 className="font-outfit text-xl font-semibold text-th-ink">Past events at {name}</h2>
+          <ul className="space-y-2">
+            {past.map((e) => (
+              <li key={e.id}>
+                <button
+                  onClick={() => navigate("event", { id: e.slug })}
+                  className="flex w-full items-center gap-4 rounded-xl border border-th-line bg-th-surface p-3 text-left
+                    hover:bg-th-sunken transition-colors focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
+                >
+                  <span className="h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-th-sunken">
+                    {e.cover ? (
+                      <img src={e.cover} alt="" aria-hidden loading="lazy" className="h-full w-full object-cover opacity-60" />
+                    ) : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-th-ink">{e.title}</span>
+                    <span className="mt-0.5 block truncate text-xs text-th-muted">
+                      {fmtDate(e.starts_at)} · {e.city}
+                    </span>
+                  </span>
+                  <PastBadge />
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </div>
