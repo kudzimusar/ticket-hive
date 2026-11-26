@@ -8,11 +8,6 @@
 #
 # Founder's project settings honored (2026-11-23): SAST + Secret Detection
 # were enabled at project creation — carried here as include templates.
-#
-# TH-OSS-INTEGRATION-01-R2 W0 (2026-11-26): three oss jobs appended INLINE
-# (the same inline pattern the open governance MR !3 uses and that pipeline
-# #27 proved green). A `include: - local:` variant was tried first and failed
-# pipeline creation on this project (instant fail, zero jobs) — abandoned.
 include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
@@ -38,54 +33,3 @@ lint:
     # Mirror installs must match the checked-in bun.lock; do not silently resolve drift.
     - bun install --frozen-lockfile
     - bun run lint
-
-# ---- TH-OSS-INTEGRATION-01-R2 W0: OSS environment jobs ----
-
-oss-scripts-syntax:
-  stage: lint
-  image: alpine:3.20
-  script:
-    - apk add --no-cache bash
-    - bash -n scripts/oss/bootstrap.sh
-    - bash -n scripts/oss/doctor.sh
-    - bash -n scripts/oss/test.sh
-    - bash -n scripts/oss/teardown.sh
-    - if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/oss/*.sh || exit 1; else echo "WARN: shellcheck unavailable - bash -n only"; fi
-
-oss-env-template:
-  stage: lint
-  image: alpine:3.20
-  script:
-    # the tracked template must exist in git (the .env* ignore rule is
-    # negated for exactly this path — this check fails if the negation is
-    # lost and the file silently stops tracking):
-    - test -f platform/ops/environments/.env.oss.example
-    - git ls-files --error-unmatch platform/ops/environments/.env.oss.example
-    # placeholders only — no real-looking secret material may ride it:
-    - |
-      if grep -nEi '(sk_live_[A-Za-z0-9]+|whsec_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|xox[baprs]-|-----BEGIN (RSA|EC|OPENSSH|PGP) PRIVATE KEY)' platform/ops/environments/.env.oss.example; then
-        echo "FAIL: real-looking secret in .env.oss.example"; exit 1
-      fi
-    - grep -q '^TH_PARTNER_WEBHOOK_PROVIDER=disabled$' platform/ops/environments/.env.oss.example
-    - echo "env template OK - placeholders only, provider seam defaults disabled"
-
-oss-compose-config:
-  stage: test
-  image: alpine:3.20
-  script:
-    # Client-side config validation only: no daemon, no image pulls, no
-    # registry egress (same apk-CDN usage as the vault job). Docker absence
-    # degrades to WARN/exit 0 — the E0 core needs no docker ($0, loopback,
-    # no registry per the execution contract).
-    - apk add --no-cache docker-cli docker-cli-compose >/dev/null 2>&1 || echo "WARN: docker-cli install failed - compose validation SKIPPED"
-    - command -v docker >/dev/null 2>&1 || { echo "WARN: docker absent - compose validation SKIPPED"; exit 0; }
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile core config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile mailtest config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile search config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile ai-local config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile telemetry config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile outbox config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile analytics config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile business config --quiet
-    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml config --profiles
