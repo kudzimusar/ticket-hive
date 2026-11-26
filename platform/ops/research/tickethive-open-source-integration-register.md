@@ -1,3 +1,5 @@
+> **2026-11-26 SOURCE AND OWNER-GO UPDATE — READ FIRST:** GitLab `main` is now `a0105a7d9cb764a5f965d55c32f7c12b2ce85074` (R2–R8 source published, main pipeline #21 green for the configured mirror jobs). **Do not treat earlier "source absent" text as current.** The source-delta matrix records D-RGO for R2–R8, but that is not blanket authority for installing new OSS products, paid accounts or deployment. Use the [environment-first contract](../runbooks/oss-integration-execution-contract.md) and the [Owner access register](../integrations/owner-access-matrix.md). This docs Draft MR remains unmerged. Any old NO-BUILD text is historical custody and does not override the revised gate analysis below.
+
 # TH-OSS-INTEGRATION-01 — complete open-source technology register
 **Stage:** PREPARATION_ONLY · 2026-11-26 · [controlling Issue #2](https://gitlab.com/Kudzimusar/tickethive/-/work_items/2)
 **GitLab inspection baseline:** `main@bb284f641b6d3b5ab57477664bf6a0093fe096f5`.

@@ -1,3 +1,40 @@
+# 11-11 TECH — TH-OSS-INTEGRATION-01-R2 implementing agent — REVISED CONTROLLING HANDOFF
+**Prepared 2026-11-26; NOT DISPATCHED.** This version **replaces the original gated handoff content below**; do not follow older statements about an absent GitLab source or an unconditional W0 delay.
+
+**Read FIRST, in this order:** `RULES.md` → current `main@a0105a7d9cb764a5f965d55c32f7c12b2ce85074` → `platform/ops/research/rea-gap-closure-matrix-2026-11-25.md` (including LR03 audit) → `platform/ops/reports/rea-gap-closure-r2-r8-2026-11-25.md` LR03 addendum → `platform/ops/runbooks/oss-integration-execution-contract.md` → `platform/ops/integrations/owner-access-matrix.md` → `platform/ops/integrations/access-manifest.example.yml` → `platform/ops/research/tickethive-open-source-integration-register.md`.
+
+## Core assignment
+You are an **environment and integration implementer**, not a research-only tool evaluator. Build an idempotent, configurable, free-to-run local environment plus **working adapter and tests** around the current R2–R8 code after bounded Owner OSS GO. Prepare connection points for Owner-supplied APIs, MCP services and provider accounts. Every required capability can be configured without re-editing checkout/ledger code when new sandbox access arrives. Optional tools are documented in the complete 65-name register and installed only behind selected Compose profiles.
+
+## Today / before W0 authorization
+- Independently verify `main@a0105a7d9cb764a5f965d55c32f7c12b2ce85074` and GitLab pipeline #21, distinguish mirror CI from full test gate and code arrival from independent programme acceptance. Confirm whether a later main SHA exists before touching code.
+- Audit the actual R2–R8 source and tech contracts: fan account/session, search, seating, venue editor, portal, partner API, `POST /api/mcp`, four payment rails, channel flow and existing TrailBase/Postgres integration reality.
+- Draft the W0 environment BOM, host requirements, network/ports/secrets diagram and exact diff list; align Issue #1 CI remediation, no duplicate engineering programme.
+- For every external access needed, deliver **one redacted Owner request** with scopes, approval, test purpose, callback and no-cost/billable classification. No request for the Owner to paste keys into ChatGPT or public GitLab.
+- Request explicit bounded **W0 implementation GO** after source acceptance/governance review. The source's recorded R2–R8 D-RGO does not grant deployment/provider/billing authority.
+
+## On W0 GO: deliver a RUNNABLE system (not a paper plan)
+1. Add `platform/ops/compose.oss.yml` overlay (profiles, pinned/digest images, local loopback, healthchecks, secrets external, nonroot/memory); `scripts/oss/bootstrap.sh`, `doctor.sh`, `test.sh`, `teardown.sh`; keep existing Caddy and Rust/Bun components.
+2. Get the actual 3000/3021 app/engine journey passing in E0, SQLite projection and isolated Postgres ledger when relevant, deterministic fixtures, Mailpit, fake channels/PSPs; no account, paid hosting, live money or customer data. Verify `docker compose config`, startup/restart, tests and restore.
+3. Add integration `disabled/mock/sandbox` modes and typed server-only env values; expose a redacted diagnostics panel/report: `configured, connected, contract-tested, UAT-approved`. Disable external behavior by default.
+4. Create bounded GitLab CI jobs proving lint, typecheck, build, Rust fmt/clippy/test, backend smoke, scanner, package licence/SBOM, artifact leak and secret scanning, with clear stage-specific constraints. Do not mark GitLab mirror PASS as a full gate.
+5. File exact-SHA reports, CPU/RAM/disk budget, third-party cash-cost estimate, license audit and non-destructive teardown/rollback; open Draft MR to `main`. Independent reviewer has ACCEPT/REMEDIATE/BLOCK. No merge without Owner GO.
+
+## Subsequent packages
+- **W1:** R2/R3 maps and search — measured query gaps first, Meilisearch read-only and MapLibre fallback; existing `src/components/nav` / `discovery` remain UI.
+- **W2:** R4 secure fan passkeys + reminder delivery; fix consent and localStorage/static staff demo-token boundaries separately. No duplicate identity.
+- **W3:** R6 scanner via ZXing → existing offline signed verify; no pass rights minted by scanner.
+- **W4:** PSP sandbox adapters and external communication test accounts, one provider at a time; API key/MCP partner testing using existing `partners.ts`; external MCP allowlisted read-only only.
+- **W5:** local Ollama/whisper.cpp, selective support/analytics/OpenAPI; no model weights without confirmed license/quality.
+- **W6:** conditional CRM/IAM/Hyperswitch/NATS/large infra only with proven R8 gap and Owner budget.
+
+## Return
+Show exact SHA/MR; code paths changed; which environments run; which are only prepared; probes and automated test counts incl. negative tests; partner auth and owner-access tickets; license/model/fee/hardware matrix; host secrets posture; security incidents/regressions; evidence files; rollback; next one action. The owner must never have to discover missing accounts or how to start the local stack by themselves.
+
+**Scope holds:** no static demo staff token on shared UAT, no production billing, no domain cutover, no real money, no app stores, no live personal records, no DB migration or upstream merge without separate authorization.
+
+---
+## ARCHIVED INITIAL HANDOFF (superseded by R2)
 # TH-OSS-INTEGRATION-01 — bounded implementation agent handoff
 **Status:** PREPARED / NOT DISPATCHED / BUILD BLOCKED
 **Controlling GitLab:** [Issue #2](https://gitlab.com/Kudzimusar/tickethive/-/work_items/2)

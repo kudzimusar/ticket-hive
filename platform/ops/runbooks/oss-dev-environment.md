@@ -1,6 +1,8 @@
+> **2026-11-26 SOURCE AND OWNER-GO UPDATE — READ FIRST:** GitLab `main` is now `a0105a7d9cb764a5f965d55c32f7c12b2ce85074` (R2–R8 source published, main pipeline #21 green for the configured mirror jobs). **Do not treat earlier "source absent" text as current.** The source-delta matrix records D-RGO for R2–R8, but that is not blanket authority for installing new OSS products, paid accounts or deployment. Use the [environment-first contract](../runbooks/oss-integration-execution-contract.md) and the [Owner access register](../integrations/owner-access-matrix.md). This docs Draft MR remains unmerged. Any old NO-BUILD text is historical custody and does not override the revised gate analysis below.
+
 # TicketHive — cost-minimal open-source development environment (PREPARATION)
 **Status:** DOCUMENTED, NOT PROVISIONED · [Issue #2](https://gitlab.com/Kudzimusar/tickethive/-/work_items/2)
-**Authority gate:** read `RULES.md`, `platform/ops/research/rea-replan-2026-11-25.md` and verified source recovery first. Existing `main` is not independently confirmed as final R2–R8 source. The below commands are proposed for the agent **only after release of the NO-BUILD hold**.
+**Authority gate:** read `RULES.md`, `platform/ops/research/rea-replan-2026-11-25.md` and verified source recovery first. Current GitLab main is a0105a7d and contains the reported R2–R8 source; independent product acceptance and separate OSS implementation authority still need a gate. The below commands are proposed for the agent **only after release of the NO-BUILD hold**.
 
 ## 0. Custody before installing anything
 - Compare actual GitLab main exact SHA, recovered source branch, Git ancestry / diff, signatures and source tree. File verification receipt. Never force-push or overwrite main or GLM candidate.
