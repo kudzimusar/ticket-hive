@@ -2794,6 +2794,17 @@ route("POST", "/api/seller/profile/confirm-verification", ({ body, user }) => {
   return json(res.value);
 });
 
+/* ---------------- catalogue API (TH-CATALOG-INGEST-UX-01-LR01-R2, task 2-b) ----------------
+ * Agent D's route registrations — the 22 /api/catalog/* handlers (reads,
+ * import preview/accept/reconcile, outreach log, demo candidates) plus the
+ * idempotent fixture bootstrap. Registered patterns match auth.ts
+ * REQUIRED_ROLE keys EXACTLY (":id" segments), so fetch()'s RBAC guard
+ * enforces the staff/admin grants; the bootstrap is presence-guarded on an
+ * accepted fixture-r2 run and can never crash the engine. */
+import { CATALOG_ROUTES, ensureFixtureBootstrap } from "./catalog/api";
+for (const r of CATALOG_ROUTES) route(r.method, r.path, r.handler);
+ensureFixtureBootstrap();
+
 /* ---------------- server (the listener) ---------------- */
 
 const server = Bun.serve({
