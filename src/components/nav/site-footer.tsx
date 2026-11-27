@@ -138,8 +138,8 @@ export function SiteFooter({ navigate, buildBadge, buildSha, previewMode, worksp
                   </a>
                 </li>
               ))}
-              {!workspace && (
-                {!previewMode && <li className="pt-2 font-mono text-[10px] text-th-ghost">Evidence: /api/ops/evidence</li>}
+              {!workspace && !previewMode && (
+                <li className="pt-2 font-mono text-[10px] text-th-ghost">Evidence: /api/ops/evidence</li>
               )}
             </ul>
           </nav>
