@@ -58,7 +58,8 @@ function limiterIdentity(req: Request, ip: string): string {
 }
 
 function authFailureKey(email: string, req: Request, ip: string): string {
-  return `fan_login|${email.trim().toLowerCase()}|${limiterIdentity(req, ip)}`;}
+  return `fan_login|${email.trim().toLowerCase()}|${limiterIdentity(req, ip)}`;
+}
 
 function recordAuthFailure(email: string, req: Request, ip: string): void {
   recordHit(authFailureKey(email, req, ip), AUTH_FAILURE_WINDOW_MS);

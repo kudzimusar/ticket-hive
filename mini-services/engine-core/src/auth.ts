@@ -60,7 +60,8 @@ export function authenticate(req: Request): AuthUser | null {
   // DEMO_TOKENS_ENABLED above). On any public/production boot the
   // static-token arm is inert: published demo credentials cannot protect
   // real submissions.
-  if (DEMO_TOKENS_ENABLED) {    const row = db
+  if (DEMO_TOKENS_ENABLED) {
+    const row = db
       .query("SELECT id, email, name, role FROM users WHERE token = ?")
       .get(token) as (AuthUser & { role: Role }) | null;
     if (row) return row;

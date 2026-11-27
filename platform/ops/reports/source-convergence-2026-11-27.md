@@ -55,7 +55,7 @@ Every resolution preserves BOTH accepted functionalities; none weakened.
 | `index.ts` (!3+!4+!5) | Ctx identity field; /api/health; fetch capture | Ctx carries both `ip` (LR05) and `remoteAddr` (LR03). `/api/health` carries both the build block (LR03 deployment reconciliation) and the provider-mode readout (TH-OSS W0). One peer-address capture in `fetch()` feeds both contracts. ORDER_NOT_YOURS walls, 401-refinement, catalog/submission routes all preserved. |
 | `route.ts` (Next proxy) (!3+!5) | Rightmost-XFF model vs depth model | Unified `clientIp`: depth model when `TH_TRUSTED_PROXY_DEPTH>0`, else rightmost gateway-appended entry (LR05), else X-Real-IP/"local". Single-entry XFF forwarding retained. |
 | `.gitlab-ci.yml` (all) | Each branch appended its own jobs | Union of all 13 jobs: vault, lint, typecheck, engine-tests, artifact-leak, secret-scan, next-build, oss-scripts-syntax, oss-env-template, oss-compose-config, catalog-intake, catalog-intake-master-v2, submissions-battery. No test deleted. |
-| `.env.oss.example` (!2+!4) | add/add | Kept !4's evolved typed 21-key contract (CI-validated); !2's earlier draft superseded — !2's remaining six documents merged unchanged. |
+| `.env.oss.example` (!2+!4) | add/add | Kept !4's evolved typed 20-key contract (CI-validated, byte-identical to !4); !2's earlier draft superseded — !2's remaining six documents merged unchanged. |
 | `partners.ts`, `.gitignore`, `app-shell.tsx`, `staff-gate.tsx` | auto-merged | Verified semantically: provider-seam gate + submission attachment handling coexist; NODE_ENV demo-cred gating in the client bundle preserved. |
 
 ## 5. Honest deltas introduced by integration (each justified, none weakening)
@@ -76,6 +76,26 @@ Every resolution preserves BOTH accepted functionalities; none weakened.
    comment in MR !5's code mentioned the API name literally and shadowed the
    count; the security tripwire itself is untouched.
 
+### 5a. Independent review round 1 — REMEDIATE (2026-11-27)
+
+Fresh-eyes exact-HEAD review of `ce59f0a` returned **REMEDIATE** with zero
+blockers. Findings and dispositions:
+
+1. **Major (integration):** `ensure-engine.sh` booted the dev-rig engine
+   without the demo-token opt-in, so the OSS suite's live smoke would fail on
+   a clean rig (the first green run had been masked by a stale pre-consolidation
+   engine holding :3021). **Remediated:** `ensure-engine.sh` now sets
+   `ENGINE_DEMO_TOKENS=1` for the sandbox dev rig (CI pins `=0`; public/production
+   boots never set it); rig cleaned and the OSS suite re-run green against the
+   combined source.
+2. **Major (report accuracy):** the fresh/upgraded public-list figures ("2")
+   were a jq artifact. **Corrected above** to the observed 114 / 114→114.
+3. Minor: `"[migrate]"` log prefix restored in the v2.12 block; seven
+   conflict-resolution line jams re-flowed. Remediated.
+4. Note: `.env.oss.example` has 20 keys, not 21 — corrected. The battery
+   evidence file appends by design (`tee -a`), transparently retaining the
+   intermediate RED runs before GREEN — left as honest history.
+
 ## 6. Verification on the COMBINED source (this run, sandbox)
 
 | Check | Result |
@@ -89,8 +109,9 @@ Every resolution preserves BOTH accepted functionalities; none weakened.
 | Submissions battery (`tests/submissions-battery.sh`) | **50/50 PASS · VERDICT GREEN** (evidence re-filed at `platform/ops/reports/assets/submissions-battery-2026-11-27.txt`) |
 | OSS suite (`scripts/oss/test.sh`) | **8 pass · 0 fail · 1 skip** (cargo absent — documented host-dependent skip) |
 | artifact-leak-check / vault-check | PASS / PASS |
-| Fresh-DB boot (empty scratch DB) | public list = 2 (identical to pure !5 fresh boot); 114 event rows stamped PUBLISHED; three-way recon `all_ok`; ledger invariants all true; catalog API 200; `/api/health` carries BOTH provider seam and build id |
-| Upgraded-DB boot (DB created by old `main@a0105a7` engine, schema v2.11) | combined engine migrates in place: v2.12 CHECK gains SKIPPED; `crm_organizations` + registry tables created; `events.publication_status` column added; public list preserved (2→2); events rows unchanged (114 — no delisting); recon `all_ok`; ledger invariants true |
+| Fresh-DB boot (empty scratch DB) | public list = **114** events (all seeded events non-DRILL, stamped PUBLISHED — identical to the pure !5 fresh boot); three-way recon `all_ok`; ledger invariants all true; catalog API 200; `/api/health` carries BOTH provider seam and build id. (The first draft of this report said "2" — a jq artifact counting the `{"events":[…]}` response object's keys; corrected after independent review, which measured 114 on both branches.) |
+| Upgraded-DB boot (DB created by old `main@a0105a7` engine, schema v2.11) | combined engine migrates in place: v2.12 CHECK gains SKIPPED; `crm_organizations` + registry tables created; `events.publication_status` column added; public list preserved **114→114, zero delisting** (direct SQL: 114 event rows unchanged, all PUBLISHED); recon `all_ok`; ledger invariants true |
+| OSS live smoke caveat | `scripts/oss/test.sh`'s reachability+smoke steps bind to whatever engine holds :3021 (booting via `ensure-engine.sh` when absent — pre-existing design from !4). During the first verification pass a stale pre-consolidation engine held :3021, so the smoke validated old code; after remediation (finding 1) the rig was cleaned and the suite re-run green against the combined source. |
 | Real master workbook end-to-end (`import-real-workbook.ts`, private workbook sha256 `979c9dda…7a577cb`) | preview 970 read / 965 valid / 958 accepted / 0 quarantined / 5 needs-review / 12 doc dupes; **second preview idempotent**; accept **923 rows, 0 quarantined**; reconcile OK (35 linked); registry: 124 orgs, 1066 external refs; **commerce events untouched at 114** |
 | `next build` | rides CI (`next-build` job) — sandbox-local execution remains blocked by environment policy (documented honest limitation since LR03) |
 

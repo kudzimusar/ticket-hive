@@ -78,7 +78,8 @@ function limiterIdentity(req: Request, ip: string): string {
 }
 
 function recordCodeFailure(req: Request, ip: string): void {
-  recordHit(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);}
+  recordHit(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);
+}
 
 function codeRateLimited(req: Request, ip: string): number | null {
   const hits = windowHits(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);

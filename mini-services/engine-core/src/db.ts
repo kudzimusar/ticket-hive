@@ -41,7 +41,8 @@ export const PORT = Number(envOne(process.env.TH_PORT, process.env.ENGINE_PORT, 
 // hand-made. The engine DB is ephemeral by design (ensure-engine wipes data/);
 // its DIRECTORY must always exist. Recreate on boot, no-op when present.
 /* (LR05 + LR03, unified above: the DB path honors TH_DB_PATH/ENGINE_DB_PATH
- * so CI fixtures live in /tmp, never in data/. Default: data/engine.db.) */mkdirSync(dirname(DB_PATH), { recursive: true });
+ * so CI fixtures live in /tmp, never in data/. Default: data/engine.db.) */
+mkdirSync(dirname(DB_PATH), { recursive: true });
 export const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode = WAL;");
 // LR05 (S02, 2026-11-26): cross-process write contention (two engine
@@ -2039,7 +2040,7 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
     });
     rebuild();
     db.exec("PRAGMA foreign_keys = ON");
-    console.log("igrate] webhook_deliveries.status gains 'SKIPPED' (schema v2.12 — TH-OSS W0 provider-mode seam: disabled-mode emits are recorded, never thrown)");
+    console.log("[migrate] webhook_deliveries.status gains 'SKIPPED' (schema v2.12 — TH-OSS W0 provider-mode seam: disabled-mode emits are recorded, never thrown)");
   }
 }
 

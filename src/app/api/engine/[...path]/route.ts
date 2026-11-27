@@ -89,7 +89,8 @@ function clientIp(req: NextRequest): string {
     const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
     if (parts.length > 0) return parts[parts.length - 1];
   }
-  return req.headers.get("x-real-ip") ?? "local";}
+  return req.headers.get("x-real-ip") ?? "local";
+}
 
 /** Headers we forward verbatim to the engine (auth + carrier keys). Amendment
  * 01 (2026-11-23): x-api-key joins the allowlist — the public API surface

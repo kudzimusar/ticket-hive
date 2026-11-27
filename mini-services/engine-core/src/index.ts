@@ -2910,7 +2910,8 @@ const server = Bun.serve({
       }
     })();
     noteRequestSocket(req, remoteAddr);
-    const ip = remoteAddr ?? "local";    const url = new URL(req.url);
+    const ip = remoteAddr ?? "local";
+    const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
     // Amendment 01: the partner-key gate on the PUBLIC discovery surface — a
     // presented x-api-key takes the per-key rate limit + counters (unknown
@@ -2954,7 +2955,8 @@ const server = Bun.serve({
           body = {};
         }
       }
-      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname), ip, remoteAddr: requestSocket(req) };      return await r.handler(ctx);
+      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname), ip, remoteAddr: requestSocket(req) };
+      return await r.handler(ctx);
     }
     return err("NOT_FOUND", `no route for ${req.method} ${url.pathname}`, 404);
   },

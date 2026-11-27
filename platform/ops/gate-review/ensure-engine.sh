@@ -58,7 +58,12 @@ start_engine() {
   # The sandbox re-materializes the workspace from git periodically; ignored
   # runtime paths (data/) get wiped. Recreate + let boot seed() rebuild content.
   mkdir -p data
-  nohup bun run dev > /tmp/engine-core.log 2>&1 &
+  # TH-SOURCE-CONVERGENCE-01: this is the SANDBOX DEV RIG — the one place the
+  # demo cast (demo-admin/-staff/…) must resolve, so the OSS smoke, gate-review
+  # drills and BOH demos keep working. The unified auth gate (LR05 S01 +
+  # LR03 §3) requires the explicit ENGINE_DEMO_TOKENS=1 opt-in here; public/
+  # production boots never set it, and CI pins ENGINE_DEMO_TOKENS=0.
+  ENGINE_DEMO_TOKENS=1 nohup bun run dev > /tmp/engine-core.log 2>&1 &
   for i in $(seq 1 25); do
     sleep 1
     if curl -sf -m 3 "$HEALTH" >/dev/null 2>&1; then
