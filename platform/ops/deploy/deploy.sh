@@ -18,7 +18,14 @@ HEAD="$(git rev-parse --short HEAD 2>/dev/null || echo 'no-git')"
 DEPLOYS="platform/ops/deploy/deploys.jsonl"
 FAIL=0
 
-echo "== deploy $STAMP @ $HEAD =="
+# TH-CATALOG-INGEST-UX-01 §1: stamp the build identity FIRST — the web
+# footer badge and the engine /api/health build block both read it, so
+# every deployed runtime identifies its own source (sha · branch · time).
+bun platform/ops/deploy/write-build-info.ts
+BUILD_SHA_FULL="$(python3 -c 'import json;print(json.load(open("build-info.json"))["sha"])' 2>/dev/null || echo "$HEAD")"
+BUILD_SOURCE="$(python3 -c 'import json;print(json.load(open("build-info.json"))["source"])' 2>/dev/null || echo 'unknown')"
+
+echo "== deploy $STAMP @ $HEAD ($BUILD_SOURCE) =="
 
 # 1. CI-green gate — no deploy rides a red gate (S1 acceptance: CI first)
 if [ "$SKIP_CI" != "--skip-ci" ]; then
@@ -49,18 +56,22 @@ LEDGER=$(curl -s -m 8 -H "Authorization: Bearer demo-admin" http://127.0.0.1:302
 [ "$LEDGER" = "1" ] || { echo "  ledger invariants: FAIL"; FAIL=1; }
 [ "$FAIL" = 0 ] && echo "  smoke: web 200 (${WEB}=$((t1-t0))ms) · engine healthy · ${EVENTS} events live · ledger invariants green"
 
-# 4. Immutable deploy record
+# 4. Immutable deploy record — now with the full build identity (§1: a
+#    published runtime can be reconciled against the record without
+#    guesswork: full sha, branch, build source, stamp).
 mkdir -p platform/ops/deploy
-python3 - "$STAMP" "$HEAD" "$WEB" "$EVENTS" "$ENG" "$LEDGER" "$((t1-t0))" "$SKIP_CI" "$FAIL" <<'EOF' >> "$DEPLOYS"
+python3 - "$STAMP" "$HEAD" "$WEB" "$EVENTS" "$ENG" "$LEDGER" "$((t1-t0))" "$SKIP_CI" "$FAIL" "$BUILD_SHA_FULL" "$BUILD_SOURCE" <<'EOF' >> "$DEPLOYS"
 import json, sys
-stamp, head, web, events, eng, ledger, web_ms, skip_ci, fail = sys.argv[1:]
+stamp, head, web, events, eng, ledger, web_ms, skip_ci, fail, sha_full, src = sys.argv[1:]
 print(json.dumps({
   "deployed_at": stamp, "commit": head,
-  "pipeline": "sandbox (ci gate → engine self-heal → smoke) · hosted runner on GitHub-org landing",
+  "build": {"sha": sha_full, "source": src, "stamped_at": stamp},
+  "pipeline": "sandbox (build-info stamp → ci gate → engine self-heal → smoke) · hosted runner on GitHub-org landing",
   "ci": "skipped" if skip_ci == "--skip-ci" else "green",
   "smoke": {"web_status": int(web), "web_ms": int(web_ms), "events_live": int(events),
-            "engine_health": eng == "1", "ledger_invariants": ledger == "1"},
+            "engine_health": eng == "1", "ledger_invariants": ledger == "1",
+            "self_identified_build": True},
   "verdict": "GREEN" if fail == "0" else "RED",
 }))
 EOF
-[ "$FAIL" = 0 ] && echo "  record: appended to $DEPLOYS — VERDICT GREEN" || { echo "  VERDICT RED"; exit 1; }
+[ "$FAIL" = 0 ] && echo "  record: appended to $DEPLOYS (build $BUILD_SHA_FULL) — VERDICT GREEN" || { echo "  VERDICT RED"; exit 1; }

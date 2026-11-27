@@ -83,6 +83,8 @@ import { GiftCardsView } from "@/components/commerce/gift-cards-view";
 import { VipView } from "@/components/commerce/vip-view";
 import { DealsView } from "@/components/commerce/deals-view";
 import { SellLandingView } from "@/components/sell/sell-landing-view";
+import { SubmissionHubView } from "@/components/submit/submission-hub-view";
+import { SubmissionFormView } from "@/components/submit/submission-form-view";
 import { DeveloperView } from "@/components/apis/developer-view";
 import { ClientPortalView } from "@/components/clients/portal-view";
 import type { EventDetail, EventSummary, OrderView, PriceQuote, Tier } from "@/lib/engine";
@@ -95,7 +97,7 @@ type BohMode = "none" | "signin" | "workspace";
 const VIEW_IDS: readonly ViewId[] = [
   "home", "category", "genre", "city", "cities", "search", "artist", "venue",
   "event", "account", "myaccount", "passes", "resale", "giftcards", "vip",
-  "deals", "sell", "help", "developer", "portal",
+  "deals", "sell", "help", "developer", "submit", "portal",
 ] as const;
 
 /** deep-link URL for a view — `?view=…&id=…` (event keeps its own `?event=`
@@ -138,6 +140,7 @@ export function AppShell({
   initialClaimCode,
   initialShareLink,
   initialStaffOpen,
+  buildBadge,
 }: {
   initialEvents: EventSummary[] | null;
   initialEvent: EventDetail | null;
@@ -149,6 +152,9 @@ export function AppShell({
   /** Surface separation (2026-11-25): `/?staff=1` opens the back-of-house
    * gate — sign-in, then the role-scoped stakeholder workspace. */
   initialStaffOpen?: boolean;
+  /** TH-CATALOG-INGEST-UX-01 §1: the SSR-computed build badge (sha · date ·
+   * source) — the deployed runtime identifies itself in the footer. */
+  buildBadge?: string;
 }) {
   const router = useRouter();
   /* ---- the view system (R2/R3): view + params state, deep-linked ------- */
@@ -407,6 +413,15 @@ export function AppShell({
         return <HelpView params={params} navigate={navigate} />;
       case "developer":
         return <DeveloperView params={params} navigate={navigate} />;
+      case "submit":
+        /* TH-CATALOG-INGEST-UX-01: the public submission hub (no id) or the
+         * six-block form for a chosen path (params.id = path id; family/genre
+         * pre-orientation from the category empty states). */
+        return params.id ? (
+          <SubmissionFormView params={params} navigate={navigate} />
+        ) : (
+          <SubmissionHubView params={params} navigate={navigate} />
+        );
       case "portal":
         return <ClientPortalView params={params} navigate={navigate} />;
       default:
@@ -725,6 +740,7 @@ export function AppShell({
        * workspace footer carries the stakeholder destinations instead. */}
       <SiteFooter
         navigate={navigate}
+        buildBadge={buildBadge}
         workspace={
           boh === "workspace" && staffSession
             ? {

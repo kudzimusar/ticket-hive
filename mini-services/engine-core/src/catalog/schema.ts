@@ -76,6 +76,15 @@ const TABLES: CatalogTableDef[] = [
       ["finished_at", "TEXT"],
       ["requested_by", "TEXT"],
       ["stats_json", "TEXT"],
+      // TH-CATALOG-INGEST-UX-01 fresh-boot fix (found live 2026-11-27): the
+      // accept pipeline writes accepted_at/accepted_by, but they were only
+      // present on the live DB (legacy lr01 shapes reconciled by the guarded
+      // rebuilds). A FRESH database CREATEd from this definition lacked
+      // them, so ensureFixtureBootstrap failed with "no such column:
+      // accepted_at" and the BOH workspace booted without fixture data.
+      // Additive columns; the presence guard no-ops the live DB.
+      ["accepted_at", "TEXT"],
+      ["accepted_by", "TEXT"],
     ],
   },
   {

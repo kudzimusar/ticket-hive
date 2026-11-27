@@ -22,7 +22,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import {
-  Building2, CalendarDays, FileSpreadsheet, Handshake, Layers,
+  Building2, CalendarDays, FileSpreadsheet, Handshake, Inbox, Layers,
   LayoutDashboard, MapPin, MonitorPlay, ShieldCheck,
 } from "lucide-react";
 
@@ -40,13 +40,14 @@ import { IntakeSection } from "@/components/catalogue/intake-section";
 import { EvidenceSection } from "@/components/catalogue/evidence-section";
 import { OutreachSection } from "@/components/catalogue/outreach-section";
 import { DemoStudioSection } from "@/components/catalogue/demo-studio-section";
+import { SubmissionsSection } from "@/components/catalogue/submissions-section";
 import type { CatalogRole } from "@/lib/catalog-client";
 
 /* ---------------- section nav ---------------- */
 
 export type CatalogueSectionId =
   | "overview" | "organizations" | "series" | "editions" | "venues"
-  | "intake" | "evidence" | "outreach" | "demo";
+  | "intake" | "submissions" | "evidence" | "outreach" | "demo";
 
 interface SectionDef {
   id: CatalogueSectionId;
@@ -62,6 +63,7 @@ const SECTIONS: SectionDef[] = [
   { id: "editions", label: "Editions", icon: <CalendarDays className="h-4 w-4" aria-hidden />, blurb: "Date-specific research observations" },
   { id: "venues", label: "Venues", icon: <MapPin className="h-4 w-4" aria-hidden />, blurb: "Venue directory with verified locations" },
   { id: "intake", label: "Intake & reconciliation", icon: <FileSpreadsheet className="h-4 w-4" aria-hidden />, blurb: "Workbook imports, validation and staging acceptance" },
+  { id: "submissions", label: "Public submissions", icon: <Inbox className="h-4 w-4" aria-hidden />, blurb: "Stakeholder submission queue — review, verify, approve, link identities" },
   { id: "evidence", label: "Evidence & rights", icon: <ShieldCheck className="h-4 w-4" aria-hidden />, blurb: "Sources, rights, OCR queue and research tasks" },
   { id: "outreach", label: "Outreach", icon: <Handshake className="h-4 w-4" aria-hidden />, blurb: "Business development pipeline (honest statuses)" },
   { id: "demo", label: "Demo Studio", icon: <MonitorPlay className="h-4 w-4" aria-hidden />, blurb: "Private pitch previews (loads candidates)" },
@@ -184,6 +186,7 @@ export function CatalogueWorkspace({
               {section === "editions" && <EditionsSection />}
               {section === "venues" && <VenuesSection />}
               {section === "intake" && <IntakeSection />}
+              {section === "submissions" && <SubmissionsSection />}
               {section === "evidence" && <EvidenceSection />}
               {section === "outreach" && <OutreachSection />}
               {section === "demo" && (

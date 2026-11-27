@@ -11,6 +11,9 @@
  * Port 3021. Reached through the gateway: /api/...?XTransformPort=3021.
  */
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { db, inventoryIntegrity, now, PORT } from "./db";
 // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the canonical
 // publication-visibility predicate (directive §7.2) — every public event
@@ -2091,7 +2094,40 @@ route("POST", "/api/admin/refund", ({ body }) => {
 
 /* -- health -- */
 
-route("GET", "/api/health", () => json({ ok: true, service: "tickethive-engine-core", port: PORT, time: now() }));
+/* Build/version identification (TH-CATALOG-INGEST-UX-01 §1 — deployment
+ * reconciliation): the engine reports WHICH build it runs, so a published
+ * runtime can be identified from the outside instead of guessed. Source
+ * precedence: BUILD_SHA env (the deploy pipeline sets it) → build-info.json
+ * at the repo root (write-build-info.ts, run before every build/deploy) →
+ * "dev" (a bare sandbox run). */
+const BUILD_INFO = (() => {
+  const fromEnv = process.env.BUILD_SHA ?? "";
+  if (fromEnv) {
+    return { sha: fromEnv, branch: process.env.BUILD_BRANCH ?? "", built_at: process.env.BUILD_TIME ?? "", source: "env" as const };
+  }
+  try {
+    const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../build-info.json"), "utf8");
+    const info = JSON.parse(raw) as { sha?: string; branch?: string; built_at?: string; source?: string };
+    return { sha: info.sha ?? "unknown", branch: info.branch ?? "", built_at: info.built_at ?? "", source: info.source ?? "build-info.json" };
+  } catch {
+    return { sha: "dev", branch: "", built_at: "", source: "unbuilt-workspace" as const };
+  }
+})();
+
+route("GET", "/api/health", () =>
+  json({
+    ok: true,
+    service: "tickethive-engine-core",
+    port: PORT,
+    time: now(),
+    build: {
+      sha: BUILD_INFO.sha,
+      branch: BUILD_INFO.branch || undefined,
+      built_at: BUILD_INFO.built_at || undefined,
+      source: BUILD_INFO.source,
+    },
+  }),
+);
 
 /* -- S5: daily three-way reconciliation (view 11 RECONCILE) -- */
 
@@ -2806,6 +2842,23 @@ route("POST", "/api/seller/profile/confirm-verification", ({ body, user }) => {
 import { CATALOG_ROUTES, ensureFixtureBootstrap } from "./catalog/api";
 for (const r of CATALOG_ROUTES) route(r.method, r.path, r.handler);
 ensureFixtureBootstrap();
+
+/* ---------------- public stakeholder submissions (TH-CATALOG-INGEST-UX-01) ----------------
+ * The five-path submission surface (organizer event · promoter tour ·
+ * venue/fixture schedule · partner program · public recommendation) plus
+ * the reviewer (BOH) queue. PUBLIC routes (/api/submissions/*) ride the
+ * same-origin proxy and carry their own security posture in the handlers
+ * (rate windows, manage-token possession, hashed+expiring verification
+ * tokens, attachment sniffing) — they are NOT under the /api/catalog
+ * default-deny prefix, exactly like the other fan-facing endpoints.
+ * REVIEWER routes (/api/catalog/submissions/*) are default-deny with
+ * explicit grants in auth.ts (reads staff; VERIFIED/APPROVED_FOR_PUBLICATION
+ * and identity linkage enforced admin-only in the handler). Write boundary:
+ * this module never touches events/tiers/orders — an approved submission
+ * authorizes, it does not publish. */
+import { SUBMISSION_ROUTES, SUBMISSION_REVIEW_ROUTES, ensureSubmissionBootstrap } from "./submissions/api";
+for (const r of [...SUBMISSION_ROUTES, ...SUBMISSION_REVIEW_ROUTES]) route(r.method, r.path, r.handler);
+ensureSubmissionBootstrap();
 
 /* ---------------- server (the listener) ---------------- */
 

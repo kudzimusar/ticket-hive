@@ -163,6 +163,19 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/catalog/imports/:id/accept": "admin",
   "POST /api/catalog/imports/:id/reconcile": "admin",
   "POST /api/catalog/outreach": "staff",
+  // TH-CATALOG-INGEST-UX-01: the public-submissions REVIEW surface. Reads
+  // (queue, detail, audit, attachment download) are staff; transitions are
+  // staff with the release-control targets (VERIFIED, APPROVED_FOR_PUBLICATION)
+  // re-enforced admin-only inside the handler; identity linkage is admin.
+  // The /api/submissions/* PUBLIC routes carry no entry BY DESIGN (same
+  // default-allow as every fan endpoint) — their security lives in the
+  // handlers: rate windows, hashed manage tokens, expiring verification.
+  "GET /api/catalog/submissions": "staff",
+  "GET /api/catalog/submissions/audit": "staff",
+  "GET /api/catalog/submissions/:id": "staff",
+  "POST /api/catalog/submissions/:id/transition": "staff",
+  "POST /api/catalog/submissions/:id/link": "admin",
+  "GET /api/catalog/submissions/:id/attachments/:att": "staff",
 };
 
 /** Param-route matchers precomputed from REQUIRED_ROLE: route() registers
