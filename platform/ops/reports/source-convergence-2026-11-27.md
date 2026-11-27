@@ -96,6 +96,26 @@ blockers. Findings and dispositions:
    evidence file appends by design (`tee -a`), transparently retaining the
    intermediate RED runs before GREEN — left as honest history.
 
+**Round 2 on `0e30a3a`: ACCEPT** (all findings verified fixed by the reviewer;
+suite results re-observed green on the exact HEAD).
+
+### 5b. CI red on pipelines #51/#52 — root cause and fix
+
+Pipelines #51 (`ce59f0a`) and #52 (`0e30a3a`) failed on exactly two jobs —
+`typecheck` and `engine-tests` — while the other 12 (incl. submissions-battery,
+catalog-intake, OSS jobs, next-build prerequisites) succeeded. Job traces show
+the true root cause: `Cannot find package 'xlsx' from
+mini-services/engine-core/src/submissions/api.ts`. MR !5 gave the engine its
+FIRST npm dependency (xlsx, spreadsheet intake); the !3-era `typecheck` and
+`engine-tests` jobs were written under the "the engine has no npm deps — no
+install needed" assumption and never installed engine-core dependencies. The
+jobs passed on the pure !3 branch (no deps) and locally (sandbox had the
+install); the union exposed the gap.
+
+**Fix:** both CI jobs now run `cd mini-services/engine-core && bun install
+--frozen-lockfile` before their engine steps (same pattern the !5-added CI
+jobs already use). No test or contract changed.
+
 ## 6. Verification on the COMBINED source (this run, sandbox)
 
 | Check | Result |

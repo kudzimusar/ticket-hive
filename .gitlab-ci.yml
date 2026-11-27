@@ -61,17 +61,27 @@ typecheck:
     - bun install --frozen-lockfile
     - bunx prisma generate
     - bunx tsc --noEmit
-    - cd mini-services/engine-core && bunx tsc --noEmit
+    # TH-SOURCE-CONVERGENCE-01: MR !5 gave the engine its first npm deps
+    # (xlsx, spreadsheet intake) — the engine now needs its own frozen
+    # install before tsc. The !3-era job assumed "no engine deps".
+    - cd mini-services/engine-core && bun install --frozen-lockfile && bunx tsc --noEmit
 
 # LR05 §4/§5: the independent negative-test battery (S01–S06) + harness
 # probe. One file = one process = one fresh ENGINE_DB_PATH fixture in /tmp
-# (never the live data dir, never port 3021). The engine has no npm deps —
-# no install needed.
+# (never the live data dir, never port 3021).
 engine-tests:
   stage: test
   image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
   script:
-    - bash platform/ops/ci/engine-tests.sh
+    # TH-SOURCE-CONVERGENCE-01: the engine gained npm deps (xlsx) in MR !5;
+    # the !3-era "no install needed" assumption no longer holds.
+    - cd mini-services/engine-core && bun install --frozen-lockfile
+    - cd ../.. && bash platform/ops/ci/engine-tests.sh
 
 # LR03 §3 (carried): no preservation artifacts tracked or web-served.
 artifact-leak:
