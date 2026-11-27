@@ -18,6 +18,10 @@ import { POPULAR_CITIES } from "@/lib/taxonomy";
 
 interface SiteFooterProps {
   navigate: NavigateFn;
+  /** TH-CATALOG-INGEST-UX-01 §1: the SSR-computed build badge string
+   * ("build <sha8> · <date> · <source>") — the deployed runtime identifies
+   * itself; omitted renders nothing (back-compat). */
+  buildBadge?: string;
   /** present only inside the back-of-house workspace */
   workspace?: {
     tabs: { id: string; label: string }[];
@@ -72,7 +76,7 @@ const BLUEPRINT_DOCS = [
   },
 ];
 
-export function SiteFooter({ navigate, workspace }: SiteFooterProps) {
+export function SiteFooter({ navigate, buildBadge, workspace }: SiteFooterProps) {
   return (
     <footer className="mt-auto border-t border-th-line bg-th-deep pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto max-w-6xl px-4 pt-8 pb-5 sm:px-6">
@@ -97,6 +101,7 @@ export function SiteFooter({ navigate, workspace }: SiteFooterProps) {
                 <FooterButton label="My account" onClick={() => navigate("myaccount")} />
                 <FooterButton label="Fan-to-fan resale" onClick={() => navigate("resale")} />
                 <FooterButton label="Sell with us" onClick={() => navigate("sell")} />
+                <FooterButton bold label="List an event — organizers" onClick={() => navigate("submit")} />
               </ul>
             </nav>
           )}
@@ -164,7 +169,19 @@ export function SiteFooter({ navigate, workspace }: SiteFooterProps) {
           <p className="text-center text-xs text-th-faint sm:text-left">
             <span className="font-semibold text-th-gold">TicketHive</span> — Phase 1 CLOSED Nov 22, 2026 (4/4 exit criteria, 311 days early) · Phase 2 OPEN · Rule R3: SQLite projects, PostgreSQL rules.
           </p>
-          <p className="font-mono text-[10px] text-th-ghost">ZW · ZA · KE · NG · GH live — resale live</p>
+          <div className="flex flex-col items-center gap-1 sm:items-end">
+            <p className="font-mono text-[10px] text-th-ghost">ZW · ZA · KE · NG · GH live — resale live</p>
+            {/* build badge (TH-CATALOG-INGEST-UX-01 §1): the deployed runtime
+             * identifies ITSELF — source sha + build stamp, so “which build is
+             * live” is answered by the page, not by guesswork. SSR-computed
+             * (env > build-info.json > “dev”); the engine agrees via
+             * /api/health → build. */}
+            {buildBadge ? (
+              <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-th-ghost" title="Engine self-report: /api/health → build">
+                {buildBadge}
+              </p>
+            ) : null}
+          </div>
         </div>
       </div>
     </footer>

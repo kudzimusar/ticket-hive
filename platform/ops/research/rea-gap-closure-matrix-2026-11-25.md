@@ -215,3 +215,41 @@ Negative cases observed per class: RBAC 403s (`auth.ts:137-141`), named 4xx cont
 ## Delivery state (2026-11-25, second return)
 
 Local custody: `main` = `feat/th-rea-gap-closure-r2-r8` = final HEAD (this commit); pure fast-forward from remote `bb284f6`; working tree clean except gitignored disk-only artifacts. Durable preservation: full bundle + thin bundle + source archive + sha256 manifest at `public/downloads/` (served by the running app) and `/home/z/` — checksums recorded in the consolidated report §B. Remote custody: PENDING the founder-side push (the script creates the Draft MR via GitLab push options — no secret transits chat; credentials live founder-side only).
+
+---
+
+## LR05 appendix — publication status + capability-contract retention (2026-11-26)
+
+**Authority:** moderator directive `TH-REA-GAP-CLOSURE-R2-R8-01-LR05` §3 + §6.
+This appendix is APPENDED — the matrix body above records the 2026-11-25
+filing state (custody BLOCKED on credentials); that state ceased to apply at
+2026-11-26T00:49:37Z (founder-supplied PAT recovery, pure fast-forward).
+
+### Source custody (supersedes the §Delivery blocked state)
+
+Remote `main` = `a0105a7d9cb764a5f965d55c32f7c12b2ce85074` · 10/10 recovered
+commits (`bb284f6..a0105a7`) · pipeline `#3116690568` SUCCESS · published to
+remote main as a **governance deviation** (no integration Draft MR — recorded
+and remediated in `platform/ops/reports/lr05-governance-repair-2026-11-26.md`).
+Subsequent corrections land on `governance/lr05-post-landing-20261126` via
+Draft MR; main is push-protected (No one may push; Maintainers merge).
+
+### Capability contract — remaining incomplete functionality RETAINED (§6)
+
+Explicitly retained as incomplete (no decorative substitutes, no completion
+claims — classifications unchanged from the matrix body and its LR03 audit):
+
+| Capability | Status (unchanged) |
+| --- | --- |
+| Passkeys (WebAuthn) | NOT IMPLEMENTED — gated by spec, no WebAuthn code |
+| Fan-demand requests | NOT IMPLEMENTED (LR03 audit overclaim correction stands) |
+| Gift-card tender at checkout | NOT a checkout tender (issue/redeem/balance + liability only) |
+| Partner commerce — insurance/travel | GATED (D-R4 deferred — no fake transactions) |
+| Partner commerce — parking | GATED (D-R6 deferred — no fake rows) |
+| 13th API class (Data Feeds) | UNAVAILABLE — honestly absent (12/13 live) |
+| Production auth gate (real SSO) | OPEN — LR05 added: static demo tokens now OFF by default (dev opt-in only, never in production); full SSO gate unchanged |
+| Production session design (HttpOnly/CSRF) | RELEASE GATE — bearer-header interim posture is the documented, risk-accepted design (LR05 S04 disposition) |
+
+Work-package accounting stands at the audited counts (PRE_EXISTING 15 /
+EXTENDED 10 / NEWLY_IMPLEMENTED 18 / DEFECT_CORRECTED 2 / NOT_IMPLEMENTED 5);
+completion percentage remains NOT_BASELINED (no invented figure).

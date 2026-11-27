@@ -29,6 +29,9 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+// task 2-a (Agent C): publication visibility — the resale marketplace feed
+// is a public event-listing consumer (directive §7.2).
+import { PUBLIC_EVENT_SQL } from "./catalog/publication";
 import type { AuthUser } from "./auth";
 import { appendEvent, replay } from "./ledger";
 import { bps, fromPriceMinor, quote, type Market, type RailId } from "./pricing";
@@ -378,11 +381,13 @@ export function settleResaleCapture(args: {
 
 export function marketplaceFeed(params: { market?: string; event_slug?: string; viewerId?: string | null }): { listings: ListingView[]; count: number } {
   let rows = db.query("SELECT * FROM resale_listings WHERE state = 'LISTED' ORDER BY created_at DESC").all() as ListingRow[];
-  // drill fixtures stay out of the public marketplace (same rule as discovery)
-  const drillEventIds = new Set(
-    (db.query("SELECT id FROM events WHERE status = 'DRILL'").all() as { id: string }[]).map((r) => r.id),
+  // task 2-a: listings surface only for events on the public catalog (was:
+  // DRILL-only exclusion) — NOT(PUBLIC_EVENT_SQL) is the same canonical
+  // predicate every other public consumer uses, inverted to the hidden set.
+  const hiddenEventIds = new Set(
+    (db.query(`SELECT id FROM events WHERE NOT (${PUBLIC_EVENT_SQL})`).all() as { id: string }[]).map((r) => r.id),
   );
-  rows = rows.filter((r) => !drillEventIds.has(r.event_id));
+  rows = rows.filter((r) => !hiddenEventIds.has(r.event_id));
   if (params.event_slug) {
     const evt = db.query("SELECT id FROM events WHERE slug = ?").get(params.event_slug) as { id: string } | undefined;
     rows = evt ? rows.filter((r) => r.event_id === evt.id) : [];

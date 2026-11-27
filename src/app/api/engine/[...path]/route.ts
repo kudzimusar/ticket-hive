@@ -49,9 +49,46 @@ function authRateGate(ip: string): { limited: false } | { limited: true; retry_a
   return { limited: false };
 }
 
+/* LR03 §3 rate-limiting repair: the proxy resolves client identity ONLY
+ * through trusted-proxy configuration (TH_TRUSTED_PROXY_DEPTH, default 0 =
+ * never trust headers), then forwards exactly ONE clean entry to the
+ * engine. The engine (also depth-configured) trusts that single hop; an
+ * arbitrary browser-supplied XFF can never manufacture fresh buckets on
+ * either side of the proxy. */
+const TRUSTED_PROXY_DEPTH = (() => {
+  const n = Number(process.env.TH_TRUSTED_PROXY_DEPTH ?? "0");
+  if (!Number.isInteger(n) || n < 0 || n > 8) return 0; // misconfigured → fail closed
+  return n;
+})();
+
 function clientIp(req: NextRequest): string {
+  // TH-SOURCE-CONVERGENCE-01 (2026-11-27): unified identity — MR !5's LR03
+  // §3 depth model when TH_TRUSTED_PROXY_DEPTH > 0 (declared trust chain:
+  // the identity is the hop the OUTERMOST trusted proxy observed; anything
+  // further left is caller-supplied noise; a short/missing chain resolves
+  // fail-closed to "proxy-unspecified"). At depth 0 MR !3's LR05 gateway
+  // model applies: this proxy sits behind the platform gateway, which
+  // APPENDS the real client address — the RIGHTMOST entry is the
+  // gateway-observed IP, earlier entries may be client-forged. No forwarded
+  // header at all (direct/dev access) falls back to X-Real-IP, then
+  // "local". The engine consumes the forwarded identity ONLY through its
+  // own trust config (depth ≥ 1 or the ENGINE_TRUSTED_PROXIES allowlist) —
+  // never by default.
+  if (TRUSTED_PROXY_DEPTH > 0) {
+    const fwd = req.headers.get("x-forwarded-for");
+    if (fwd) {
+      const hops = fwd.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 16);
+      const idx = hops.length - TRUSTED_PROXY_DEPTH;
+      if (idx >= 0 && idx < hops.length) return hops[idx];
+      return "proxy-unspecified"; // shorter than the declared trust chain
+    }
+    return "proxy-unspecified";
+  }
   const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
+  if (fwd) {
+    const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
   return req.headers.get("x-real-ip") ?? "local";
 }
 
@@ -65,10 +102,15 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   // /api/engine/<rest...> -> engine /api/<rest...>
   // params arrive URL-decoded; re-encode each segment for a faithful round trip
   const enginePath = `/api/${path.map(encodeURIComponent).join("/")}`;
+  // LR05 (S03): the scrubbed client identity (rightmost gateway-appended XFF
+  // entry — never the client-forged prefix) keys the auth gate AND is
+  // forwarded to the engine so its trusted-proxy limiter keys per real
+  // client end-to-end. The raw incoming chain never passes through.
+  const ip = clientIp(req);
   // R4: the auth-path rate gate (register/login/whoami surface) — everything
   // else proxies identically to before
   if (path[0]?.toLowerCase() === "auth") {
-    const gate = authRateGate(clientIp(req));
+    const gate = authRateGate(ip);
     if (gate.limited) {
       return new NextResponse(
         JSON.stringify({
@@ -88,7 +130,13 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   req.headers.forEach((value, key) => {
     if (FORWARD_HEADERS.includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
   });
-
+  // TH-SOURCE-CONVERGENCE-01: forward the SCRUBBED identity (exactly ONE
+  // clean entry — the unified clientIp resolution above). The engine
+  // consumes it ONLY through its own trust config (LR03 §3 depth ≥ 1, or
+  // LR05's ENGINE_TRUSTED_PROXIES allowlisting this proxy's socket) — the
+  // raw caller-supplied chain never passes through, and the engine then
+  // limits per REAL client, not per proxy.
+  headers["x-forwarded-for"] = ip;
   let body: string | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     body = await req.text();

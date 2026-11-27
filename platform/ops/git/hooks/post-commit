@@ -1,0 +1,19 @@
+#!/bin/bash
+# TicketHive post-commit hook — ADVISORY ONLY (LR05 §2, 2026-11-26)
+# ----------------------------------------------------------------
+# RETIRED by moderator directive TH-REA-GAP-CLOSURE-R2-R8-01-LR05 §2:
+# the 2026-11-23 autopush hook (direct push of every main commit to the
+# protected remote main) is an unauthorized-automatic-push class and caused
+# the 2026-11-26 governance deviation (10-commit stack landed on main with
+# no Draft MR). Direct pushes to protected main are now ALSO blocked
+# server-side (push_access_level = No one, verified via API 2026-11-26).
+#
+# This hook NEVER pushes. It leaves one log line per commit as a reminder.
+# The retired original is preserved (for the audit record) at:
+#   platform/ops/git/hooks/post-commit.retired-autopush-20261123.sh
+# The prescribed landing flow is documented in:
+#   platform/ops/runbooks/git-governance-runbook.md
+LOG="$HOME/.gitlab-autopush.log"
+sha=$(git rev-parse --short HEAD 2>/dev/null)
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) autopush: RETIRED (LR05 §2) — commit ${sha} stays local; land it via branch + Draft MR (see git-governance-runbook)" >> "$LOG" 2>/dev/null || true
+exit 0

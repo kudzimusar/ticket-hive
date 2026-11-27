@@ -1,0 +1,107 @@
+# TicketHive machine-readable access onboarding. Safe identifiers only.
+# This file MUST NEVER contain credentials, secret values, personal data or tokens.
+schema_version: 1
+programme: TH-OSS-INTEGRATION-01-R2
+target_main_sha: a0105a7d9cb764a5f965d55c32f7c12b2ce85074
+defaults:
+  provider_mode: disabled
+  billing_authorized: false
+  live_money_authorized: false
+  production_enabled: false
+  external_mcp_write_authorized: false
+  secret_delivery: approved_private_vault_only
+environments:
+  local:
+    allowed: true
+    exposure: loopback
+    data: synthetic
+  integration:
+    allowed: false
+    requires: owner_sandbox_go
+    data: synthetic
+  protected_uat:
+    allowed: false
+    requires: owner_uat_go
+    data: fictional_or_approved_test
+  production:
+    allowed: false
+    requires: separate_release_go
+agent_access:
+  plane: build_time_only
+  state: invitations_not_issued
+  gitlab_role: minimum_required
+  allowed_mcp_servers: []
+  runtime_token_reuse: false
+  owner_action: invite_agent_to_approved_workspace_and_tools
+integrations:
+  - id: gitlab_ci
+    phase: P0
+    state: present_not_full_gate_certified
+    owner_action: approve_runner_and_reviewer
+    secret_ref: null
+  - id: local_mailpit
+    phase: P0
+    state: plan_only
+    owner_action: none
+    secret_ref: null
+  - id: meilisearch
+    phase: P1
+    state: plan_only
+    owner_action: none_for_local
+    secret_ref: null
+  - id: maplibre_openfreemap
+    phase: P1
+    state: plan_only
+    owner_action: accept_tile_terms
+    secret_ref: null
+  - id: paynow
+    phase: P1
+    state: existing_adapter_not_sandbox_connected
+    owner_action: enable_test_merchant
+    secret_ref: null
+  - id: paystack
+    phase: P1
+    state: existing_adapter_not_sandbox_connected
+    owner_action: enable_test_merchant
+    secret_ref: null
+  - id: stripe
+    phase: P1
+    state: existing_adapter_not_sandbox_connected
+    owner_action: enable_test_keys
+    secret_ref: null
+  - id: paypal
+    phase: P1
+    state: existing_adapter_not_sandbox_connected
+    owner_action: enable_sandbox_app
+    secret_ref: null
+  - id: tickethive_internal_mcp
+    phase: P1
+    state: existing_code_not_external_uat
+    endpoint_contract: POST /api/mcp
+    owner_action: approve_test_partner
+    secret_ref: null
+  - id: external_mcp
+    phase: P2
+    state: plan_only
+    owner_action: approve_server_identity_and_read_only_scopes
+    secret_ref: null
+  - id: whatsapp_cloud_api
+    phase: P2
+    state: existing_channel_code_not_provider_connected
+    owner_action: invite_developer_test_app
+    secret_ref: null
+  - id: sms_ussd
+    phase: P2
+    state: mock_only
+    owner_action: approved_telecom_test_account
+    secret_ref: null
+  - id: ollama_local
+    phase: P2
+    state: plan_only
+    owner_action: approve_models_and_host_resources
+    secret_ref: null
+  - id: protected_uat
+    phase: P2
+    state: not_provisioned
+    owner_action: authorize_domain_devices_and_testers
+    secret_ref: null

@@ -4,19 +4,51 @@
  * authority-of-record + pass/gate/ops tables.
  */
 import { Database } from "bun:sqlite";
+import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { seedMarketEntries } from "./market-entries";
+// TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalog upstream
+// registry (14 research/CRM/staging tables, directive §7.1 — adjacent to the
+// commerce model, NEVER writing events/clients/orders) and the publication
+// visibility axis on events (directive §7.2). Both modules import { db }
+// from this module — the same circular-but-call-time pattern
+// market-entries.ts already uses; their migrations run below, after the full
+// base schema + every additive block above them.
+import { ensureCatalogSchema } from "./catalog/schema";
+import { ensureCatalogPublication } from "./catalog/publication";
 
-export const PORT = 3021;
-
+/* TH-SOURCE-CONVERGENCE-01 (2026-11-27): MR !3 (LR05) and MR !5 (LR03)
+ * each introduced hermetic-rig override names for the same knobs. BOTH are
+ * honored under ONE audited contract: TH_* (the LR03 name used by the
+ * submissions battery and its CI jobs) and ENGINE_* (the LR05 name used by
+ * the security battery). Setting exactly one behaves exactly as its MR did;
+ * setting BOTH to the SAME value is fine; setting BOTH to DIFFERENT values
+ * is an explicit configuration conflict and crashes the boot loudly — a
+ * hermetic test can never silently land on the live runtime DB. Defaults
+ * are byte-identical to the pre-LR05 behavior: unset env = the exact old
+ * paths/ports (data/engine.db : 3021). */
+const envOne = (th: string | undefined, engine: string | undefined, label: string, fallback: string): string => {
+  if (th !== undefined && engine !== undefined && th !== engine) {
+    throw new Error(`Conflicting ${label}: TH_*="${th}" vs ENGINE_*="${engine}" — set exactly one (TH-SOURCE-CONVERGENCE-01)`);
+  }
+  return th ?? engine ?? fallback;
+};
+export const DB_PATH = envOne(process.env.TH_DB_PATH, process.env.ENGINE_DB_PATH, "engine DB path", "data/engine.db");
+export const PORT = Number(envOne(process.env.TH_PORT, process.env.ENGINE_PORT, "engine port", "3021"));
 // Boot hardening (2026-11-24, found live: sandbox recycle wiped data/): SQLite
 // { create: true } creates the FILE but not the parent directory — a missing
 // data/ crashed every engine boot with SQLITE_CANTOPEN until the dir was
 // hand-made. The engine DB is ephemeral by design (ensure-engine wipes data/);
 // its DIRECTORY must always exist. Recreate on boot, no-op when present.
-mkdirSync("data", { recursive: true });
-export const db = new Database("data/engine.db", { create: true });
+/* (LR05 + LR03, unified above: the DB path honors TH_DB_PATH/ENGINE_DB_PATH
+ * so CI fixtures live in /tmp, never in data/. Default: data/engine.db.) */
+mkdirSync(dirname(DB_PATH), { recursive: true });
+export const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode = WAL;");
+// LR05 (S02, 2026-11-26): cross-process write contention (two engine
+// instances sharing this SQLite file) retries for up to 5s instead of
+// erroring SQLITE_BUSY straight into a 500.
+db.exec("PRAGMA busy_timeout = 5000;");
 // GA-scale hardening (2026-11-22, found live during the GA month replay):
 // default synchronous=FULL fsyncs EVERY commit — at thousands of orders the
 // per-write cost starves the single-threaded server (sub-ms reads idle,
@@ -1462,7 +1494,7 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
       event_type TEXT NOT NULL,
       payload_json TEXT NOT NULL,
       signature TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED')),
+      status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED','SKIPPED')),
       response_code INTEGER,
       attempts INTEGER NOT NULL DEFAULT 1,
       error TEXT,
@@ -1975,6 +2007,56 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
   console.log("[migrate] schema v2.11 live: portal_sessions (client-scoped hashed bearers) + clients portal-code/brand columns (R8 — branded client portals, E19)");
 }
 
+/* TH-OSS-INTEGRATION-01-R2 W0 — schema v2.12: webhook_deliveries.status gains
+ * 'SKIPPED'. The provider-mode seam (engine-core/src/provider-mode.ts) gates
+ * the ONLY outbound fetch in the engine (partners.ts emitPartnerEvent): in
+ * `disabled` mode a delivery is RECORDED as SKIPPED and never thrown —
+ * fail-closed and debuggable (the partner console shows exactly what would
+ * have fired, payload + signature included). The column SHAPE is unchanged;
+ * only the CHECK constraint widens, so the rebuild is a pure row copy. */
+{
+  const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'webhook_deliveries'").get() as { sql: string }).sql;
+  if (!ddl.includes("'SKIPPED'")) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    const whdelIdx = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'webhook_deliveries' AND sql IS NOT NULL").all() as { sql: string }[]).map((r) => r.sql);
+    const rebuild = db.transaction(() => {
+      db.exec(`CREATE TABLE webhook_deliveries_v212 (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL REFERENCES webhook_subscriptions(id),
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED','SKIPPED')),
+        response_code INTEGER,
+        attempts INTEGER NOT NULL DEFAULT 1,
+        error TEXT,
+        created_at TEXT NOT NULL
+      )`);
+      db.exec(`INSERT INTO webhook_deliveries_v212 (id, subscription_id, event_type, payload_json, signature, status, response_code, attempts, error, created_at)
+               SELECT id, subscription_id, event_type, payload_json, signature, status, response_code, attempts, error, created_at FROM webhook_deliveries`);
+      db.exec("DROP TABLE webhook_deliveries");
+      db.exec("ALTER TABLE webhook_deliveries_v212 RENAME TO webhook_deliveries");
+      for (const idxSql of whdelIdx) db.exec(idxSql);
+    });
+    rebuild();
+    db.exec("PRAGMA foreign_keys = ON");
+    console.log("[migrate] webhook_deliveries.status gains 'SKIPPED' (schema v2.12 — TH-OSS W0 provider-mode seam: disabled-mode emits are recorded, never thrown)");
+  }
+}
+
+/* ---- schema v3.0 — catalog R2 (TH-CATALOG-INGEST-UX-01-LR01-R2, task 2-a) ----
+ * The bounded upstream registry (catalog/schema.ts): 14 import/CRM/staging
+ * tables ADJACENT to the commerce model — imports write ZERO rows into
+ * events, tiers, zones, orders, holds, clients; linkage to commerce happens
+ * only at authorized creation sites (promoter self-service, admin accept).
+ * The publication axis (catalog/publication.ts) adds events.publication_status
+ * ('PUBLISHED'|'UNPUBLISHED'|'STAGED', fail-closed) + published_at, and runs
+ * the directive §7.2 zero-delisting compatibility backfill (non-DRILL →
+ * PUBLISHED, DRILL → UNPUBLISHED, presence-guarded on NULL). The sale axis
+ * (events.status) is untouched. Both are idempotent + additive: safe on the
+ * live engine DB, a fresh empty one, and every `bun --hot` reload. */
+ensureCatalogSchema();
+ensureCatalogPublication();
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)

@@ -23,12 +23,20 @@ export const MARKET_LABELS: Record<MarketCode, string> = {
   GH: "Ghana",
 };
 
-export const ROLE_TOKENS: Record<Role, string> = {
-  fan: "demo-fan",
-  promoter: "demo-promoter",
-  staff: "demo-staff",
-  admin: "demo-admin",
-};
+/** LR05 (S01, 2026-11-26): the demo tokens are DEV-ONLY. Next inlines
+ * process.env.NODE_ENV at build time, so a production build compiles this
+ * to empty strings — the demo credentials never ship in the production
+ * client bundle (mirrors the engine-side ENGINE_DEMO_TOKENS gate in
+ * mini-services/engine-core/src/auth.ts). */
+export const ROLE_TOKENS: Record<Role, string> =
+  process.env.NODE_ENV === "production"
+    ? { fan: "", promoter: "", staff: "", admin: "" }
+    : {
+        fan: "demo-fan",
+        promoter: "demo-promoter",
+        staff: "demo-staff",
+        admin: "demo-admin",
+      };
 
 export class EngineError extends Error {
   code: string;

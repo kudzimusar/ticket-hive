@@ -1,18 +1,31 @@
 # TicketHive mirror CI — "everything saved and working on GitLab" (founder
-# word 2026-11-25). Two honest stages:
-#   vault — the R7 evidence vault travels with the code, verified by content
-#   lint  — the app lints green on the mirror
-# The engine drill battery stays in the sandbox rig (it runs against the live
-# engine DB, which is deliberately NOT in git — the UID hardening fix). CI is
-# the mirror's heartbeat, not a second gate review.
+# word 2026-11-25). LR05 (2026-11-26) strengthened the ladder: the vault and
+# lint stages are UNCHANGED; the test stage now carries the LR05 §5
+# non-production check set — TypeScript (root + engine), the independent
+# negative-test battery (S01–S06, isolated /tmp fixtures, never the live
+# data), the artifact-leak and strict secret scans (these FAIL, unlike the
+# allow_failure SAST/Secret-Detection templates), and a production
+# compilation job (the sandbox forbids `next build` locally — CI is the
+# suitable environment the directive names). The engine drill battery stays
+# in the sandbox rig (it runs against the live engine DB, which is
+# deliberately NOT in git — the UID hardening fix); the tests/ battery uses
+# isolated ENGINE_DB_PATH fixtures instead.
 #
 # Founder's project settings honored (2026-11-23): SAST + Secret Detection
 # were enabled at project creation — carried here as include templates.
+#
+# TH-OSS-INTEGRATION-01-R2 W0 (2026-11-26): three oss jobs appended inline.
+# ROOT-CAUSE NOTE (bisect 1/2 -> 3bbc98e proved it): pipeline creation failed
+# silently (zero jobs) because `echo "WARN: ..."`-style script lines contain
+# colon+space inside UNQUOTED YAML scalars — those steps parsed as YAML maps,
+# and GitLab rejects non-string script steps at creation. Every script line
+# carrying a colon is now single-quoted; scripts are machine-checked for
+# str-typed steps before push.
 include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
 
-stages: [vault, lint, test]
+stages: [vault, lint, test, build]
 
 vault:
   stage: vault
@@ -33,3 +46,182 @@ lint:
     # Mirror installs must match the checked-in bun.lock; do not silently resolve drift.
     - bun install --frozen-lockfile
     - bun run lint
+
+# LR05 §5: TypeScript — root and engine (root tsc excludes mini-services;
+# the engine carries its own tsconfig — both must be clean).
+typecheck:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - bunx prisma generate
+    - bunx tsc --noEmit
+    # TH-SOURCE-CONVERGENCE-01: MR !5 gave the engine its first npm deps
+    # (xlsx, spreadsheet intake) — the engine now needs its own frozen
+    # install before tsc. The !3-era job assumed "no engine deps".
+    - cd mini-services/engine-core && bun install --frozen-lockfile && bunx tsc --noEmit
+
+# LR05 §4/§5: the independent negative-test battery (S01–S06) + harness
+# probe. One file = one process = one fresh ENGINE_DB_PATH fixture in /tmp
+# (never the live data dir, never port 3021).
+engine-tests:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    # TH-SOURCE-CONVERGENCE-01: the engine gained npm deps (xlsx) in MR !5;
+    # the !3-era "no install needed" assumption no longer holds.
+    - cd mini-services/engine-core && bun install --frozen-lockfile
+    - cd ../.. && bash platform/ops/ci/engine-tests.sh
+
+# LR03 §3 (carried): no preservation artifacts tracked or web-served.
+artifact-leak:
+  stage: test
+  image: alpine:3.20
+  script:
+    - apk add --no-cache bash
+    - bash platform/ops/ci/artifact-leak-check.sh
+
+# LR05 §5: strict secret scan — FAILS on credential-shaped literals in the
+# tree or branch delta (the SAST/Secret-Detection templates allow_failure).
+secret-scan:
+  stage: test
+  image: alpine:3.20
+  script:
+    - apk add --no-cache bash
+    - bash platform/ops/ci/secret-scan.sh
+
+# LR05 §5: production compilation in a suitable CI environment — the
+# sandbox's environment policy forbids `next build` locally (documented
+# honest limitation since LR03); the mirror is where that proof belongs.
+next-build:
+  stage: build
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+    ENGINE_DEMO_TOKENS: "0"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - bunx prisma generate
+    - bun run build
+
+# ---- TH-OSS-INTEGRATION-01-R2 W0: OSS environment jobs ----
+
+oss-scripts-syntax:
+  stage: lint
+  image: alpine:3.20
+  script:
+    - apk add --no-cache bash
+    - bash -n scripts/oss/bootstrap.sh
+    - bash -n scripts/oss/doctor.sh
+    - bash -n scripts/oss/test.sh
+    - bash -n scripts/oss/teardown.sh
+    - 'if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/oss/*.sh || exit 1; else echo "WARN: shellcheck unavailable - bash -n only"; fi'
+
+oss-env-template:
+  stage: lint
+  image: alpine:3.20
+  script:
+    # alpine does not ship git — the ls-files tracking check needs it
+    - apk add --no-cache git
+    # the tracked template must exist in git (the .env* ignore rule is
+    # negated for exactly this path — this check fails if the negation is
+    # lost and the file silently stops tracking):
+    - test -f platform/ops/environments/.env.oss.example
+    - git ls-files --error-unmatch platform/ops/environments/.env.oss.example
+    # placeholders only — no real-looking secret material may ride it:
+    - |
+      if grep -nEi '(sk_live_[A-Za-z0-9]+|whsec_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|xox[baprs]-|-----BEGIN (RSA|EC|OPENSSH|PGP) PRIVATE KEY)' platform/ops/environments/.env.oss.example; then
+        echo "FAIL: real-looking secret in .env.oss.example"; exit 1
+      fi
+    - 'grep -Eq "^TH_PARTNER_WEBHOOK_PROVIDER=disabled([[:space:]]|$)" platform/ops/environments/.env.oss.example'
+    - echo "env template OK - placeholders only, provider seam defaults disabled"
+
+oss-compose-config:
+  stage: test
+  image: alpine:3.20
+  script:
+    # Client-side config validation only: no daemon, no image pulls, no
+    # registry egress (same apk-CDN usage as the vault job). Docker absence
+    # degrades to WARN/exit 0 — the E0 core needs no docker ($0, loopback,
+    # no registry per the execution contract).
+    - 'apk add --no-cache docker-cli docker-cli-compose >/dev/null 2>&1 || echo "WARN: docker-cli install failed - compose validation SKIPPED"'
+    - 'command -v docker >/dev/null 2>&1 || { echo "WARN: docker absent - compose validation SKIPPED"; exit 0; }'
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile core config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile mailtest config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile search config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile ai-local config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile telemetry config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile outbox config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile analytics config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile business config --quiet
+    - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml config --profiles
+# TH-CATALOG-INGEST-UX-01-LR01-R2: the hermetic catalogue intake checks ride CI
+# (review 5-a remediation item 4). intake-verify is fully self-contained —
+# it parses the committed fixture (xlsx + csv) and asserts the parser contract
+# (row counts, dedup, neutralization, precision, market rules); no live
+# engine or DB is needed.
+catalog-intake:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - cd mini-services/engine-core && bun install --frozen-lockfile && bun src/catalog/intake-verify.ts
+
+# TH-CATALOG-INGEST-UX-01-LR02/LR03: the MASTER_V2 adapter checks — the real
+# master workbook's schema and vocabularies (column names, ED-/PR-/mnemonic
+# source ids, date-status and lead-status enums, keyless tabs) exercised
+# against a SYNTHETIC twin committed at
+# mini-services/engine-core/fixtures/catalog-fixture-master-v2.xlsx. The
+# Owner's private workbook never enters the repository.
+catalog-intake-master-v2:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - cd mini-services/engine-core && bun install --frozen-lockfile && bun src/catalog/intake-verify-master-v2.ts
+
+# TH-CATALOG-INGEST-UX-01-LR03 §7: the submissions battery rides CI HERMETICALLY.
+# The battery boots its OWN engine instances on scratch DBs (TH_DB_PATH) and
+# scratch ports (TH_PORT) — the dev runtime is never touched. Covers the §3
+# security repairs (outbox email verification with no token in responses,
+# trusted-proxy-only rate limiting + XFF-spoofing negative test, TH_ENV=public
+# demo-token boundary), the §5 bulk contract (durable binding, cross-sheet
+# validation, re-upload replace, reviewer visibility) and the §7.2 public
+# predicate. The image is Debian-based; python3 + curl are the only extras.
+submissions-battery:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - apt-get update -qq && apt-get install -y -qq python3 curl bash ca-certificates > /dev/null
+    - bun install --frozen-lockfile
+    - cd mini-services/engine-core && bun install --frozen-lockfile
+    - cd ../.. && bash tests/submissions-battery.sh

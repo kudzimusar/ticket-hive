@@ -28,7 +28,9 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { resolveClientIp, requestSocket, TRUSTED_PROXY_DEPTH } from "./client-ip";
 import { sessionTokenHash, type AuthUser } from "./auth";
+import { clientIp, clearHits, limitedRetryAfter, recordHit, windowHits } from "./rate-limit";
 import { ownerOfRight } from "./resale";
 import { displayFor } from "./pass";
 
@@ -43,42 +45,33 @@ const fail = (code: string, message: string, status: number) => ({ ok: false as 
 
 /* ---------------- login-failure rate limiting (engine-side) ---------------- */
 
-/** In-memory by design (same posture as the fraud velocity counters): a
- * restart clears the window, never the accounts. Key = email + client IP. */
-const authFailures = new Map<string, number[]>();
-
-function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
+/* TH-SOURCE-CONVERGENCE-01 (2026-11-27): the login-failure limiter keeps
+ * MR !3's DB-backed windows (shared across runtime instances + restart-
+ * durable — see src/rate-limit.ts) and unifies BOTH accepted identity
+ * contracts: MR !5's LR03 §3 depth model when TH_TRUSTED_PROXY_DEPTH > 0,
+ * else MR !3's LR05 ENGINE_TRUSTED_PROXIES allowlist model, else the
+ * socket address the server observed. Never weaker than either contract:
+ * both are fail-closed by default (no header is ever honored unconfigured). */
+function limiterIdentity(req: Request, ip: string): string {
+  if (TRUSTED_PROXY_DEPTH > 0) return resolveClientIp(req, requestSocket(req));
+  return clientIp(req, ip);
 }
 
-function authFailureKey(email: string, req: Request): string {
-  return `${email.trim().toLowerCase()}|${clientIp(req)}`;
+function authFailureKey(email: string, req: Request, ip: string): string {
+  return `fan_login|${email.trim().toLowerCase()}|${limiterIdentity(req, ip)}`;
 }
 
-function recordAuthFailure(email: string, req: Request): void {
-  const key = authFailureKey(email, req);
-  const windowStart = Date.now() - AUTH_FAILURE_WINDOW_MS;
-  const hits = (authFailures.get(key) ?? []).filter((t) => t > windowStart);
-  hits.push(Date.now());
-  authFailures.set(key, hits);
-  if (authFailures.size > 5000) authFailures.clear(); // bounded memory
+function recordAuthFailure(email: string, req: Request, ip: string): void {
+  recordHit(authFailureKey(email, req, ip), AUTH_FAILURE_WINDOW_MS);
 }
 
-function authRateLimited(email: string, req: Request): number | null {
-  const key = authFailureKey(email, req);
-  const windowStart = Date.now() - AUTH_FAILURE_WINDOW_MS;
-  const hits = (authFailures.get(key) ?? []).filter((t) => t > windowStart);
-  authFailures.set(key, hits);
-  if (hits.length >= AUTH_FAILURE_LIMIT) {
-    return Math.max(1, Math.ceil((hits[0] + AUTH_FAILURE_WINDOW_MS - Date.now()) / 1000));
-  }
-  return null;
+function authRateLimited(email: string, req: Request, ip: string): number | null {
+  const hits = windowHits(authFailureKey(email, req, ip), AUTH_FAILURE_WINDOW_MS);
+  return limitedRetryAfter(hits, AUTH_FAILURE_WINDOW_MS, AUTH_FAILURE_LIMIT);
 }
 
-function clearAuthFailures(email: string, req: Request): void {
-  authFailures.delete(authFailureKey(email, req));
+function clearAuthFailures(email: string, req: Request, ip: string): void {
+  clearHits(authFailureKey(email, req, ip));
 }
 
 /* ---------------- sessions ---------------- */
@@ -146,13 +139,13 @@ export async function registerFan(req: Request, params: { email?: string; passwo
   return { ok: true, value: issueSession(id) };
 }
 
-export async function loginFan(req: Request, params: { email?: string; password?: string }): Promise<AccountsResult<SessionIssued>> {
+export async function loginFan(req: Request, ip: string, params: { email?: string; password?: string }): Promise<AccountsResult<SessionIssued>> {
   const email = String(params.email ?? "").trim().toLowerCase();
   const password = String(params.password ?? "");
   if (!email || !password) {
     return fail("BAD_REQUEST", "email and password are required", 400);
   }
-  const limited = authRateLimited(email, req);
+  const limited = authRateLimited(email, req, ip);
   if (limited !== null) {
     return fail("AUTH_RATE_LIMITED", `too many failed sign-in attempts — try again in ${limited}s`, 429);
   }
@@ -163,15 +156,15 @@ export async function loginFan(req: Request, params: { email?: string; password?
   // the response must not reveal which (no user enumeration).
   const generic = () => fail("AUTH_INVALID", "invalid email or password", 401);
   if (!row || !row.password_hash) {
-    recordAuthFailure(email, req);
+    recordAuthFailure(email, req, ip);
     return generic();
   }
   const verified = await Bun.password.verify(password, row.password_hash);
   if (!verified) {
-    recordAuthFailure(email, req);
+    recordAuthFailure(email, req, ip);
     return generic();
   }
-  clearAuthFailures(email, req);
+  clearAuthFailures(email, req, ip);
   return { ok: true, value: issueSession(row.id) };
 }
 

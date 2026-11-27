@@ -41,7 +41,9 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { resolveClientIp, requestSocket, TRUSTED_PROXY_DEPTH } from "./client-ip";
 import { sessionTokenHash, type AuthUser } from "./auth";
+import { clientIp, clearHits, limitedRetryAfter, recordHit, windowHits } from "./rate-limit";
 import { corporateOrderView, createCorporateOrder, listCorporateOrders } from "./clients";
 import { isSeatedTier } from "./seats";
 
@@ -57,41 +59,35 @@ export type PortalResult<T> =
   | { ok: false; code: string; message: string; status: number; retry_after?: number };
 const fail = (code: string, message: string, status: number) => ({ ok: false as const, code, message, status });
 
-/* ---------------- code-attempt rate limiting (the accounts.ts pattern) ---------------- */
+/* ---------------- code-attempt rate limiting (LR05: shared SQLite windows) ---------------- */
 
-/** In-memory by design (same posture as the login-failure limiter): a restart
- * clears the window, never the codes. Key = client IP — a wrong code must not
- * reveal WHICH client it nearly matched, so the limiter cannot key on it. */
-const codeFailures = new Map<string, number[]>();
+/** LR05 (S03, 2026-11-26): the code-attempt limiter is DB-backed (shared
+ * across runtime instances + restart-durable — see src/rate-limit.ts) and
+ * keys on the trusted-proxy client IP. A wrong code must not reveal WHICH
+ * client it nearly matched, so the limiter cannot key on it. */
+const codeKey = (req: Request, ip: string) => `portal_code|${limiterIdentity(req, ip)}`;
 
-function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
+/* TH-SOURCE-CONVERGENCE-01 (2026-11-27): unified client identity for the
+ * portal code-attempt limiter — MR !5's LR03 §3 depth model when
+ * TH_TRUSTED_PROXY_DEPTH > 0, else MR !3's LR05 ENGINE_TRUSTED_PROXIES
+ * allowlist model, else the socket address. Never weaker than either
+ * accepted contract (both fail-closed by default). */
+function limiterIdentity(req: Request, ip: string): string {
+  if (TRUSTED_PROXY_DEPTH > 0) return resolveClientIp(req, requestSocket(req));
+  return clientIp(req, ip);
 }
 
-function recordCodeFailure(req: Request): void {
-  const key = clientIp(req);
-  const windowStart = Date.now() - CODE_FAILURE_WINDOW_MS;
-  const hits = (codeFailures.get(key) ?? []).filter((t) => t > windowStart);
-  hits.push(Date.now());
-  codeFailures.set(key, hits);
-  if (codeFailures.size > 5000) codeFailures.clear(); // bounded memory
+function recordCodeFailure(req: Request, ip: string): void {
+  recordHit(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);
 }
 
-function codeRateLimited(req: Request): number | null {
-  const key = clientIp(req);
-  const windowStart = Date.now() - CODE_FAILURE_WINDOW_MS;
-  const hits = (codeFailures.get(key) ?? []).filter((t) => t > windowStart);
-  codeFailures.set(key, hits);
-  if (hits.length >= CODE_FAILURE_LIMIT) {
-    return Math.max(1, Math.ceil((hits[0] + CODE_FAILURE_WINDOW_MS - Date.now()) / 1000));
-  }
-  return null;
+function codeRateLimited(req: Request, ip: string): number | null {
+  const hits = windowHits(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);
+  return limitedRetryAfter(hits, CODE_FAILURE_WINDOW_MS, CODE_FAILURE_LIMIT);
 }
 
-function clearCodeFailures(req: Request): void {
-  codeFailures.delete(clientIp(req));
+function clearCodeFailures(req: Request, ip: string): void {
+  clearHits(codeKey(req, ip));
 }
 
 /* ---------------- session resolution (in-handler, per request) ---------------- */
@@ -237,8 +233,8 @@ export interface PortalBrandCard {
 }
 
 /** code → { token, expires, client } (the demo-fan loginFan shape). */
-export function startPortalSession(req: Request, params: { code?: string }): PortalResult<{ token: string; expires_at: string; code_consumed: boolean; client: PortalBrandCard }> {
-  const limited = codeRateLimited(req);
+export function startPortalSession(req: Request, ip: string, params: { code?: string }): PortalResult<{ token: string; expires_at: string; code_consumed: boolean; client: PortalBrandCard }> {
+  const limited = codeRateLimited(req, ip);
   if (limited !== null) {
     // LR03: the machine-readable retry window rides the 429 (the route sets
     // the Retry-After header from retry_after) alongside the message
@@ -253,30 +249,51 @@ export function startPortalSession(req: Request, params: { code?: string }): Por
   // enumeration — the failure is recorded against the caller's IP only).
   const generic = () => fail("PORTAL_CODE_INVALID", "that portal code is not valid — check the code your account manager issued (codes expire; a new one can be issued any time)", 401);
   if (!client || !client.portal_code_hash) {
-    recordCodeFailure(req);
+    recordCodeFailure(req, ip);
     return generic();
   }
   if (typeof client.portal_code_expires !== "number" || client.portal_code_expires <= Date.now()) {
-    recordCodeFailure(req);
+    recordCodeFailure(req, ip);
     return generic();
   }
   if (client.status !== "ACTIVE") {
     return fail("PORTAL_CLIENT_SUSPENDED", `portal access for '${client.name}' is suspended (${client.status}) — contact your account manager`, 403);
   }
-  clearCodeFailures(req);
+  clearCodeFailures(req, ip);
   // LR03 §5 (A8 item 2) — ONE-TIME consumption: a portal code buys exactly
   // ONE session start. The live 30-day session carries the client from here;
   // replaying the code answers the generic PORTAL_CODE_INVALID (the hash is
   // gone), and a new sign-in needs a freshly issued code.
-  db.run("UPDATE clients SET portal_code_hash = NULL WHERE id = ?", [client.id]);
+  //
+  // LR05 (S02, 2026-11-26): the consumption is now a single CONDITIONAL
+  // UPDATE (compare-and-swap on the live hash) inside a transaction with the
+  // session INSERT — atomic under simultaneous requests AND across runtime
+  // instances sharing this SQLite file. The row-count is the arbiter: exactly
+  // one request's UPDATE can match the still-live hash; every other
+  // simultaneous request (this process or another instance) loses and gets
+  // the generic refusal.
   const token = randomBytes(32).toString("hex");
   const id = `psess_${randomBytes(9).toString("hex")}`;
   const expiresAt = new Date(Date.now() + PORTAL_SESSION_TTL_DAYS * 86_400_000).toISOString();
-  db.run(
-    "INSERT INTO portal_sessions (id, client_id, token_hash, created_at, expires_at, revoked_at) VALUES (?,?,?,?,?,NULL)",
-    [id, client.id, sessionTokenHash(token), now(), expiresAt],
-  );
-  console.log(`[portal] session opened for ${client.name} (${client.id}) — 30-day expiry, sha256-stored; access code consumed (one-time)`);
+  let issued = false;
+  db.transaction(() => {
+    const consumed = db.run(
+      "UPDATE clients SET portal_code_hash = NULL WHERE id = ? AND portal_code_hash = ?",
+      [client.id, sessionTokenHash(code)],
+    );
+    if (consumed.changes !== 1) return; // a simultaneous start consumed it first
+    db.run(
+      "INSERT INTO portal_sessions (id, client_id, token_hash, created_at, expires_at, revoked_at) VALUES (?,?,?,?,?,NULL)",
+      [id, client.id, sessionTokenHash(token), now(), expiresAt],
+    );
+    issued = true;
+  })();
+  if (!issued) {
+    // Lost the race (this process or another instance): generic refusal —
+    // no failure recorded (the code WAS valid; the caller simply lost).
+    return generic();
+  }
+  console.log(`[portal] session opened for ${client.name} (${client.id}) — 30-day expiry, sha256-stored; access code consumed (one-time, atomic CAS)`);
   return {
     ok: true,
     value: {

@@ -27,6 +27,7 @@ export type ViewId =
   | "sell" // R7 sell landing
   | "help" // help/get-started hub
   | "developer" // R9 developer ecosystem (public API docs surface)
+  | "submit" // TH-CATALOG-INGEST-UX-01: public organizer/stakeholder submission hub
   | "portal"; // R8 client branded portal (params: id)
 
 export interface ViewParams {

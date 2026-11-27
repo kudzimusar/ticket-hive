@@ -17,6 +17,10 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+// task 2-a (Agent C): the canonical publication-visibility predicate —
+// asserted at every commerce ENTRY POINT before any inventory/ledger work
+// (directive §7.2: order creation, holds, checkout).
+import { commerceEventVisible } from "./catalog/publication";
 import type { AuthUser } from "./auth";
 import { checkOrderFraud, enqueueReview, recordCaptchaAttempt } from "./fraud";
 import { quote, railsForMarket, type RailId, type PromoBasis } from "./pricing";
@@ -162,6 +166,12 @@ export function createOrder(
 ): OrderResult {
   const event = db.query("SELECT * FROM events WHERE slug = ?").get(params.slug) as any;
   if (!event) return { ok: false, code: "INVALID_EVENT", message: "event not found", status: 400 };
+  // task 2-a (remediated 5-a): publication visibility asserted BEFORE any
+  // inventory, fraud, queue or ledger work — an unpublished/staged event is
+  // indistinguishable from a missing one for every fan/promoter/staff caller
+  // (404, no existence oracle; directive §7.2); the admin-role operator class
+  // (ops console / box office / drill rig) is the exemption.
+  if (!commerceEventVisible(event, user)) return { ok: false, code: "NOT_FOUND", message: "event not found", status: 404 };
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(params.tier_id, event.id) as any;
   if (!tier) return { ok: false, code: "INVALID_EVENT", message: "tier not found", status: 400 };
   // v2.7 (row 8): explicit seat picks — one tier, capped by the order limit;
@@ -244,6 +254,13 @@ export function holdSeats(
   const order = db.query("SELECT * FROM orders WHERE id = ?").get(params.order_id) as any;
   if (!order) return { ok: false, code: "NOT_FOUND", message: "order not found", status: 404 };
   if (order.state !== "NEW" && order.state !== "HELD") return { ok: false, code: "INVALID_STATE", message: `cannot hold from ${order.state}`, status: 409 };
+  // task 2-a: publication visibility asserted BEFORE any inventory/ledger
+  // work — a hold may only ever seat a fan on an event that is on the public
+  // catalog (directive §7.2; fail-closed if the event left it mid-flight).
+  const holdEvent = db.query("SELECT status, publication_status FROM events WHERE id = ?").get(order.event_id) as
+    | { status: string; publication_status: string | null }
+    | undefined;
+  if (!holdEvent || !commerceEventVisible(holdEvent, _user)) return { ok: false, code: "NOT_FOUND", message: "event not found", status: 404 };
   // LR03 §7 (duplicate-hold defect): one hold row per order (UNIQUE
   // holds.order_id). A retry while the hold is live used to fall through to
   // the constraint and surface as HTTP 500; it is now an honest, idempotent
@@ -376,6 +393,10 @@ export function startPayment(user: AuthUser, orderId: string, rail: RailId): Int
   }
   const event = db.query("SELECT * FROM events WHERE id = ?").get(order.event_id) as any;
   const tier = db.query("SELECT * FROM tiers WHERE id = ?").get(order.tier_id) as any;
+  // task 2-a (remediated 5-a): checkout (directive §7.2) asserts the same
+  // predicate — a payment intent may only open for an event still on the
+  // public catalog (admin-role operators exempted, drill-rig/box-office).
+  if (!event || !commerceEventVisible(event, user)) return { ok: false, code: "NOT_FOUND", message: "event not found", status: 404 };
   // Amendment 02 (corporate invoice orders): a CORPORATE order settles ONLY
   // on the invoice rail — it is marketless by design (never listed to fans)
   // and reaches this step exclusively through the admin settle attestation

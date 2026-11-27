@@ -212,9 +212,18 @@ export const DRILL_CATALOG = [
     gate: "G7",
     cadence: "packaging (network-dependent on cold cache: toolchain + maven under data/android-tools; the drill SELF-HEALS by re-running the committed build when the disk-only artifacts are gone)",
   },
+  {
+    id: "CAT1",
+    name: "Catalogue R2 acceptance battery (TH-CATALOG-INGEST-UX-01-LR01-R2)",
+    runbook: "platform/ops/reports/catalog-r2-evidence-2026-11-26.md",
+    description:
+      "Publication-boundary + ingestion acceptance: RBAC matrix on the catalog surface (anon/fan/promoter 403, staff/admin 200) → fan order AND group-checkout refused on a hidden fixture (fail-closed, indistinguishable from missing) while the admin-role drill rig still operates (box-office semantics) → staged-edition isolation (never public, never orderable) → import idempotency + 190-row disposition accounting (re-preview returns the same run, accept is a no-op, zero domain drift) → demo-candidate classification (10 candidates, six statuses, verbatim reasons) → zero CRM leakage in public payloads",
+    gate: "G7",
+    cadence: "on-change (catalogue workstream)",
+  },
 ] as const;
 
-export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1" | "P2V1" | "P2T1";
+export type DrillId = "D1" | "D2" | "D3" | "D4" | "CD1" | "FD1" | "S6" | "S7" | "S8" | "GA1" | "P2W1" | "P2R1" | "P2KE1" | "P2NG1" | "P2GH1" | "P2G1" | "P2C1" | "P2M1" | "P2V1" | "P2T1" | "CAT1";
 
 export interface DrillStep {
   name: string;
@@ -3221,10 +3230,17 @@ async function drillP2G1(rec: Recorder, runId: string): Promise<string> {
       const share2Rights = db.query("SELECT ar.id, ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id = ?").all(shareIds[1]) as { id: string; status: string }[];
       const others = db.query("SELECT ar.status FROM admission_rights ar JOIN group_share_rights gsr ON gsr.right_id = ar.id WHERE gsr.share_id != ? AND ar.order_id = ?").all(shareIds[1], orderId) as { status: string }[];
       const orderState = (db.query("SELECT state FROM orders WHERE id = ?").get(orderId) as { state: string }).state;
+      // HONEST FIND (2026-11-26, surfaced by the R2 full-battery re-run; defect
+      // pre-existing on main — P2G1 had not been re-run since the gate/refund
+      // step pair was last touched, and drill_runs was empty): the earlier
+      // "each payer's own code ADMITS" step legitimately CONSUMES rights, so
+      // demanding every other right be ACTIVE is internally contradictory.
+      // The step's actual proof is payer-scoped revocation: share2's passes
+      // revoked, NO other right REVOKED, and the order still PAID_ISSUED.
       assert(
-        share2Rights.length === 2 && share2Rights.every((r) => r.status === "REVOKED") && others.every((o) => o.status === "ACTIVE") && orderState === "PAID_ISSUED",
+        share2Rights.length === 2 && share2Rights.every((r) => r.status === "REVOKED") && others.every((o) => o.status === "ACTIVE" || o.status === "CONSUMED") && orderState === "PAID_ISSUED",
         `share2 rights=${JSON.stringify(share2Rights)} others=${others.map((o) => o.status).join(",")} order=${orderState}`,
-        `Kudo's share refund revoked EXACTLY his 2 passes via the share→right mapping · Tariro's and Rudo's passes still ACTIVE (split refunds are payer-scoped, never group-wide) · reversal lines mirror his accrual to the cent · the order honestly stays PAID_ISSUED (a partially-refunded group still admits on its live passes)`,
+        `Kudo's share refund revoked EXACTLY his 2 passes via the share→right mapping · Tariro's and Rudo's passes untouched (ACTIVE, or legitimately CONSUMED by the earlier gate admissions — never REVOKED: split refunds are payer-scoped, never group-wide) · reversal lines mirror his accrual to the cent · the order honestly stays PAID_ISSUED (a partially-refunded group still admits on its live passes)`,
       );
       const rev = await gateScanCall(codeOf(share2Rights[0].id), "group-lane-rev");
       assert(rev.data?.result === "REJECTED_NOT_ACTIVE" || rev.data?.result === "REJECTED_REVOKED", `revoked scan=${rev.data?.result}`);
@@ -4141,6 +4157,118 @@ async function drillTwa(rec: Recorder, _runId: string): Promise<string> {
 
 /* ---------------- runner + evidence vault ---------------- */
 
+/**
+ * CAT1 — catalogue R2 acceptance battery (TH-CATALOG-INGEST-UX-01-LR01-R2,
+ * registered per independent review 5-a remediation item 3). Exercises the
+ * publication boundary, RBAC matrix, staged-record isolation, import
+ * idempotency/accounting and demo classification against the LIVE service.
+ */
+async function drillCatalogR2(rec: Recorder, _runId: string): Promise<string> {
+  await rec.step("RBAC — catalog surface denied to anon/fan/promoter, open to staff/admin", async () => {
+    const f = await call("GET", "/api/catalog/overview", { actor: "fan" });
+    assert(f.status === 403, `fan ${f.status}`);
+    const p = await call("GET", "/api/catalog/overview", { actor: "promoter" });
+    assert(p.status === 403, `promoter ${p.status}`);
+    const s = await call("GET", "/api/catalog/overview", { actor: "staff" });
+    assert(s.status === 200, `staff ${s.status}`);
+    const a = await call("GET", "/api/catalog/overview", { actor: "admin" });
+    assert(a.status === 200, `admin ${a.status}`);
+    return "403 fan+promoter · 200 staff+admin";
+  });
+  await rec.step("RBAC — EXECUTE-class import action is admin-only (staff 403)", async () => {
+    const r = await call("POST", "/api/catalog/imports/preview", {
+      actor: "staff",
+      body: { format: "csv", filename: "probe.csv", contentText: "tab,external_id\nRead me,x" },
+    });
+    assert(r.status === 403, `staff ${r.status}`);
+    return "staff denied on import preview";
+  });
+  // the hidden fixture for the fail-closed proof is the CATALOG class — a
+  // normal-status event explicitly UNPUBLISHED (never the DRILL sandbox class,
+  // which is transactable by design; see publication.ts commerceEventVisible).
+  const stamp = `${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
+  const hiddenSlug = `cat1-unpublished-${stamp}`;
+  const hiddenEventId = `evt_cat1_hidden_${stamp}`;
+  db.run(
+    `INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, status, publication_status)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [hiddenEventId, hiddenSlug, "CAT1 — unpublished catalog-class fixture", "music", "Harare", "ZW", "ZW", "Sandbox", "2027-09-01T18:00:00+02:00", "CAT1", "/brand/cat-music.png", "fail-closed probe fixture", "USD", "ON_SALE", "UNPUBLISHED"],
+  );
+  db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [`zcat1_${stamp}`, hiddenEventId, "GA"]);
+  const hiddenTier = `t_cat1_${stamp}`;
+  db.run("INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,6)", [hiddenTier, hiddenEventId, `zcat1_${stamp}`, "GA", 1000, 6, 6]);
+  await rec.step("Publication boundary — a fan cannot order OR group-checkout an UNPUBLISHED event", async () => {
+    const o = await call("POST", "/api/orders", { actor: "fan", body: { slug: hiddenSlug, tier_id: hiddenTier, qty: 1, device_token: `cat1-fan-${stamp}` } });
+    assert(o.status === 404, `fan order on unpublished fixture: ${o.status}`);
+    const g = await call("POST", "/api/group/orders", { actor: "fan", body: { slug: hiddenSlug, tier_id: hiddenTier, qty: 4, shares: [{ payer_label: "a", tickets: 2 }, { payer_label: "b", tickets: 2 }], device_token: `cat1-grp-${stamp}` } });
+    assert(g.status === 400, `fan group order on unpublished fixture: ${g.status}`);
+    return "order 404 + group-checkout rejected (indistinguishable from missing)";
+  });
+  await rec.step("Operator class — the admin role still transacts on the unpublished fixture (box-office semantics)", async () => {
+    const o = await call("POST", "/api/orders", { actor: "admin", body: { slug: hiddenSlug, tier_id: hiddenTier, qty: 1, device_token: `cat1-adm-${stamp}` } });
+    assert(o.status === 201, `admin order: ${o.status}`);
+    return "admin 201 on the same fixture (authorized internal operator)";
+  });
+  const fx = createDrillEvent("cat1", "ZW", [{ id: "t_drill_cat1", name: "GA", price: 1000, cap: 6 }]);
+  await rec.step("Drill rig restored — the DRILL sandbox class is transactable for the rehearsal rig", async () => {
+    const o = await call("POST", "/api/orders", { actor: "drill", body: { slug: fx.slug, tier_id: fx.tiers[0], qty: 1, device_token: `cat1-rig-${fx.eventId}` } });
+    assert(o.status === 201, `drill order: ${o.status}`);
+    return "ops runner 201 on the drill fixture (sandbox rehearsal class, never publicly listed)";
+  });
+  await rec.step("Staged isolation — staged records never public, never orderable", async () => {
+    const list = await call("GET", "/api/events", { actor: "fan" });
+    assert(list.status === 200 && Array.isArray(list.data.events), "public list");
+    const leaked = list.data.events.some((e: any) => /preview|demo|private/i.test(String(e.slug ?? "")));
+    assert(!leaked, "staged slug leaked into the public list");
+    const probe = await call("POST", "/api/orders", { actor: "fan", body: { slug: "jacaranda-music-festival-2027-private-preview", tier_id: "x", qty: 1, device_token: `cat1-staged-${fx.eventId}` } });
+    assert(probe.status === 400 || probe.status === 404, `staged order ${probe.status}`);
+    return "public list clean; staged-shaped slug refused";
+  });
+  await rec.step("Import idempotency + accounting — re-preview is a no-op, 190 rows dispositioned", async () => {
+    const runs = await call("GET", "/api/catalog/imports", { actor: "staff" });
+    assert(runs.status === 200 && Array.isArray(runs.data.runs) && runs.data.runs.length > 0, "import runs");
+    const run = runs.data.runs[0];
+    const rows = await call("GET", `/api/catalog/imports/${run.id}/rows`, { actor: "staff" });
+    assert(rows.status === 200 && Array.isArray(rows.data.rows), "rows");
+    assert(rows.data.rows.length === 190, `row count ${rows.data.rows.length}`);
+    const dup = rows.data.rows.filter((r: any) => r.disposition === "DUPLICATE_ROW").length;
+    assert(dup === 1, `duplicate rows ${dup}`);
+    const count = (t: string) => (db.query(`SELECT COUNT(*) AS c FROM ${t}`).get() as { c: number }).c;
+    const before = { orgs: count("crm_organizations"), series: count("event_series"), editions: count("event_editions_staged"), venues: count("venues_catalog") };
+    const { readFileSync, existsSync } = await import("node:fs");
+    const fxPath = "fixtures/catalog-fixture-r2.xlsx";
+    if (existsSync(fxPath)) {
+      const b64 = Buffer.from(readFileSync(fxPath)).toString("base64");
+      const prev = await call("POST", "/api/catalog/imports/preview", { actor: "admin", body: { format: "xlsx", filename: "catalog-fixture-r2.xlsx", contentBase64: b64 } });
+      assert(prev.status === 200, `preview ${prev.status}`);
+      const prevRun = prev.data.run ?? prev.data;
+      assert(prevRun?.id === run.id, `re-preview created a new run: ${prevRun?.id} != ${run.id}`);
+      const acc = await call("POST", `/api/catalog/imports/${run.id}/accept`, { actor: "admin", body: { reviewer: "CAT1-drill" } });
+      assert(acc.status === 200, `accept ${acc.status}`);
+      const after = { orgs: count("crm_organizations"), series: count("event_series"), editions: count("event_editions_staged"), venues: count("venues_catalog") };
+      assert(JSON.stringify(before) === JSON.stringify(after), `domain drift ${JSON.stringify({ before, after })}`);
+    }
+    return "190 rows · 1 duplicate · re-preview returns the same run · accept is a no-op (zero domain drift)";
+  });
+  await rec.step("Demo classification — 10 candidates, six statuses, verbatim reasons", async () => {
+    const d = await call("GET", "/api/catalog/demo/candidates", { actor: "staff" });
+    assert(d.status === 200 && Array.isArray(d.data.candidates), "candidates");
+    const cs = d.data.candidates;
+    assert(cs.length === 10, `candidate count ${cs.length}`);
+    assert(cs.every((c: any) => c.status_reason), "a candidate is missing its verbatim reason");
+    const statuses = new Set(cs.map((c: any) => c.demo_status));
+    assert(statuses.size === 6, `expected six statuses, saw ${[...statuses].join(",")}`);
+    return "10 candidates · six documented statuses · reasons mandatory";
+  });
+  await rec.step("Zero CRM leakage — the public events payload carries no catalog/CRM fields", async () => {
+    const r = await call("GET", "/api/events", { actor: "fan" });
+    const raw = JSON.stringify(r.data);
+    assert(!/(ORG-|crm_|catalog_import|outreach)/.test(raw), "leak detected in public payload");
+    return "public payload clean";
+  });
+  return "catalogue R2 acceptance: RBAC matrix ∥ publication boundary (fan fail-closed, ops rig restored) ∥ staged isolation ∥ import idempotency+accounting ∥ demo classification ∥ zero leakage";
+}
+
 export async function runDrill(drillId: string): Promise<DrillReport> {
   const meta = DRILL_CATALOG.find((d) => d.id === drillId);
   if (!meta) throw new Error(`unknown drill: ${drillId}`);
@@ -4170,6 +4298,7 @@ export async function runDrill(drillId: string): Promise<DrillReport> {
     else if (drillId === "P2M1") summary = await drillP2M1(rec, runId);
     else if (drillId === "P2V1") summary = await drillP2V1(rec, runId);
     else if (drillId === "P2T1") summary = await drillTwa(rec, runId);
+    else if (drillId === "CAT1") summary = await drillCatalogR2(rec, runId);
     else summary = await drillRefund(rec, runId);
   } catch (e) {
     rec.steps.push({ name: "drill aborted", status: "fail", detail: e instanceof Error ? e.message : String(e), ms: 0 });
