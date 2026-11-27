@@ -1,11 +1,11 @@
 # TH-HIVE-ID-PT-01 — Hive Identity and Progressive Trust Master Implementation Plan
-**Revision:** 1.0 candidate | **Date:** 2026-11-27 | **Status:** OWNER DIRECTION APPROVED; IMPLEMENTATION PLAN PROPOSED, PR_PENDING; NO CODE/DEPLOY/MIGRATION GO
+**Revision:** 2.0 source-converged (supersedes v1.0) | **Date:** 2026-11-27 | **Status:** OWNER DIRECTION APPROVED; REVISED PLAN PR_PENDING; NO CODE/DEPLOY/MIGRATION GO
 **Programme:** TicketHive consumer identity, organization identities, stakeholder authorization, account lifecycle, security and recovery
 **Authority:** RULES.md R1–R7, 51-view Venture Blueprint and view 51 release authority, Phase 0/1 plans, REA Ticketmaster teardown E13/E17/E18/E19/E20, REA R2–R8 replan, founder-approved progressive trust and one identity/specialized workspaces.
 **Scope hierarchy:** This document adds a bounded identity programme. It does not repeal Rules, authorize merges, authorize live identity proofing/KYC, or replace the approved financial ledger/commerce contracts.
 
 ## 0. Execution contract and status vocabulary
-This is a SOURCE-BASED implementation design. The Owner approved the conceptual direction (Option A: shared Hive Identity + specialized workspaces), and then approved progressive trust. Writing this plan and a subsequent implementer prompt is authorized. No agent has been dispatched merely because this document exists. Every implementation wave requires an explicit Owner GO after source/dependency reconciliation; security, reviewer, merge, staging/UAT, production, live provider, financial, database, and DNS authorities remain separate. Labels:
+This is a SOURCE-BASED implementation design. The Owner approved the conceptual direction (Option A: shared Hive Identity + specialized workspaces), and then approved progressive trust. The Owner subsequently requested a full source re-audit and revised plan BEFORE dispatch, in order to integrate the newly implemented catalogue/submissions branch. Writing this plan and a subsequent implementer prompt is authorized. No agent has been dispatched merely because this document exists. Every implementation wave requires an explicit Owner GO after source/dependency reconciliation; security, reviewer, merge, staging/UAT, production, live provider, financial, database, and DNS authorities remain separate. Labels:
 - VERIFIED: independently examined GitLab tree or current direct source.
 - REPORTED: claims in an existing MR/report, not independently rerun for this programme.
 - PROPOSED: a future model/route/design, not implemented.
@@ -37,6 +37,105 @@ Project https://gitlab.com/Kudzimusar/tickethive, project ID 89336472.
   * platform/ops/blueprint-amendments/amendment-02-corporate-client-administration.md and platform/ops/runbooks, reports, tests.
   * MR !5: src/catalog/schema.ts, src/catalog/api.ts, src/submissions/{schema,store,api,mail}.ts, import contracts and evidence.
 These are inspected anchors, NOT a frozen list of all dependencies. The implementer must independently inventory the full live tree and resolve drift before edits.
+
+
+## REVISION 2.0 — Controlling source reconciliation (2026-11-27)
+
+**Founder instruction:** Re-open and substantially rewrite the plan and handoff to integrate every newly committed catalogue/submission/OSS/security function BEFORE the original implementer receives any task. The Owner has NOT dispatched the old handoff. This revision supersedes its prior source assumptions and package decomposition. It is a DOCUMENTATION change on Draft MR !6, not source integration, an acceptance of MRs !3–!5, or approval to build. If any later §2–§17 wording appears to conflict with this revision, the revised package §11 and revised test §12 control, with conflicts explicitly escalated to the Owner. Source facts below have been inspected in the exact GitLab files; prior agent claims and UAT evidence are separately labelled REPORTED.
+
+### R2.1 Live GitLab truth, baseline and independent confidence
+Project \`Kudzimusar/tickethive\` (ID 89336472), inspected 2026-11-27. **Main has NOT advanced:** \`a0105a7d9cb764a5f965d55c32f7c12b2ce85074\`. New major functionality lives on Draft branches, NOT merged main:
+- **!3** security/governance \`7d873995e909e8641bc63b847d635ac32e5d1edd\`, pipeline 3116894085 SUCCESS; independent-negative tests reported 98/98 after remediation, unmerged. It guards demo credentials, uses DB-backed rate limits and a trusted-proxy peer allowlist, fixes portal single-use concurrency, order ownership and BOH session lifecycle. Confidence: GitLab source plus pipeline VERIFIED; security self/agent evidence REPORTED unless independently reproduced on composite source.
+- **!4** E0 OSS \`8b0dcc60d98d7585fe894b4ce1699aab36417242\`, pipeline 3117080940 SUCCESS; opted-in loopback Compose/mock/sandbox/disabled and local scripts; no approved SMTP/SMS production sender, live TrailBase or PSP identity authority.
+- **!5** catalogue/submit \`926968256ce6fa2a3471a99d8d47aa5a2d0aa71f\`, pipeline 3121792135 SUCCESS. Independent review ACCEPT documented for implementation SHA \`1f5d061e70ad026d2bd19d6251fb020ea04acbc6\` (plus later documentation commits). No main merge, external preview or publication approval. Exact-head review scope must be rechecked.
+- **!2** OSS integration register \`ba338c27dc4a9109be13c0f0a96c308a3e446910\`; policy/reference, Draft.
+- **!6** this plan and handoff, Draft. The old text was authored against !5's SHA but did not sufficiently contract its implemented capabilities. New revisions must be judged as source-grounded work, not cosmetic renaming.
+Do not claim any combined working state of !3 + !4 + !5 until independently checked on an approved integration branch. Green standalone pipelines are insufficient for composite authorization.
+
+### R2.2 New functions that are NOW IMPLEMENTED ON !5 (do not rebuild)
+| Source path and code anchor | Observed implementation | Must preserve and connect |
+|---|---|---|
+| \`mini-services/engine-core/src/submissions/store.ts\` ~85–138, \`submission-hub-view.tsx\` | Five distinct PUBLIC paths: \`organizer_event\`, \`promoter_tour\`, \`venue_season\`, \`partner_program\`, \`public_recommendation\` | All five entry modes stay optional and intuitive; public recommendation never grants org authority. |
+| \`submissions/store.ts\` ~47–68, ~946–984; \`submissions/api.ts\` ~383–621 | DRAFT → SUBMITTED → VALIDATING → NEEDS_CORRECTION/UNDER_REVIEW → VERIFIED → APPROVED_FOR_PUBLICATION; reject/withdraw; reviewer transitions | Exact status semantics and audit preserved; VERIFIED is submission-review state, not national ID/KYB. |
+| \`submissions/store.ts\` ~821–944; \`submissions/mail.ts\` | Anonymous draft gets hashed manage token, 48-hour expiring email verification token, server-side .eml outbox; \`TH_SUBMISSION_MAIL_MODE=local-dev|smtp|disabled\`; SMTP mode queues but does not itself prove external delivery | Use existing submitter credentials during bridge, never expose raw verification token; no falsely claimed live SMTP. |
+| \`src/components/submit/submission-form-view.tsx\` ~125–263; \`submission-hub-view.tsx\` | Draft persistence, server truth on restore, corrections, resumed uploads; manage credentials in localStorage; manual reference+key access across devices | Preserve existing anonymous flow; explicitly mitigate client-stored manage-key exposure; migrate to account ownership only with dual proof and explicit consent. |
+| \`src/components/submit/spreadsheet-panel.tsx\`, \`submissions/api.ts\` | Downloadable XLSX, pre-draft preview, draft-bound durable upload, six sheets, cross-sheet validation, integrity checksum, atomic replacement before review | Do NOT write duplicate XLSX importer or lose row-level error feedback; no unreviewed bulk form becomes event inventory. |
+| \`src/components/catalogue/submissions-section.tsx\`, \`submissions/store.ts\` ~1164–1299 | Seven reviewer views, provenance/possible impersonation, separate staff and admin decisions and explicit link to CRM organization | Preserve reviewer queue, display distinct account/representative proof; do not promote CRM linking to legal control. |
+| \`catalog/store.ts\`, \`catalog/schema.ts\`, \`catalog/intake-profiles.ts\`, \`catalog/publication.ts\` | Separate 14-table research registry, source lineage, \`MASTER_V2\` profile, hashes, idempotent import, stage/read-only research and \`PUBLIC_EVENT_SQL\` visibility guard | Preserve entire research/published-commerce separation and external IDs, no implicit event publish from a linked profile. |
+| \`submissions/schema.ts\` | Public submission records, hashed manage/verify, durable rate windows and outbox/audit | Link via additive foreign references; never repurpose submission table as a user/password/organization authorization authority. |
+| \`src/app/api/engine/[...path]/route.ts\`, \`client-ip.ts\`, \`auth.ts\` | A trusted-proxy-depth resolver, \`TH_ENV=public\` demo restriction, catalog role-pattern guards; changes overlap !3 | Integrate deliberately, not by copying last writer's file. |
+| \`platform/ops/deploy/RELEASE-PROCESS.md\`, \`src/lib/build-info.ts\` | Build SHA badge, engine /api/health build identity, protected preview gate, CI, release record | Require browser + engine SHA agreement and actual preview; do not claim a dead old z.ai URL as deployed !5. |
+
+Report-backed catalogue evidence: Owner's authenticated Drive export (not in GitLab), **15 sheets, 970 rows read; 12 data tabs, 923 data rows; 958 ACCEPTED classification (includes documentation labels), 5 review-tier flags, 12 documentation duplicates, 0 invalid/quarantined**; scratch-DB import 923 external references, 110 researched organizations and 182 event series. These numbers have different grains and must NEVER be conflated. \`events\` remained unchanged in reported import tests (114 in dev; 5 in independent scratch fixture). Research data is not proof of organizer identity, ticket price, partnership, licensed rights, availability, live markets or actual future dates.
+Independent reviewer REPORT at 1f5d061: 36/36 R2 fixture, 67/67 MASTER_V2 twin, 50/50 hermetic submission tests, provenance/anti-spoof negative checks; branch CI confirmed green at 9269682. Browser UAT report: **17 screenshots: 15 desktop, 2 phone**, not a full multi-device accessibility or release certificate. Preview published previously is unavailable/historical; main has not received this branch.
+Market scoping: ZW+ZA operational Wave 1; research/diaspora event locations marked RESEARCH_ONLY while diaspora buyers of ZW/ZA events may legitimately participate subject to payment rules. Observed prices are SOURCE_OBSERVED and **never sale offers**; unlicensed artwork and OCR-source leads are not public content.
+
+### R2.3 MANDATORY three-authority model for connecting the new catalogue to Hive Identity
+Existing live/business objects are distinct and must REMAIN distinct:
+1. \`users.id\` — an authenticated natural person, with contact/passkey/session evidence.
+2. \`public_submissions.id/reference\` — an anonymous-origin stakeholder proposal with a hashed manage token, email verification, payload, workflow and audit. This is NOT a personal account.
+3. \`crm_organizations.id\` / \`event_series\` / \`external_refs\` — researched or staged source identity/provenance. The \`verified\` field / evidence class may mean source reliability, NOT registered company authority.
+4. \`clients.id\` / \`portal_sessions\` — existing commercial-client account/session, which currently identifies client scope rather than an individual human and must not auto-elevate a signer.
+5. PROPOSED \`operating_organizations.id\` — a reviewed real operating entity and its rights; PROPOSED \`organization_memberships\` and \`grants\` attach specific humans to that entity and event.
+6. \`events.id\`, \`event_owners\`, \`admission_rights\`, \`orders\`, and PostgreSQL financial authority are independent existing commerce/ownership controls. Existing promoter role alone must not let a catalogue applicant bypass them.
+
+A particular submitted event may be recorded as reviewed and linked to a researched org without ever making the submitter that org's representative. Conversely, a legitimate member can work on event drafts without being allowed to publish or initiate payouts. No string/name/email similarity is authority.
+
+**Proposed transition diagram — design, NOT implemented:**
+GUEST submitter → \`public_submissions\` draft + manage key + email challenge → machine review → human catalogue review → optional **link-to-My-Hive** (requires authenticated personal user AND proof of possession of the specific submission manage key AND contact confirmation or governed exception; explicit consent and atomic one-time link) → submission visible to **that person's My Hive** → separate claim of operating organization → independent representative approval → time/organization/event-scoped membership → promoter/venue/corporate Box Office draft → existing separately authorized event creation/onsale check → published commerce event only when \`publication_status=PUBLISHED\`, actual inventory/payment prerequisites fulfilled. At every step, old states and prior rights remain intact.
+
+**Never make registration mandatory to *begin* the five submission paths.** A user can continue securely with their reference and manage token. Optional account linking provides My Hive persistence and easier recovery but does not invalidate existing reference+key access before an approved measured cutover.
+For previously anonymous submissions, do not match records to account solely by verified email, public contact, corporation domain, organization name, or source email. No takeover by controlling one contact channel. Account linking must consume a server-side purpose-specific short-lived challenge, require possession of existing manage token, enforce intended user's authentication and contact policy, protect concurrent claims via compare-and-swap, audit and notify, allow controlled unlink/recovery and deny other users.
+No raw manage tokens should be replicated into new user/session rows, API list responses, analytics, support tickets, logs or browser query strings. Once safely linked, new authenticated sessions should use server-side access; the legacy localStorage key can be retired through a documented migration with explicit consent. Do not break current localStorage form recovery or tracker's manual key path while the migration is incomplete.
+\`public_recommendation\` is a research suggestion, never publish request or org representative verification. \`partner_program\` does not confer corporate client finance access.
+
+### R2.4 New source collisions: STOP if not resolved
+There is a genuine HIGH-RISK integration collision on the exact files:
+- \`auth.ts\`: MR !3 demos accepted only with \`ENGINE_DEMO_TOKENS=1\` **and** not \`NODE_ENV=production\`; MR !5 defaults \`TH_ENV=dev\` and blocks the demo cast only for \`TH_ENV=public\`. Union must never weaken: safe candidate = explicitly opted-in dev mode AND no public/prod runtime; public/prod must deny irrespective of inconsistent env; independently test every permutation. Do not simply choose one env by last writer.
+- \`accounts.ts\`, \`portal.ts\`, \`src/app/api/engine/[...path]/route.ts\`: MR !3 persistent \`rate-limit.ts\` and trusted direct-proxy peer allowlist; MR !5 \`client-ip.ts\` with \`TH_TRUSTED_PROXY_DEPTH\`, and existing in-memory login/portal limiters. Integrate one verified durable limiter and one topology-validated IP resolution model; test direct engine, app proxy, two engine processes, browser with XFF forgery, rotation of forged headers and restart. Preserve port/proxy binary transport and idempotency headers.
+- \`portal.ts\`: MR !3 atomically consumes portal code and creates session in a transaction, while MR !5 still contains a pre-CAS clear/read pattern. Preserve !3 CAS; demonstrate simultaneous redemption of same code yields exactly one session.
+- \`db.ts\`: !3 uses \`ENGINE_DB_PATH\`/\`ENGINE_PORT\`, !5 \`TH_DB_PATH\`/\`TH_PORT\`. Define canonical environment contract with explicit alias migration and conflict rejection, never silently point a test/maintenance script at live \`data/engine.db\`. Fresh and upgraded DBs must carry ALL new tables and triggers.
+- \`auth.ts\` route normalization, \`index.ts\`: keep MR !5 catalogue dynamic \`:id\` route protections, 22-route matrix, public submission handler checks, fail-closed public event predicate AND MR !3's unauthorized \`/api/gate/scans\`/order protections. No \`REQUIRED_ROLE\` shadow.
+- \`.gitlab-ci.yml\`: both MR !3 engine negative suite and MR !5 two catalogue verifiers + submission battery must remain; MR !4 OSS jobs added without YAML collision; no test silently deleted to make composite pipeline pass.
+- \`src/components/app-shell.tsx\` / staff-gate: preserve !5 submit view and BOH catalogue tab while retaining !3 staff session revalidation and no public BOH navigation.
+- \`TH_ENV=public\`, \`NODE_ENV=production\`, provider modes, trusted proxy flags, and feature flags must have an **environment truth table** adopted before code: safe behavior on unset, conflicting, and unknown values (fail closed). Test exact preview/production effective config, not only source grep.
+No universal "merge MR !3 then MR !5" instruction is sufficient; the acceptance gate is a merged **composite diff** independently inspected with BOTH test families and domain behavior, while every upstream MR remains unmerged until authorized. The Moderator must choose an approved integration parent and named merge/conflict owner; no parallel specialists editing these files.
+
+### R2.5 Catalogue/verification/commerce identity rights matrix (MANDATORY)
+| Actor/evidence | Can discover/submit | Can link submission | Can claim org | Can publish | Can see private CRM | Can view finance | Can initiate/approve payout |
+|---|---|---|---|---|---|---|---|
+| Anonymous visitor | public browsing + draft with manage key | NO (auth required) | NO | NO | NO | NO | NO |
+| Verified-email submitter with manage key | manage only owned reference; resubmit/correct within status rules | YES only with separately authenticated user and purpose-bound proof | request only | NO | NO | NO | NO |
+| Authenticated fan | browse, personal purchases, own rights | only owned/key-proven submission | request only | NO | NO | NO | NO |
+| CRM contact, researched verified source, or workbook-listed director | public browsing only without additional authority | NO automatic | request only | NO | NO | NO | NO |
+| Approved operating-org member (event editor) | authorized draft/edit | own scoped submissions | approved as member | NO unless publish grant | NO unless explicitly staffed | NO unless finance view grant | NO |
+| Approved authorized publisher | scoped event actions | own scoped submissions | inherited only from explicit grant | ONLY after publication and market/payment/rights checks | NO generic staff read | NO automatic | NO |
+| Catalogue reviewer staff | review/NEEDS_CORRECTION, limited source reads | NO silent ownership | reviewer cannot self-approve privileged claim | NO self-publish | scoped sensitive records, audited | NO automatic | NO |
+| Independent catalogue admin | source accept/link + submission verification/approval | not submitter ownership | independently review representative claim under separate policy | approval != on-sale | approved scope | NO automatic | NO |
+| Venue/gate volunteer | only assigned event operation | NO | NO | NO | NO | NO | NO |
+| Authorized finance viewer/initiator/approver | scoped org reports | NO auto owner | membership already approved | NO from finance role alone | least necessary | scoped finance | purpose-specific + independent second approver |
+Every sensitive read/write must authorize object and tenant on server. Response visibility from UI is not security. Distinguish CRM source \`verified\`, submission \`VERIFIED\`, user email verified, representative APPROVED, market licensing, and payout VERIFIED in APIs, DTOs, DB, badges, dashboards and reports.
+
+### R2.6 Source-defined onboarding surfaces and exact reuse decision
+- **Public consumer**: \`src/components/fan/{account-view,my-account-view,passes-view}.tsx\`; keep continuity with order/claim/wallet. Add passkeys/profile/security/real recovery; do not recreate these components as an unrelated Next app.
+- **Public organizer**: \`?view=submit\` already exists and has five paths, a six-block application, 48-hour email verification, manual tracking, correction/resubmit and bulk upload; **do not rebuild**. Extend with a progressive "Connect submission to My Hive" action and clear split between application state and business authority.
+- **Back of House catalogue**: \`src/components/catalogue/{catalogue-workspace,submissions-section,organizations-section,...}.tsx\` already exists. Add representative authority review in a distinct, auditable module/panel without deleting or renaming the existing seven submission review states.
+- **Commercial client portal**: \`src/components/clients/portal-view.tsx\` and \`portal.ts\` own invoices, purchases/upgrades and settle requests; add named individuals with scoped roles AFTER explicit link and safeguards, not a second corporate portal.
+- **Business data**: Current import consumes \`MASTER_V2\` through existing adapters and separate research store. No new direct OCR-to-commerce pipeline. OCR remains a queue with human review; rights/published dates cannot be inferred.
+- **Search/event surfaces**: only \`PUBLISHED\` non-DRILL real events in public queries, no source-observed price pretending to be a ticket offer; no unapproved diaspora event sale.
+- **Staff/crew**: event-scoped invitation and gate functions reusing \`field.ts\` and pass snapshot logic, not public admin invitation registration.
+- **Finance**: existing clients/payouts/ledger, preserving settlement-only authority and no portal settle-request moving money.
+- **Release and operator UAT**: both footer build badge and engine health \`build.sha\` match actual expected build; no stale "main" preview mistaken for reviewed MR. Protected preview and release remains separate Owner GO.
+
+### R2.7 Additional explicit policy decisions introduced by source
+OD-11 Submission ownership bridge: personal-account linking is OPTIONAL and never retrospectively automatic. Submitter must authenticate, prove possession of reference+manage key, complete purpose-bound challenge, and explicitly consent. Challenge/replay/restore/unlink design reviewed in HID-03.
+OD-12 Security composition: authorize one accepted unified environment and rate-limiting/proxy design before code, with MR !3 and !5 tests. BLOCK other shared-source waves until HID-01 acceptance.
+OD-13 Mail sender readiness: local-dev outbox is TEST; SMTP "queued" is NOT "sent"; live email/SMS provider selection and deliverability are separate E2/Owner gates, no implied email success in public.
+OD-14 Catalogue approval versus legal authority: \`APPROVED_FOR_PUBLICATION\` is not company officer approval or live inventory. Separate review records and dual-stage approval where warranted.
+OD-15 Data and artwork provenance: real workbook must remain private; source-observed prices, logo rights and diaspora research cannot become consumer content or saleable inventory by identity linkage.
+OD-16 Existing portal migration: client-scoped legacy session continues behind permission-controlled compatibility until named human memberships and all-client isolation/revocation tested.
+OD-17 Composite release: no shared source merged without a reviewer-accepted integration SHA with BOTH negative suites, current project deployment process and explicit Owner merge GO.
+All unresolved OD-01–OD-17 remain logged with safe deny-by-default choices; no law/KYB/finance policy guessed from a competitor screenshot.
 
 ## 2. Business outcome / success criteria
 Build a cohesive account system where:
@@ -210,65 +309,37 @@ TrailBase: later driver migration ONLY after authenticated runtime proof, canoni
 Email, SMS, WhatsApp, identity proofing providers and PSP sandboxes each need test-only credentials, provider mode MOCK/SANDBOX/DISABLED, documented cost and no real personal data or external sending without Owner approval. Existing MR !5 submitter mailer has a useful transport pattern but submission contact proof must not be rebranded as personal identity or org KYC.
 OSS acceptance: official upstream, pinned version/digest, SPDX/licence and model-weights obligations, SBOM/CVE, commercial suitability, minimal CPU/RAM, rollback, mock tests, egress and no new hidden service.
 
-## 11. Work packages, exact dependency and acceptance gates
-Each package below is PROPOSED; Owner must approve package denominator and implementation start. Do not parallel edit auth.ts, db.ts, index.ts, proxy or payment sensitive source across agents.
+## 11. REVISION 2 work packages, dependency graph and exact acceptance gates (SUPERSEDES the old ten-package model)
+**Proposed denominator: FOURTEEN packages HID-00 through HID-13. No accepted N/M until Owner ratifies denominator.** Owner-approved direction does not equal Owner BUILD GO. Independent security, authorized merge, protected preview, production migration and live rails remain separate decisions.
 
-HID-00 REBASE/CUSTODY (P0, no product writes)
-- Re-query GitLab main exact SHA and MRs !2/!3/!4/!5, compare branch diffs and statuses; classify accepted/mergable/concurrent, choose integration parent only after Reviewer/Owner approval.
-- Read all files in §1, relevant route guards, DB migrations, proof reports and tests; audit current auth/session/profile/portal/finance/gate flows; create current-contract and defect matrix with grep line references.
-- Record unresolved product decisions, data migration risks and attempted reproduction; do not alter source until approved gate.
-- Exit: exact custody sheet, environment proof, source-to-capability mapping, test inventory, owner decision register and initial independent review; blocked if branch head or acceptance unclear.
+| ID | Package, sources / dependency | Bounded output | Gate (independent acceptance) |
+|---|---|---|---|
+| HID-00 | Latest source custody and composite risk audit, all MRs, read-only | Exact main/MR SHA/CI graph, overlap conflict table, source-to-capability inventory, 17 decision owners, existing fixture/runbook map, seven-stage submission truth map | Date-stamped evidence and accepted safe integration strategy; source writes HELD |
+| HID-01 | Security composition and CI baseline, after Owner picks integration branch/parent | Compose !3 demo/CAS/rate/owner gates + !5 dynamic RBAC/publication/proxy/verified mail + !4 E0; one canonical DB/env policy, all CI jobs | Two-process adversarial test, all original CI+test batteries, no weakened security; only Owner-approved merge |
+| HID-02 | Human identity/contact/session foundation, after HID-01 | Stable users.id, email verify, optional phone, WebAuthn, recovery/consents/session BFF; additive schema and cookie CSRF boundary | Unknown/expired/replayed challenges, complete signout and no browser token leak; legacy fan/portal paths intact |
+| HID-03 | **NEW** anonymous submission → My Hive secure account bridge, after HID-02 and !5 ancestry | Purpose-bound explicit proof of manage key and authenticated user; atomic link/unlink, no auto membership; legacy cross-device manual key still works | N67–N76; current five submission flows, correction, resend and audit unchanged |
+| HID-04 | Canonical operating organization, representative authority and membership, after HID-03 | Reviewed CRM→operating org→clients/events explicit links; separate approval, invitations/grants, safe claims and recovery | Anti-impersonation, cross-client/tenant/event access and source immutability |
+| HID-05 | Consumer My Hive complete product, after HID-02/03 | Tickets, profile, security, recovery, preferences, consent, sessions, optional linked submissions; checkout continuation | End-to-end existing order/claim/transfer/resale/wallet invariant and accessible UAT |
+| HID-06 | **NEW** business application/Box Office readiness bridge, after HID-04 | Preserve all five public paths, bulk templates/corrections, reviewer panels; add verified human authority and separate publish readiness | N77–N95 plus existing R2 36/36, MASTER_V2 67/67, submissions 50/50; no research sales |
+| HID-07 | Corporate partner/named-user portal migration, after HID-04, HID-01 portal CAS | Branded client portal preserved, named members, safe invite/scope, purchase/upgrade/invoice/settle request | Cross-client 404, portal on admin denied, old code single use, no settle execution |
+| HID-08 | Crew and gate assignments, after HID-04 | Authorized event/shift invites and devices through existing field/pass snapshot | Offline signed TTL, revocation, no global staff elevation, replay/refund |
+| HID-09 | Finance authorization, after HID-04 and accepted !3 order controls | Independently approved request/step-up, beneficiary qualification, existing payout/ledger only | Two distinct humans, no payment writes on denial, three-way reconciliation |
+| HID-10 | Unified interaction/design across public/organization/crew/finance, after stable API contracts | Shared design tokens, responsive/workspace switch, verification states, no dead forms | Browser UAT all viewports, WCAG 2.2 AA, no loss of public submit/BOH tabs |
+| HID-11 | Low-data/offline and real recovery hardening, after HID-05/06/07/08/09 | Resumable drafts and reviews, low-end Android, recovery for fan/org/crew/finance, offline policy | Disconnect/retry duplicate=0, pass validity policy, no offline money |
+| HID-12 | Data migration/old-client compatibility + operational cutover, after HID-01..11 | Backups, one-time guarded backfills, stable foreign refs, old anon manage key compatibility, exact release rollback | N65–N66/N97–N100 + all pre-existing product/financial tests, restored counts/hash |
+| HID-13 | Protected preview and release readiness; after HID-12 | SHA-stamped preview, full security/license/privacy review, separate Owner policies and regulated provider checks | Actual reviewed build in both badge/health, independent ACCEPT, Owner release GO separate |
 
-HID-01 SECURITY/INFRA PREREQUISITES (P0)
-- Independently accept/reconcile MR !3 security fixes before changing auth flow. Preserve its demo guard, rate-limit, portal CAS and order ownership correction. Reconcile MR !4 E0 and MR !5 submissions with clean conflict sequence; do not merge on behalf of Owner.
-- Build a hermetic reproducible fixture runner, Mailpit capture, database backup/restore, nonpublic env contract, clean CI lane; baseline engine/consumer/finance tests.
-- Exit: all existing tests and negative probes green at accepted parent, no regression, exact source/ref documented. Missing parent GO -> BLOCK.
+**Owner/stage control:** Every wave MUST return exact SHA + Draft MR and a single ACCEPT/REMEDIATE/BLOCK from independent reviewer; in particular HID-00 is READ-ONLY, HID-01 shared-source edits require explicit GO. Do not parallelize auth.ts, db.ts, index.ts, portal.ts, app-shell.tsx, .gitlab-ci.yml or proxy updates across independent agents. UI-only contracts may parallelize after approved API DTOs.
+**Dependency-safe order:** HID-00→HID-01→HID-02→HID-03→HID-04 (and HID-05 after HID-03); then HID-06/07/08/09 with non-overlap gates; HID-10→11→12→13. Finance and gate backend must each get independent domain reviewer. The moderator updates the working dependency DAG after each exact-head review.
 
-HID-02 IDENTITY CORE AND SESSION BOUNDARY (P0)
-- Add and test additive identity-contact, challenge, session, audit, authenticator and consent contracts. Keep user IDs and current endpoints; introduce BFF cookie behind disabled-by-default feature flag.
-- Implement reliable rate limits, challenges, profile API, session list/revoke, logout all; failed login generic and no cleartext verification code.
-- Compare dual-route compatibility and security against main; no browser auth token leaked after cookie path activates.
-- Exit: identity safety battery, fresh+existing DB migrate and restore, multi-instance token replay and CSRF, old login/transfer pass tests all pass; independent exact-SHA review.
+**HID-00 first receipt:** a 15-column current-source inventory (feature, main source, MR source, status, auth mechanism, object ID, owner, data location, existing API, exact route guard, CI, threat, gap, consent/recovery, proposed change, required approval), plus matrix of !3 vs !4 vs !5 collisions and an executable test-first acceptance plan. Do not write new product code during HID-00.
+**HID-01 preconditions:** Explicit approval of integration parent, named engineer who owns shared files, reviewer, fixture DB, target env policies, and a frozen no-money/no-public deployment scope.
+**HID-03 bridge contract:** New link may be user-visible after optional sign-in, but starting a submission stays anonymous; linking is reversible with audit, CAS and multi-device test. Do not auto-merge multiple submissions by email; retain independent reviewer history and raw workbook provenance. Do not change submission email verification status as a side effect of Hive Identity verified email.
+**HID-06 publication contract:** \`APPROVED_FOR_PUBLICATION\` is a review decision only. Separate organizer representation approval + event ownership + authorized event creation + populated real inventory + market/rights/payment gates + explicit \`PUBLISHED\` status required. \`PUBLIC_EVENT_SQL\` must remain fail closed through restart and migration.
+**HID-12 migration contract:** No direct import from catalogue into commerce or user identity; data-link mapping must be reviewed and rollback-safe, references unchanged, original audit immutable, strict no auto-join by strings.
+**HID-13 signed-off gate:** The existing release workflow is binding; do not claim the old z.ai workspace URL represents current branch. Identify SHA via web footer and engine \`/api/health\`, reconcile build artifact and GitLab pipeline, protect preview and record release authority. No production approval implicit.
+**Delivery status:** NOT_BASELINED until Owner ratifies this 14-package denominator. No code agent assigned/started by writing this doc.
 
-HID-03 CONSUMER EXPERIENCE + PASSKEYS + RECOVERY (P0)
-- Complete UI auth screens, verified contact, password recovery, passkeys, explicit recovery setup, My Hive profile/security/preferences, tickets entry, help states and signout.
-- Keep existing fan checkout, wallet, transfer, resale and alert APIs. Preserve return-to-checkout and hold expiration honesty. No true guest checkout until GUEST-01 GO.
-- Build Mailpit tests, accessible copy and step-up for sensitive actions.
-- Exit: desktop/mobile/keyboard/low-bandwidth UAT plus security negatives; no fake verified badges; exact-head independent acceptance.
-
-HID-04 OPERATING ORGANIZATIONS + AUTHORITIES (P0)
-- Implement explicit accepted mapping of MR !5 CRM org/source and corporate clients to canonical operating organizations; never auto-merge by similar names or verified email.
-- Organization claim/reviewer/invitation/member lifecycle, scoped permissions and denial tests. Keep MR !5 submission state machine isolated from event publication.
-- New org and existing client upgrade path behind flag; preserve corporate portal invoices and status.
-- Exit: organization anti-impersonation, forged invite, cross-tenant 404, double acceptance, stale grant, suspended org, dual-role denial; independent review.
-
-HID-05 CREW/GATE WORKSPACE (P1)
-- Build scoped volunteer staff invitations, shift assignments, device trust and restricted UI. Reuse existing field.ts/pass/edge instead of creating another admission validator.
-- Test signed offline, expiry, duplicate scan, sync, revocation, lost device, two events and two shifts. No global staff privilege from temporary invitation.
-- Exit: simulated offline + real device UAT at controlled E3, gate/rights invariants, independent review.
-
-HID-06 FINANCE AUTHORISATION (P0 RELEASE BLOCKER)
-- Extend financial-view/propose/approve permissions with explicit org boundaries, step-up bound to action/request hash and two distinct people. Reuse payout, clients, PSP/ledger code.
-- No live bank/provider integration before separate security/counsel/Owner signoff.
-- Exit: every finance negative case, immutable audit, no journal delta on rejected/replayed approval, event/seat invariants, 3-way reconciliation unchanged; independent security/finance review.
-
-HID-07 EXPERIENCE CONSOLIDATION (P1)
-- Unify visual system, account navigation, organization switcher, verification center and contextual support; remove generic/inert account controls; preserve public BOH isolation and event discovery.
-- No client-side security claim; mobile and accessible authentication; mode switch never changes authorization implicitly.
-- Exit: browser matrix, screen-reader/keyboard, snapshot screenshot compare at fixed breakpoints, no broken deep links, international contact forms, offline copy; UX review.
-
-HID-08 INTEGRATION, MIGRATION AND DEPRECATION (P0 RELEASE BLOCKER)
-- Build compatibility adapter and migration with checksum, backfill marker, referential integrity, reversible data-level plan, session/token cutover, existing portal-to-human membership mapping with deliberate human verification.
-- Do not remove old portal/bearer paths before every dependent consumer is proven migrated. Demo tokens remain unavailable in public/production.
-- End-to-end regression: held/pay/issued/refund/claim/resale/corporate settle/gate; no duplicated user/organization/order; cross-tenant denies; backed-up DB restore equality.
-- Exit: independent exact-head release-candidate review, migration dry run, rollback drill; production DB migration still separate Owner GO.
-
-HID-09 PROTECTED PREVIEW/UAT/RELEASE READINESS (NO AUTOMATIC PROMOTION)
-- Owner-authorized E3 preview only, after E0 tests and independent security review; fictional identities and transactions; no live bank/payment, no personal data in logs.
-- Document product metrics, threat model, security review, privacy/legal signoff, measured performance, hardware UAT, backup/restore, support runbook and Owner decision.
-- Exit: ACCEPT on exact head, explicit separate Owner release/deploy/migration authorization and verified post-release telemetry; otherwise hold.
-
-Default one specialist owns HID-02/HID-04 cross-cutting schema; independent reviewer separate. Other UI work may parallelize only after stable DTO/contracts; finance/security reviewers must be independent. Proposed programme has 10 packages but is NOT an approved denominator until Owner ratifies it.
 
 ## 12. Negative test register — no waiver without recorded Owner/security exception
 N01 unknown email vs bad password indistinguishable; N02 failed challenge throttled; N03 expired challenge; N04 reused challenge; N05 cross-user challenge; N06 credential-id duplicate; N07 WebAuthn wrong RP; N08 wrong origin; N09 invalid signature; N10 sign counter anomaly; N11 passkey from revoked user; N12 reset link replay; N13 contact change from stolen session; N14 all-sessions revoke works cross-device; N15 CSRF against state change; N16 cookie attributes and fixation; N17 injected return_to external URL; N18 old bearer after cutover beyond approved coexistence; N19 demo-admin blocked in public; N20 forged XFF cannot evade throttling.
@@ -278,6 +349,14 @@ N41 volunteer revoked shift; N42 offline scanner stale/expired manifest; N43 rep
 N49 finance propose/self-approve denied; N50 expired/replayed step-up; N51 cross-org action fingerprint denied; N52 missing beneficiary validation; N53 no ledger delta on rejected action; N54 forged PSP callback; N55 duplicate webhook idempotent; N56 portal settle REQUEST not settlement.
 N57 recovery all factors lost, no silent privileged reinstatement; N58 disconnected form reconnect duplicates none; N59 broken 2G path doesn't lose confirmed server draft; N60 full offline finance mutate fails closed; N61 dark/light/a11y auth surfaces; N62 logout API failure clears browser but locks authorized server state on next validation; N63 time drift/expiry boundary; N64 privacy scrub logs and exports; N65 legacy accounts preserve ticket ownership; N66 migration rollback restores counts/IDs and no role expansion.
 Each negative case must have executable script/test reference, expected status and invariant; report PASS/FAIL/BLOCKED, never mark merely covered by UI.
+
+
+### REVISION 2 catalogue/submit/source-composition requirements N67–N100
+N67 anonymous submission with valid manage token can still manage status after identity feature enabled; N68 user without account preserves correction/resubmit; N69 link requires authenticated user AND reference+manage secret AND fresh server proof; N70 matching verified email alone never links; N71 consumed link challenge replay refused; N72 two users concurrently attempting link: one winner, no privilege leak; N73 successfully linked submission does not confer organization membership; N74 linking does not mutate submission review state, provenance or reviewer; N75 unlink/recovery does not delete valid submission or original audit; N76 public recommendation/partner inquiry cannot create business rights.
+N77 catalogue \`verified\` or \`VERIFIED_FACT\` not representative proof; N78 client portal code alone not human organization membership; N79 staff review and admin publish approval remain separate from org claim approval; N80 RESEARCH_ONLY diaspora venue cannot be made live by user profile flag; N81 APPROVED_FOR_PUBLICATION submission remains absent from \`/api/events\` until separate authorized commerce write; N82 newly unclassified \`events.publication_status=NULL\` still invisible after restart; N83 STAGED and UNPUBLISHED absent from public search/detail/checkout; N84 DRILL event not in public search while sanctioned drills remain internal; N85 SOURCE_OBSERVED pricing never sold as real tier; N86 rights-restricted media/illustrative demo not presented as official listing.
+N87 identical workbook snapshot import idempotent and \`events\` unchanged; N88 same-name organization alias never silently merged; N89 cross-sheet wrong references/duplicate event identities block submission, not just show warnings; N90 no post-review spreadsheet mutation; N91 NEEDS_CORRECTION restores server source and allows corrected resubmit; N92 unauthorized attachment download denied, integrity type checked; N93 mail mode disabled returns explicit unavailable/no pretend sent; N94 verification token absent from all API response shapes and normal logs including resend; N95 proxy+engine spoofed XFF cannot mint fresh rate buckets across processes.
+N96 MR !3 single-use corporate portal code CAS persists after !5; N97 MR !3 order-ownership wall persists after !5; N98 combined MR !3/!4/!5 schema migrations idempotent on fresh and upgraded fixture DBs, tests never access live DB through env alias drift; N99 public/production runtime with ANY contradictory demo/proxy env denies demo and privileged actions; N100 \`build.sha\` disagreement between footer, engine health and verified source blocks protected UAT/release.
+These 34 source-specific negatives are ADDED to original N01–N66, yielding **100 proposed individually executable scenarios**, not 100 completed tests. Each must have explicit expected status/invariant and actual evidence. Preserve existing MR !3 engine 98-test battery, MR !5 36/36 and 67/67 verifiers and 50-assertion battery, and MR !4 OSS checks: do not count suites as one another or claim they all passed on composite code until physically rerun. Tests must run on disposable database/port/mail outbox fixtures, with no live SMTP, SMS, PSP or money.
 
 ## 13. Test/quality and evidence protocol
 At baseline execute lint, typecheck, Next build, Bun engine tests, Rust fmt/clippy/tests where toolchain available, migration tests, security and ledger batteries, GitLab CI and browser smoke; if tooling unavailable mark BLOCKED rather than fabricate green.
@@ -328,5 +407,7 @@ For each bounded work package return:
 8. Source/agent/progress/risk/decision/handoff register update; NOT_BASELINED until Owner approves denominator.
 9. One safe next dependent task and explicit withheld authorities.
 10. No silent claim of shipped/production/real SMS/banking/verification.
+
+**Revision 2 binding precedence:** §R2.1–R2.7 and the replacement §11/§12 govern any earlier v1 phrasing. Any unresolved contradiction = HOLD affected code task and file an Owner decision, not silent guessing.
 
 **Final binding principle:** Ticketmaster's observed onboarding is the minimum comprehensible journey. TicketHive's differentiator is an inclusive, progressive, risk-proportionate identity and named-authority system built on existing engine/REA contracts. User experience MUST correspond to working behavior, and any permission or money change MUST be independently proven before release.
