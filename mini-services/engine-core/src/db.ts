@@ -7,6 +7,7 @@ import { Database } from "bun:sqlite";
 import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { seedMarketEntries } from "./market-entries";
+import { requirePreviewFixture } from "./preview-config";
 // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalog upstream
 // registry (14 research/CRM/staging tables, directive §7.1 — adjacent to the
 // commerce model, NEVER writing events/clients/orders) and the publication
@@ -33,7 +34,9 @@ const envOne = (th: string | undefined, engine: string | undefined, label: strin
   }
   return th ?? engine ?? fallback;
 };
-export const DB_PATH = envOne(process.env.TH_DB_PATH, process.env.ENGINE_DB_PATH, "engine DB path", "data/engine.db");
+export const DB_PATH = process.env.TH_PREVIEW_MODE === "1"
+  ? requirePreviewFixture()
+  : envOne(process.env.TH_DB_PATH, process.env.ENGINE_DB_PATH, "engine DB path", "data/engine.db");
 export const PORT = Number(envOne(process.env.TH_PORT, process.env.ENGINE_PORT, "engine port", "3021"));
 // Boot hardening (2026-11-24, found live: sandbox recycle wiped data/): SQLite
 // { create: true } creates the FILE but not the parent directory — a missing

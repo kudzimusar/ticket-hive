@@ -13,6 +13,7 @@ const MAX_MESSAGE = 2000;
 const MAX_CONTACT = 200;
 
 export async function POST(req: Request) {
+  if (process.env.TH_PREVIEW_MODE === "1") return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   let body: unknown;
   try {
     body = await req.json();
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
+  if (process.env.TH_PREVIEW_MODE === "1") return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   const url = new URL(req.url);
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 5), 1), 50);
   try {

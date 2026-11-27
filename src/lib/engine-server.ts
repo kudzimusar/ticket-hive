@@ -7,7 +7,8 @@
 
 import { ROLE_TOKENS, type Role } from "./engine";
 
-const ENGINE_ORIGIN = process.env.ENGINE_ORIGIN ?? "http://127.0.0.1:3021";
+const LOCAL_ENGINE = "http://127.0.0.1:3021";
+const ENGINE_ORIGIN = process.env.TH_PREVIEW_MODE === "1" ? LOCAL_ENGINE : process.env.ENGINE_ORIGIN ?? LOCAL_ENGINE;
 
 export async function engineServer<T = unknown>(
   path: string,

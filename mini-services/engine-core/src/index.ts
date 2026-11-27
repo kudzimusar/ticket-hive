@@ -2156,7 +2156,7 @@ route("GET", "/api/health", () =>
       built_at: BUILD_INFO.built_at || undefined,
       source: BUILD_INFO.source,
     },
-    runtime: { env: TH_ENV, node_env: healthNodeMode, demo_tokens: DEMO_TOKENS_ENABLED },
+    runtime: { env: TH_ENV, node_env: healthNodeMode, demo_tokens: DEMO_TOKENS_ENABLED, preview: process.env.TH_PREVIEW_MODE === "1" },
     // TH-OSS-INTEGRATION-01-R2 W0: redacted provider-mode readout (values are
     // mode names only — never secrets) for scripts/oss/doctor.sh and ops.
     providers: {

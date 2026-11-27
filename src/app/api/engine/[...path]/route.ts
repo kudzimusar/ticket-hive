@@ -21,9 +21,12 @@
 
 import { NextRequest, NextResponse } from "next/server";
 
+import { previewEngineRouteAllowed } from "@/lib/preview-proxy-policy";
+
 export const dynamic = "force-dynamic";
 
-const ENGINE_ORIGIN = process.env.ENGINE_ORIGIN ?? "http://127.0.0.1:3021";
+const PREVIEW_MODE = process.env.TH_PREVIEW_MODE === "1";
+const ENGINE_ORIGIN = PREVIEW_MODE ? "http://127.0.0.1:3021" : process.env.ENGINE_ORIGIN ?? "http://127.0.0.1:3021";
 
 /* R4 (fan accounts): an in-memory rate gate for proxied /auth/ paths ONLY —
  * 10 req/min per client IP, 429 with a retry hint. Brute-force posture for
@@ -99,6 +102,9 @@ function clientIp(req: NextRequest): string {
 const FORWARD_HEADERS = ["authorization", "content-type", "x-api-key", "x-gateway-key", "x-carrier-key", "idempotency-key"];
 
 async function proxy(req: NextRequest, path: string[]): Promise<Response> {
+  if (PREVIEW_MODE && !previewEngineRouteAllowed(req.method, path)) {
+    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404, headers: { "cache-control": "no-store" } });
+  }
   // /api/engine/<rest...> -> engine /api/<rest...>
   // params arrive URL-decoded; re-encode each segment for a faithful round trip
   const enginePath = `/api/${path.map(encodeURIComponent).join("/")}`;
@@ -148,6 +154,7 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
       headers,
       body,
       cache: "no-store",
+      redirect: PREVIEW_MODE ? "error" : "follow",
       signal: AbortSignal.timeout(20_000),
     });
     const contentType = res.headers.get("content-type") ?? "application/json";
@@ -175,7 +182,7 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
           ? e.message
           : "unknown proxy error";
     return new NextResponse(
-      JSON.stringify({ error: "ENGINE_UNREACHABLE", message: `Live engine unreachable: ${message}` }),
+      JSON.stringify({ error: "ENGINE_UNREACHABLE", message: PREVIEW_MODE ? "The preview engine is unavailable." : `Live engine unreachable: ${message}` }),
       { status: 503, headers: { "content-type": "application/json", "cache-control": "no-store" } },
     );
   }

@@ -238,3 +238,4 @@ preview-deploy-guard:
   script:
     - apt-get update -qq && apt-get install -y -qq bash git python3 > /dev/null
     - bash platform/ops/ci/deploy-guard-test.sh
+    - bun tests/preview-proxy-policy.test.ts

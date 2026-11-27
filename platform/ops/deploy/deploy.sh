@@ -82,7 +82,7 @@ grep -Fq "data-build-sha=\"$HEAD_FULL\"" "$TMP_DIR/web.html" || refuse "web foot
 EVENTS=$(curl -fsS -m 8 http://127.0.0.1:3021/api/events | python3 -c 'import json,sys; print(int(json.load(sys.stdin)["count"]))')
 [ "$EVENTS" -ge 1 ] || refuse "no events returned"
 curl -fsS -m 8 -H "Authorization: Bearer demo-admin" http://127.0.0.1:3021/api/ledger/replay |
-  python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("journal_monotonic") is True else 1)' ||
+  python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("invariants", {}).get("journal_monotonic") is True else 1)' ||
   refuse "ledger invariants failed"
 [ "$(git rev-parse --verify HEAD)" = "$HEAD_FULL" ] || refuse "Git HEAD changed during smoke"
 

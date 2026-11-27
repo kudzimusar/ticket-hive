@@ -14,19 +14,18 @@
 #   bash scripts/oss/bootstrap.sh --dry-run
 #   bash scripts/oss/bootstrap.sh --profile mailtest        # docker hosts only
 #   bash scripts/oss/bootstrap.sh --skip-install            # deps already present
-#   bash scripts/oss/bootstrap.sh --reseed                  # fixture reset (demo data only)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-DRY=0; SKIP_INSTALL=0; RESEED=0; PROFILES=()
-usage() { echo "usage: bootstrap.sh [--dry-run] [--profile core|mailtest|search|ai-local|telemetry|outbox|analytics|business] [--skip-install] [--reseed]" >&2; exit 2; }
+DRY=0; SKIP_INSTALL=0; PROFILES=()
+usage() { echo "usage: bootstrap.sh [--dry-run] [--profile core|mailtest|search|ai-local|telemetry|outbox|analytics|business] [--skip-install]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)      DRY=1 ;;
     --profile)      [ $# -ge 2 ] || usage; PROFILES+=("$2"); shift ;;
     --skip-install) SKIP_INSTALL=1 ;;
-    --reseed)       RESEED=1 ;;
+    --reseed)       echo "bootstrap does not reset an existing engine database" >&2; exit 2 ;;
     -h|--help)      usage ;;
     *)              usage ;;
   esac
@@ -59,9 +58,15 @@ case "${DATABASE_URL:-}" in
   *) fail2 "DATABASE_URL must be the approved local SQLite fixture (never PostgreSQL/remote/other paths)" ;;
 esac
 [ ! -L "$ROOT/db" ] && [ ! -L "$ROOT/db/custom.db" ] || fail2 "refusing symlinked SQLite fixture path"
-if [ "$RESEED" = 1 ] && [ "${TH_ALLOW_RESEED_FIXTURES:-0}" != "1" ]; then
-  fail2 "--reseed requires TH_ALLOW_RESEED_FIXTURES=1 and a synthetic fixture"
-fi
+ENGINE_DIR="$ROOT/mini-services/engine-core"
+FIXTURE_DB="$ENGINE_DIR/data/engine.db"
+for key in TH_DB_PATH ENGINE_DB_PATH; do
+  [ -z "${!key:-}" ] || [ "${!key}" = "$FIXTURE_DB" ] || fail2 "$key must point to the repository fixture"
+done
+for key in TH_PORT ENGINE_PORT; do
+  [ -z "${!key:-}" ] || [ "${!key}" = "3021" ] || fail2 "$key must use the E0 fixture port"
+done
+[ ! -L "$ENGINE_DIR/data" ] && [ ! -L "$FIXTURE_DB" ] || fail2 "refusing symlinked engine fixture path"
 export DATABASE_URL="file:$ROOT/db/custom.db"
 
 step "1/8 prerequisites"
@@ -95,16 +100,30 @@ run bun run db:generate
 run bunx prisma db push --skip-generate
 
 step "4/8 engine-core workspace"
-# engine-core has ZERO npm dependencies (mini-services/engine-core/package.json
-# — bun:sqlite only), so there is nothing to install; the data dir is
-# recreated defensively (db.ts mkdirSync already guards boot).
-run mkdir -p mini-services/engine-core/data
+run mkdir -p "$ENGINE_DIR/data"
+if [ "$SKIP_INSTALL" = 0 ]; then
+  (cd "$ENGINE_DIR" && run bun install --frozen-lockfile)
+fi
 
-step "5/8 engine-core up :3021 (reuse the self-healing starter)"
+step "5/8 engine-core up :3021"
 if [ "$DRY" = 1 ]; then
-  echo "[dry-run] bash platform/ops/gate-review/ensure-engine.sh"
+  echo "[dry-run] start loopback engine with repository fixture"
+elif curl -fsS -m 3 http://127.0.0.1:3021/api/health >/dev/null 2>&1; then
+  echo "existing healthy listener on :3021; leaving it untouched"
 else
-  bash platform/ops/gate-review/ensure-engine.sh || fail3 "engine-core failed to become healthy on :3021"
+  (
+    cd "$ENGINE_DIR"
+    TH_DB_PATH="$FIXTURE_DB" ENGINE_DB_PATH="$FIXTURE_DB" TH_PORT=3021 ENGINE_PORT=3021 \
+      TH_ENGINE_HOST=127.0.0.1 ENGINE_DEMO_TOKENS=1 nohup bun src/index.ts > data/bootstrap.log 2>&1 &
+    engine_pid=$!
+    for _ in $(seq 1 25); do
+      kill -0 "$engine_pid" 2>/dev/null || exit 1
+      if curl -fsS -m 2 http://127.0.0.1:3021/api/health >/dev/null 2>&1; then exit 0; fi
+      sleep 1
+    done
+    kill "$engine_pid" 2>/dev/null || true
+    exit 1
+  ) || fail3 "engine-core failed to become healthy on :3021"
 fi
 
 step "6/8 app :3000 (detect an existing owner; never kill it)"
@@ -127,10 +146,6 @@ fi
 
 step "7/8 fixtures (engine boot-seeds itself: index.ts seedIfEmpty)"
 if [ "$DRY" = 0 ]; then
-  if [ "$RESEED" = 1 ]; then
-    curl -sf -m 15 -X POST -H "Authorization: Bearer demo-admin" \
-      http://127.0.0.1:3021/api/admin/reseed >/dev/null && echo "reseeded (explicit --reseed; demo/fixture data only)"
-  fi
   N="$(curl -sf -m 8 http://127.0.0.1:3021/api/events 2>/dev/null | grep -o '"id"' | wc -l | tr -d ' ' || echo 0)"
   if [ "${N:-0}" -gt 0 ]; then echo "fixtures present: ${N} events"; else fail3 "engine serving zero events (seed failed)"; fi
 fi

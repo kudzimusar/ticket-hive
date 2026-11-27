@@ -2,16 +2,22 @@
  * R3 P0: executable egress isolation proof. One file = one isolated engine
  * DB and port; no real customer data, no external network fetches.
  */
-process.env.ENGINE_DB_PATH = process.env.ENGINE_DB_PATH ?? "/tmp/tht-r3-egress.db";
-process.env.ENGINE_PORT = process.env.ENGINE_PORT ?? "3039";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, test, expect } from "bun:test";
+
+const temp = mkdtempSync(join(tmpdir(), "tht-r3-egress-"));
+process.env.ENGINE_DB_PATH = process.env.TH_DB_PATH = join(temp, "engine.sqlite");
+process.env.ENGINE_PORT = process.env.TH_PORT = "3039";
+process.env.TH_ENGINE_HOST = "127.0.0.1";
 process.env.TH_PARTNER_WEBHOOK_PROVIDER = "mock";
 process.env.ENGINE_DEMO_TOKENS = "0";
-import { rmSync } from "node:fs";
-import { test, expect } from "bun:test";
-rmSync(process.env.ENGINE_DB_PATH, { force: true });
+delete process.env.TH_PREVIEW_MODE;
 const { approvedPartnerWebhookTarget } = await import("../src/webhook-egress");
 await import("../src/index");
 const { db, PORT } = await import("../src/db");
+afterAll(() => { db.close(); rmSync(temp, { force: true, recursive: true }); });
 const { createWebhookSubscription, emitPartnerEvent, sinkUrl, verifyDelivery } = await import("../src/partners");
 
 test("R3: disabled and sandbox modes categorically prohibit outbound calls", () => {

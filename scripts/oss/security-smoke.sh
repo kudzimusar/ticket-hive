@@ -14,7 +14,11 @@ failed env DATABASE_URL='file:/tmp/foreign-customer.db' bash scripts/oss/bootstr
 failed env APP_ENV=production bash scripts/oss/bootstrap.sh --dry-run
 failed env NODE_ENV=production bash scripts/oss/bootstrap.sh --dry-run
 failed env TH_ENV=public bash scripts/oss/bootstrap.sh --dry-run
-failed env TH_ALLOW_RESEED_FIXTURES=0 bash scripts/oss/bootstrap.sh --dry-run --reseed
+failed env TH_ALLOW_RESEED_FIXTURES=1 bash scripts/oss/bootstrap.sh --dry-run --reseed
+failed env TH_DB_PATH=/tmp/foreign-engine.db bash scripts/oss/bootstrap.sh --dry-run
+failed env ENGINE_DB_PATH=/tmp/foreign-engine.db bash scripts/oss/bootstrap.sh --dry-run
+failed env ENGINE_PORT=3040 bash scripts/oss/bootstrap.sh --dry-run
+! grep -Fq '/api/admin/reseed' scripts/oss/bootstrap.sh
 ! grep -Fq 'run bun run db:push' scripts/oss/bootstrap.sh
 ! grep -Fq -- '--accept-data-loss' package.json
 grep -Fq '"db:push": "prisma db push"' package.json

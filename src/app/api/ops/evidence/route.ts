@@ -12,6 +12,7 @@ import path from "path";
 const ROOT = path.join(process.cwd(), "platform", "ops");
 
 export async function GET(req: Request) {
+  if (process.env.TH_PREVIEW_MODE === "1") return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   const url = new URL(req.url);
   // Accept both "platform/ops/reports/x.md" (repo-relative) and
   // "reports/x.md" (root-relative) — normalize to root-relative.

@@ -69,6 +69,7 @@ export default async function Home({
       initialStaffOpen={staffOpen}
       buildBadge={getBuildBadge()}
       buildSha={getBuildInfo().sha}
+      previewMode={process.env.TH_PREVIEW_MODE === "1"}
     />
   );
 }

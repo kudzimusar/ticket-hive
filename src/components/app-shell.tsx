@@ -142,6 +142,7 @@ export function AppShell({
   initialStaffOpen,
   buildBadge,
   buildSha,
+  previewMode = false,
 }: {
   initialEvents: EventSummary[] | null;
   initialEvent: EventDetail | null;
@@ -157,6 +158,7 @@ export function AppShell({
    * source) — the deployed runtime identifies itself in the footer. */
   buildBadge?: string;
   buildSha?: string;
+  previewMode?: boolean;
 }) {
   const router = useRouter();
   /* ---- the view system (R2/R3): view + params state, deep-linked ------- */
@@ -191,6 +193,26 @@ export function AppShell({
    * the fan site, so hydration stays consistent before this fires). */
   useEffect(() => {
     const stored = loadStaffSession();
+    if (previewMode) {
+      if (!initialStaffOpen || initialClaimCode || initialShareLink) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the requested entry from client storage
+      setBoh("signin");
+      if (!stored) return;
+      let cancelled = false;
+      void fetch("/api/engine/auth/whoami", { headers: { Authorization: `Bearer ${stored.token}` } })
+        .then(async (response) => {
+          const user = response.ok ? (await response.json()).user : null;
+          if (cancelled) return;
+          if (user?.role !== "staff" && user?.role !== "admin") {
+            clearStaffSession();
+            return;
+          }
+          setStaffSession({ id: user.id, name: user.name, email: user.email, role: user.role, token: stored.token });
+          setBoh("workspace");
+        })
+        .catch(() => { /* require explicit sign-in if validation fails */ });
+      return () => { cancelled = true; };
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from client-only storage
     setStaffSession(stored);
     // LR05 (S04): server-side revalidation of a restored BOH session — the
@@ -233,6 +255,32 @@ export function AppShell({
     }
   }, []);
 
+  // Back/forward restores the active public URL and drops any old checkout.
+  useEffect(() => {
+    function restoreHistory() {
+      const search = new URLSearchParams(window.location.search);
+      if (search.has("claim") || search.has("group") || search.has("staff")) return;
+      const slug = search.get("event")?.trim();
+      const requestedView = search.get("view");
+      const nextParams: ViewParams = {};
+      if (slug) {
+        nextParams.id = slug;
+        setView("event");
+      } else if (requestedView && requestedView !== "event" && (VIEW_IDS as readonly string[]).includes(requestedView)) {
+        search.forEach((value, key) => { if (key !== "view" && value) nextParams[key] = value; });
+        setView(requestedView as ViewId);
+      } else {
+        setView("home");
+      }
+      setParams(nextParams);
+      setCheckout(null);
+      setGroupCheckout(null);
+      setConfirmation(null);
+    }
+    window.addEventListener("popstate", restoreHistory);
+    return () => window.removeEventListener("popstate", restoreHistory);
+  }, []);
+
   const enterWorkspace = useCallback((session: StaffSession) => {
     saveStaffSession(session);
     setStaffSession(session);
@@ -248,12 +296,18 @@ export function AppShell({
   }, []);
 
   const signOutStaff = useCallback(() => {
+    if (previewMode && staffSession) {
+      void fetch("/api/engine/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${staffSession.token}` },
+      }).catch(() => { /* the operator can revoke this short-lived fixture session */ });
+    }
     clearStaffSession();
     setStaffSession(null);
     setWorkTab("home");
     setBoh("none");
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [previewMode, staffSession]);
 
   const selectWorkTab = useCallback((next: WorkspaceTab) => {
     setWorkTab(next);
@@ -270,6 +324,7 @@ export function AppShell({
       setView("event");
       setParams({ id: slug });
       setCheckout(null);
+      setGroupCheckout(null);
       setConfirmation(null);
       router.push(`/?event=${encodeURIComponent(slug)}`);
       window.scrollTo({ top: 0 });
@@ -290,6 +345,7 @@ export function AppShell({
       }
       setView(next);
       setParams(nextParams);
+      setGroupCheckout(null);
       if (next === "home") {
         setCheckout(null);
         setConfirmation(null);
@@ -369,7 +425,9 @@ export function AppShell({
   const isHomeView =
     view === "home" && !checkout && !confirmation && !groupCheckout && !shareLink && !claimOpen && boh === "none";
 
-  const workspaceNav = staffSession ? workspaceTabsFor(staffSession.role) : [];
+  const workspaceNav = staffSession
+    ? workspaceTabsFor(staffSession.role).filter(({ id }) => !previewMode || id === "home" || id === "catalogue")
+    : [];
 
   /** the public fan views (R2/R3): the shell renders the matching view
    * component; each consumes ViewProps (params + navigate) and fetches its
@@ -448,7 +506,7 @@ export function AppShell({
 
   return (
     <div className="overflow-x-clip min-h-screen flex flex-col bg-th-bg text-th-ink">
-      <PwaRegister />
+      {!previewMode && <PwaRegister />}
 
       {/* PUBLIC CHROME — utility bar (E1): slim deep strip above the sticky
           main header. Back-of-house modes render no public chrome at all. */}
@@ -662,9 +720,9 @@ export function AppShell({
           <>
             {/* the R7 ops status strip lives in the workspace chrome only
                 (public/BOH separation, R2) — above the fold on BOH home */}
-            <PhaseRibbon />
+            {!previewMode && <PhaseRibbon />}
             <div className="h-5" aria-hidden />
-            {workTab === "home" && <BackOfHouseHome session={staffSession} onOpen={selectWorkTab} />}
+            {workTab === "home" && <BackOfHouseHome session={staffSession} onOpen={selectWorkTab} previewMode={previewMode} />}
             {workTab === "gate" && <GateConsole />}
             {workTab === "promoter" && <PromoterConsole onOpenEvent={openEventFromWorkspace} />}
             {workTab === "clients" && <ClientsConsole />}
@@ -749,7 +807,7 @@ export function AppShell({
 
       {/* floating fan feedback (TM benchmark, ours: first-party + persisted) —
        * fan site only, never inside the back-of-house workspace */}
-      {boh === "none" && <FeedbackWidget />}
+      {boh === "none" && !previewMode && <FeedbackWidget />}
 
       {/* footer v3 → R2 (E1): four columns, real destinations only — zero
        * dead links, zero fake socials. Public chrome carries fan
@@ -759,6 +817,7 @@ export function AppShell({
         navigate={navigate}
         buildBadge={buildBadge}
         buildSha={buildSha}
+        previewMode={previewMode}
         workspace={
           boh === "workspace" && staffSession
             ? {

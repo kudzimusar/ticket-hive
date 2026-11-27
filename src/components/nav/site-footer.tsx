@@ -23,6 +23,7 @@ interface SiteFooterProps {
    * itself; omitted renders nothing (back-compat). */
   buildBadge?: string;
   buildSha?: string;
+  previewMode?: boolean;
   /** present only inside the back-of-house workspace */
   workspace?: {
     tabs: { id: string; label: string }[];
@@ -77,7 +78,7 @@ const BLUEPRINT_DOCS = [
   },
 ];
 
-export function SiteFooter({ navigate, buildBadge, buildSha, workspace }: SiteFooterProps) {
+export function SiteFooter({ navigate, buildBadge, buildSha, previewMode, workspace }: SiteFooterProps) {
   return (
     <footer className="mt-auto border-t border-th-line bg-th-deep pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto max-w-6xl px-4 pt-8 pb-5 sm:px-6">
@@ -138,7 +139,7 @@ export function SiteFooter({ navigate, buildBadge, buildSha, workspace }: SiteFo
                 </li>
               ))}
               {!workspace && (
-                <li className="pt-2 font-mono text-[10px] text-th-ghost">Evidence: /api/ops/evidence</li>
+                {!previewMode && <li className="pt-2 font-mono text-[10px] text-th-ghost">Evidence: /api/ops/evidence</li>}
               )}
             </ul>
           </nav>

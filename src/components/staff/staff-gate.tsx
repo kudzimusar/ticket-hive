@@ -392,9 +392,11 @@ function CardSkeleton() {
 export function BackOfHouseHome({
   session,
   onOpen,
+  previewMode = false,
 }: {
   session: StaffSession;
   onOpen: (tab: WorkspaceTab) => void;
+  previewMode?: boolean;
 }) {
   const [clients, setClients] = useState<ClientsMetrics | null>(null);
   const [channels, setChannels] = useState<ChannelsMetrics | null>(null);
@@ -405,6 +407,7 @@ export function BackOfHouseHome({
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (previewMode) return;
     let alive = true;
     const calls: Promise<void>[] = [];
     // role-scoped reads — the session token rides every call; the engine's
@@ -441,7 +444,7 @@ export function BackOfHouseHome({
     }
     void Promise.allSettled(calls);
     return () => { alive = false; };
-  }, [session]);
+  }, [previewMode, session]);
 
   const stepStats = runway
     ? `${runway.steps.filter((s) => s.status === "done").length}/${runway.steps.length} steps done`
@@ -467,6 +470,11 @@ export function BackOfHouseHome({
         </div>
       </div>
 
+      {previewMode ? (
+        <LinkCard icon={<ShieldCheck aria-hidden />} title="Catalogue" action="Open Catalogue" onAction={() => onOpen("catalogue")}>
+          <p>Review synthetic public submissions and open Demo Studio.</p>
+        </LinkCard>
+      ) : <>
       {failed && (
         <div role="status" className="flex items-start gap-2 rounded-lg border border-th-line bg-th-sunken p-3 text-sm text-th-muted">
           <RadioTower className="mt-0.5 h-4 w-4 shrink-0 text-th-gold" aria-hidden />
@@ -556,6 +564,7 @@ export function BackOfHouseHome({
           </>
         )}
       </div>
+      </>}
     </div>
   );
 }

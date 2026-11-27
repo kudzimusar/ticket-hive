@@ -30,7 +30,10 @@ case "${*: -1}" in
       "${HEALTH_SHA:-$FIXTURE_SHA}" "${HEALTH_ENV:-dev}" "${HEALTH_NODE:-test}" "${DEMO_MODE:-true}"
     ;;
   */api/events) printf '{"count":114}\n' ;;
-  */api/ledger/replay) touch privileged-called; printf '{"journal_monotonic":true}\n' ;;
+  */api/ledger/replay)
+    touch privileged-called
+    printf '{"balances":{},"invariants":{"journal_monotonic":%s}}\n' "${LEDGER_OK:-true}"
+    ;;
   */)
     printf '<p data-build-sha="%s">fixture</p>\n' "${WEB_SHA:-$FIXTURE_SHA}" >"$3"
     printf '200'
@@ -66,6 +69,13 @@ refuses "engine is not a demo-enabled development rig" env HEALTH_NODE=productio
 refuses "engine is not a demo-enabled development rig" env DEMO_MODE=false bash platform/ops/deploy/deploy.sh
 refuses "web footer does not match Git HEAD" env TH_DEPLOY_ALLOW_SKIP_CI=1 WEB_SHA=wrong bash platform/ops/deploy/deploy.sh --skip-ci
 
+if LEDGER_OK=false TH_DEPLOY_ALLOW_SKIP_CI=1 bash platform/ops/deploy/deploy.sh --skip-ci >output 2>&1; then
+  echo "unexpected success: ledger invariant failed" >&2
+  exit 1
+fi
+grep -Fq "ledger invariants failed" output
+test -e privileged-called
+test ! -e platform/ops/deploy/deploys.jsonl
 TH_DEPLOY_ALLOW_SKIP_CI=1 bash platform/ops/deploy/deploy.sh --skip-ci
 test -e privileged-called
 test ! -e local-ci-called
