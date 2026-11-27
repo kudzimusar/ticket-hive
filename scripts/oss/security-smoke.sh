@@ -16,6 +16,8 @@ failed env NODE_ENV=production bash scripts/oss/bootstrap.sh --dry-run
 failed env TH_ENV=public bash scripts/oss/bootstrap.sh --dry-run
 failed env TH_ALLOW_RESEED_FIXTURES=0 bash scripts/oss/bootstrap.sh --dry-run --reseed
 ! grep -Fq 'run bun run db:push' scripts/oss/bootstrap.sh
+! grep -Fq -- '--accept-data-loss' package.json
+grep -Fq '"db:push": "prisma db push"' package.json
 ! grep -Fq 'set -a; . ./.env' scripts/oss/bootstrap.sh
 grep -Fq 'run bunx prisma db push --skip-generate' scripts/oss/bootstrap.sh
 echo "PASS: dangerous bootstrap paths fail closed, destructive alias absent"
