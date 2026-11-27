@@ -1474,7 +1474,7 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
       event_type TEXT NOT NULL,
       payload_json TEXT NOT NULL,
       signature TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED')),
+      status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED','SKIPPED')),
       response_code INTEGER,
       attempts INTEGER NOT NULL DEFAULT 1,
       error TEXT,
@@ -1985,6 +1985,43 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
     CREATE INDEX IF NOT EXISTS idx_portal_sessions_client ON portal_sessions (client_id);
   `);
   console.log("[migrate] schema v2.11 live: portal_sessions (client-scoped hashed bearers) + clients portal-code/brand columns (R8 — branded client portals, E19)");
+}
+
+/* TH-OSS-INTEGRATION-01-R2 W0 — schema v2.12: webhook_deliveries.status gains
+ * 'SKIPPED'. The provider-mode seam (engine-core/src/provider-mode.ts) gates
+ * the ONLY outbound fetch in the engine (partners.ts emitPartnerEvent): in
+ * `disabled` mode a delivery is RECORDED as SKIPPED and never thrown —
+ * fail-closed and debuggable (the partner console shows exactly what would
+ * have fired, payload + signature included). The column SHAPE is unchanged;
+ * only the CHECK constraint widens, so the rebuild is a pure row copy. */
+{
+  const ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'webhook_deliveries'").get() as { sql: string }).sql;
+  if (!ddl.includes("'SKIPPED'")) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    const whdelIdx = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'webhook_deliveries' AND sql IS NOT NULL").all() as { sql: string }[]).map((r) => r.sql);
+    const rebuild = db.transaction(() => {
+      db.exec(`CREATE TABLE webhook_deliveries_v212 (
+        id TEXT PRIMARY KEY,
+        subscription_id TEXT NOT NULL REFERENCES webhook_subscriptions(id),
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('PENDING','DELIVERED','FAILED','SKIPPED')),
+        response_code INTEGER,
+        attempts INTEGER NOT NULL DEFAULT 1,
+        error TEXT,
+        created_at TEXT NOT NULL
+      )`);
+      db.exec(`INSERT INTO webhook_deliveries_v212 (id, subscription_id, event_type, payload_json, signature, status, response_code, attempts, error, created_at)
+               SELECT id, subscription_id, event_type, payload_json, signature, status, response_code, attempts, error, created_at FROM webhook_deliveries`);
+      db.exec("DROP TABLE webhook_deliveries");
+      db.exec("ALTER TABLE webhook_deliveries_v212 RENAME TO webhook_deliveries");
+      for (const idxSql of whdelIdx) db.exec(idxSql);
+    });
+    rebuild();
+    db.exec("PRAGMA foreign_keys = ON");
+    console.log("[migrate] webhook_deliveries.status gains 'SKIPPED' (schema v2.12 — TH-OSS W0 provider-mode seam: disabled-mode emits are recorded, never thrown)");
+  }
 }
 
 /** Standing inventory-conservation invariant (S3, extended S7): for every

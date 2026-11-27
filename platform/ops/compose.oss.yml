@@ -1,0 +1,139 @@
+# TicketHive OSS overlay — TH-OSS-INTEGRATION-01-R2 W0/E0 (2026-11-26).
+# Overlay of platform/ops/docker-compose.dev.yml. Semantics (Compose merge):
+#   * EVERY service (base + new) is behind an explicit profile — `up -d`
+#     without `--profile` starts NOTHING. Opt in one at a time:
+#       --profile core | mailtest | search | ai-local | telemetry | outbox | analytics | business
+#   * All published ports are bound to 127.0.0.1 (loopback-only, E0 rule).
+#   * `!override` on ports requires Compose >= v2.24 (ports otherwise
+#     union-merge and would duplicate the base 0.0.0.0 bind). mem_limit is
+#     plain Compose v2.
+#   * No real secrets: every ${VAR} has a safe local default; the canonical
+#     key list lives in platform/ops/environments/.env.oss.example.
+#   * W0 proves BOOT + HEALTH only for the E1 tools — no app wiring yet
+#     (search/mail/AI stay disabled in code until their W-packages).
+# Usage:
+#   docker compose -f platform/ops/docker-compose.dev.yml \
+#     -f platform/ops/compose.oss.yml --profile mailtest up -d
+#   docker compose -f platform/ops/docker-compose.dev.yml \
+#     -f platform/ops/compose.oss.yml config --profiles   # list profiles
+#
+# Image pin notes (VERIFY at first pull; fallbacks in comments):
+#   mailpit        v1.21.0 (fallback v1.20.0)   MIT
+#   meilisearch    v1.12.0 (fallback v1.11.3)   MIT (CE)
+#   ollama         0.5.7   (fallback 0.5.5)     MIT
+#   uptime-kuma    1.23.13 (fallback 1.23.12)   MIT
+#   postgres/redpanda/clickhouse/metabase keep their base-file tags — the
+#   base file's `latest` tags (redpanda, metabase) are a known dev-compose
+#   defect documented in oss-dev-environment.md; pinning them is an E1 MR.
+
+services:
+  # ---- BASE-FILE OVERRIDES (loopback + profile gating; nothing by default) ----
+  postgres:                      # ledger acceptance tests only (Rule R3: Postgres = financial authority)
+    profiles: [core]
+    ports: !override
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_PASSWORD: "${OSS_PG_PASSWORD:-oss-local-only}"   # loopback-bound local test data only
+    mem_limit: 512m
+
+  redpanda:                      # outbox relay skeleton — E1+, not needed for the E0 core
+    profiles: [outbox]
+    ports: !override
+      - "127.0.0.1:9092:9092"
+    mem_limit: 768m
+
+  clickhouse:                    # consented analytics store (also auto-started by `business`)
+    profiles: [analytics, business]
+    ports: !override
+      - "127.0.0.1:8123:8123"
+    mem_limit: 1g
+
+  metabase:                      # read-only ledger-derived views (AGPL-3.0 — noted in the register)
+    profiles: [business]
+    ports: !override
+      - "127.0.0.1:3001:3000"
+    mem_limit: 1g
+
+  # ---- NEW E0/E1 SERVICES ----
+  # Mailpit — deterministic local mail sink (MIT). RAM budget ~128MB.
+  # W0 proves: boot + GET /api/v1/messages 200. No app mail wiring until W2.
+  mailpit:
+    profiles: [mailtest]
+    image: axllent/mailpit:v1.21.0
+    ports:
+      - "127.0.0.1:8025:8025"                 # web UI
+      - "127.0.0.1:1025:1025"                 # SMTP sink
+    environment:
+      MP_MAX_MESSAGES: "5000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8025/ 2>/dev/null || curl -sf http://127.0.0.1:8025/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # Meilisearch CE (MIT) — read-only search candidate, E1/W1. RAM budget ~512MB.
+  # W0 proves: boot + /health 200. No index wiring until W1 (measure built-in first).
+  meilisearch:
+    profiles: [search]
+    image: getmeili/meilisearch:v1.12.0
+    ports:
+      - "127.0.0.1:7700:7700"
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: "${TH_MEILI_MASTER_KEY:-oss-local-dev-master-key}"  # >=16 bytes in dev mode
+      MEILI_NO_ANALYTICS: "true"              # egress hygiene: no telemetry
+    volumes:
+      - oss-meili-data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7700/health 2>/dev/null || curl -sf http://127.0.0.1:7700/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+    restart: unless-stopped
+
+  # Ollama (MIT) — HEAVY/OPTIONAL local AI; only with explicit --profile ai-local.
+  # W0 proves: boot. No model pulls in E0 (restricted-egress safe; weights
+  # need the licence review named in the register before any pull).
+  ollama:
+    profiles: [ai-local]
+    image: ollama/ollama:0.5.7
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - oss-ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    mem_limit: 4g
+    restart: unless-stopped
+
+  # Uptime Kuma (MIT) — local telemetry. Port 3002 (3000=app, 3001=metabase, 3021=engine).
+  # First-run setup wizard means state stays NOT_CONFIGURED until an owner acts.
+  uptime-kuma:
+    profiles: [telemetry]
+    image: louislam/uptime-kuma:1.23.13
+    ports:
+      - "127.0.0.1:3002:3001"
+    volumes:
+      - oss-kuma-data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3001/ 2>/dev/null || curl -sf http://127.0.0.1:3001/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  oss-meili-data:
+  oss-ollama-models:
+  oss-kuma-data:
+# Base volumes (pgdata, chdata) are inherited unchanged.
+# nonroot `user:` overrides are NOT set — official images either already run
+# non-root (postgres entrypoint) or lack a documented non-root user; container
+# isolation here is loopback binding + memory caps. Revisit at E2 hardening.
