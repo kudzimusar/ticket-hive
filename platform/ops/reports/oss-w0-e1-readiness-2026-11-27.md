@@ -57,7 +57,9 @@ No service is marked SANDBOX_VERIFIED, UAT_VERIFIED or RELEASE_APPROVED. Past BO
 - **P0:** no identified/verified approved Docker-capable E1 host; no actual resource measurements from it.
 - **P0:** no candidate exact-head CI or independent review yet (must recheck final Draft MR).
 - **P1:** Rust/Compose runtime and PG backup-restore not on protected main test gate.
-- **P1:** Docker tags are not yet immutable digests; Redpanda BSL/commercial restrictions and TrailBase OSL-3.0 require version/license signoff before use; PG and Mailpit licences require version-specific license evidence at first pull.
+- **P0 E1 BOOT HOLD — Mailpit image:** The checked-in `axllent/mailpit:v1.21.0` is an old release; upstream `v1.34.0` (2026-11-17) explicitly patches a crafted-message SMTP server crash (GHSA-v887-64wg-qqc9). Do not boot v1.21.0. Select a patched tag AND verify immutable architecture-specific/multiarch image digest, SBOM, licence and vulnerability scan before any first boot. Upstream: https://github.com/axllent/mailpit/releases
+- **P0 E1 BOOT HOLD — Redpanda:** The base file uses mutable `redpandadata/redpanda:latest`. Effective version 26.3.1 (released 2026-11-20), Redpanda stopped publishing streaming/operator source and introduced Community Edition licensing with a 50-core organization-wide ceiling; this must **not** be classified as OSI open-source. Keep the `outbox` profile OFF, assess a genuinely open-source alternative only if a measured outbox requirement warrants a broker, and do not replace the current outbox/ledger through speculative tooling. Sources: https://www.redpanda.com/blog/r2-the-engine-of-engines and https://docs.redpanda.com/streaming/current/get-started/licensing/overview/
+- **P1:** Other Docker tags are not yet immutable digests; TrailBase OSL-3.0 requires version/licence signoff before use; verify PG and Mailpit version-specific licences at first pull.
 - **P1:** no secure network-enforced partner webhook sandbox egress (intentionally disabled).
 - **P2:** no Owner PSP, WhatsApp, email, UAT or external AI authority requested or needed at W0.
 

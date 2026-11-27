@@ -1,3 +1,5 @@
+> **E1 licence/security correction (2026-11-27):** Do NOT boot the currently configured Mailpit `v1.21.0` image; upstream `v1.34.0` (17 November 2026) fixes GHSA-v887-64wg-qqc9, and exact image digest/SBOM scan are still pending. The mutable `redpandadata/redpanda:latest` image is held: Redpanda 26.3.1+ Community Edition is proprietary/free-under-conditions, not OSI-approved open source (50-core organization-wide limit). Keep `outbox` OFF. See [R3 readiness report](../reports/oss-w0-e1-readiness-2026-11-27.md). These are **source-verified holds**, not proof of installed or booted services.
+
 > **R3 SOURCE-TRUTH UPDATE — 2026-11-27 (supersedes historical readiness narrative below):** The consolidated, protected GitLab main is `6198cfdb455ebadb46a77e798ec4c4150d1a57f0`; convergence MR !7 is merged. Main pipeline #3122086025 succeeded in its **configured** 15-job battery, but does NOT run Rust fmt/clippy/tests, real Docker services, PostgreSQL/Mailpit backup-restore or UAT. The R3 W0 security correction is an **unmerged Draft MR candidate**, not an accepted runtime. Historical `bb284f6` and `a0105a7` baseline paragraphs below remain preserved for audit purposes; they are NOT current status. See [R3 readiness report](../reports/oss-w0-e1-readiness-2026-11-27.md) and [access manifest](../integrations/access-manifest.example.yml).
 
 # TH-OSS-INTEGRATION-01 — complete open-source technology register
@@ -40,7 +42,7 @@
 | [Playwright](https://playwright.dev/) | INTEGRATE after G0 | Browser flows R2–R8 + access control; real/fixture backend clearly labeled; 320–390px mobile/keyboard |
 | [k6](https://grafana.com/oss/k6/) | KEEP/EVALUATE | Reuse existing `platform/ops/loadtest/` scripts; independently verify runner/version and load envelopes, no live on-sale traffic |
 | [OWASP ZAP](https://www.zaproxy.org/) | EVALUATE | Authenticated automated security scanning against local fixture only, no public target without approval |
-| [Mailpit](https://github.com/axllent/mailpit) | INTEGRATE after G0 | Mail sink in dev/test; no outbound external delivery; receipt, transfer, account verify and negative-path assertions |
+| [Mailpit](https://github.com/axllent/mailpit) | INTEGRATE after patched image / digest review | Mail sink in dev/test; no outbound external delivery; receipt, transfer, account verify and negative-path assertions |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | INTEGRATE later P1 ops | Minimum synthetic health endpoints; no publicly exposed admin |
 | [Prometheus](https://prometheus.io/) + [Grafana OSS](https://grafana.com/oss/grafana/) | EVALUATE / INTEGRATE at reliable-hosting gate | Metrics for queue, hold TTL, PSP errors, webhook dedup and ledger invariant alerting; review Grafana AGPL licence; avoid high-cardinality personal labels |
 
@@ -104,7 +106,7 @@
 | [Valkey](https://valkey.io/) | DEFER | Shared cache only after consistency-safe measure; never authoritative seat/hold state |
 | [NATS](https://nats.io/) | EVALUATE | Existing transactional outbox first; later event-bus switch after replay/idempotency benchmarks |
 | [Apache Kafka](https://github.com/apache/kafka) | EVALUATE Redpanda alternative | Strict OSI policy + evidence of migration worth operational cost |
-| [Redpanda](https://github.com/redpanda-data/redpanda) | KEEP CONFIG / LICENCE REVIEW | Currently in dev Compose, licensing not automatically OSI; do not rewrite outbox/broker without tested requirement |
+| [Redpanda](https://github.com/redpanda-data/redpanda) | DEFER / LICENCE HOLD (current 26.3.1+ CE is not OSI open-source) | Currently in dev Compose, licensing not automatically OSI; do not rewrite outbox/broker without tested requirement |
 | [MinIO](https://github.com/minio/minio) | NO_NEW_DEPLOY | Legacy/archive-risk noted in catalogue; retain working S3 API, prefer evaluation of maintained alternatives |
 | [Grafana/Prometheus expanded observability](https://prometheus.io/) | DEFER expanded footprint | Integrate after baseline health metrics and on-sale load/cost need |
 
