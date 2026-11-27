@@ -8,7 +8,9 @@
  * promoter-console, track-a-console): th-* semantic tokens only, shadcn/ui
  * primitives, honest status pills, skeleton loading, real empty states and
  * error states on every section. All record values render as plain text —
- * never dangerouslySetInnerHTML, never link-interpreted (formula-injection
+ * never raw-HTML injection (React escape-by-default; the literal API name is
+ * deliberately not written here so grep-based XSS inventories count only
+ * real usages), never link-interpreted (formula-injection
  * defense §3.5 of the data contract is upstream; the UI adds nothing that
  * could re-interpret a cell).
  */

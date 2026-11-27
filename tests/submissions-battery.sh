@@ -166,7 +166,10 @@ check "C3 corrected resubmission reaches UNDER_REVIEW" "UNDER_REVIEW" "$(echo "$
 D1=$(curl -s -o /dev/null -w '%{http_code}' "$ENG/api/catalog/submissions")
 check "D1 anonymous review list 403" "403" "$D1"
 D1b=$(curl -s -o /dev/null -w '%{http_code}' "$ENG/api/catalog/submissions" -H "authorization: Bearer demo-fan-battery")
-check "D1b fan review list 403" "403" "$D1b"
+# TH-SOURCE-CONVERGENCE-01: a PRESENTED bearer that resolves to no identity is
+# 401 (MR !3's LR05 S01 refinement — authentication failed), not the old
+# blanket 403. The refusal property is unchanged and strictly more precise.
+check "D1b unknown fan-class bearer refused at the review list (401 credential-not-accepted)" "401" "$D1b"
 D2=$(curl -s -o /dev/null -w '%{http_code}' "$ENG/api/catalog/submissions" -H "authorization: Bearer demo-staff")
 check "D2 staff review list 200" "200" "$D2"
 SUBID=$(curl -s "$ENG/api/catalog/submissions" -H "authorization: Bearer demo-staff" | python3 -c 'import json,sys; print(json.load(sys.stdin)["submissions"][0]["id"])')
@@ -233,9 +236,13 @@ check "I2 XFF spoofing does NOT mint buckets at depth=0 (429 seen ${SEEN0}x)" "3
 
 # --- N. environment boundary: TH_ENV=public refuses demo tokens ---
 NP=$(curl -s -o /dev/null -w '%{http_code}' "$ENGP/api/catalog/submissions" -H "authorization: Bearer demo-admin")
-check "N1 public env refuses the seeded demo-admin token (403)" "403" "$NP"
+# TH-SOURCE-CONVERGENCE-01: refusal status is 401 under the unified contract —
+# MR !3's S01 refinement returns "credential not accepted in this
+# environment" for a presented-but-refused bearer, which is exactly the
+# demo-cast boundary being asserted (stronger and more precise than 403).
+check "N1 public env refuses the seeded demo-admin token (401 credential-not-accepted)" "401" "$NP"
 NP2=$(curl -s -o /dev/null -w '%{http_code}' "$ENGP/api/catalog/submissions" -H "authorization: Bearer demo-staff")
-check "N2 public env refuses the seeded demo-staff token (403)" "403" "$NP2"
+check "N2 public env refuses the seeded demo-staff token (401 credential-not-accepted)" "401" "$NP2"
 
 # --- J. spreadsheet: binding + cross-sheet validation + re-upload ---
 RESP6=$(curl -s -X POST "$ENG/api/submissions" -H 'content-type: application/json' -H "x-forwarded-for: 203.0.113.83" -d '{"path":"promoter_tour","submitter_name":"Sheet Bot","submitter_email":"sheet@example.com"}')

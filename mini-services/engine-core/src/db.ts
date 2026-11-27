@@ -6,7 +6,6 @@
 import { Database } from "bun:sqlite";
 import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { seedMarketEntries } from "./market-entries";
 // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalog upstream
 // registry (14 research/CRM/staging tables, directive §7.1 — adjacent to the
