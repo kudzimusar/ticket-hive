@@ -48,6 +48,7 @@ import {
   planRows,
   type EntityType,
 } from "./intake";
+import { adaptRowsForProfile } from "./intake-profiles";
 
 /* ================================================================== */
 /* Shared shapes (engine-side mirrors of src/lib/catalog-client.ts)     */
@@ -374,7 +375,11 @@ export function runPreviewPipeline(input: PreviewInput): PreviewResult {
   const rawRows = input.format === "xlsx"
     ? parseIntakeXlsx(input.bytes)
     : parseIntakeCsv(input.text ?? Buffer.from(input.bytes).toString("utf8"));
-  const normalized = rawRows.map(normalizeRow);
+  /* LR02/LR03 §4: adapt the detected source profile (the real master
+   * workbook translates to the contract vocabulary; the synthetic fixture
+   * passes through untouched) BEFORE normalization. */
+  const { rows: adaptedRows, profile } = adaptRowsForProfile(rawRows);
+  const normalized = adaptedRows.map(normalizeRow);
   const { plans, summary } = planRows(normalized);
 
   const warned = normalized.filter((r) => r.validationStatus === "NEEDS_REVIEW").length;
@@ -421,6 +426,7 @@ export function runPreviewPipeline(input: PreviewInput): PreviewResult {
           summary,
           warned,
           conflicts: 0,
+          source_profile: profile, // provenance: SYNTHETIC_R2 fixture vs MASTER_V2 real workbook
           tab_manifest: [...tabManifest.entries()].map(([tab, rows]) => ({ tab, rows })),
           warnings,
           error: null,

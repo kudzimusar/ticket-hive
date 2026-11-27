@@ -21,19 +21,36 @@ export function sessionTokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/* LR03 §3 (administrative access): environment-specific authentication
+ * boundary. `TH_ENV=public` marks a publicly reachable deployment — the
+ * seeded demo cast (static bearer tokens like demo-admin / demo-staff,
+ * published in docs and back-of-house demos) is then REFUSED outright:
+ * only real session tokens (password-login, hashed, expiring) can reach
+ * staff/admin surfaces. The dev/sandbox rig keeps the demo cast so the
+ * drill batteries and demos keep working, and the boundary is a single
+ * auditable switch — never a per-route afterthought. */
+export const TH_ENV: "dev" | "public" = (() => {
+  const v = (process.env.TH_ENV ?? "dev") as "dev" | "public";
+  if (v !== "dev" && v !== "public") {
+    throw new Error(`TH_ENV must be "dev" or "public" (got "${v}")`);
+  }
+  return v;
+})();
+
 export function authenticate(req: Request): AuthUser | null {
   const header = req.headers.get("authorization") ?? "";
   const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
   if (!token) return null;
   // R4 precedence (facts E13/E17/E18): the seeded static user tokens (the
-  // demo cast — back-of-house + docs) resolve FIRST and unchanged; every
-  // other bearer is a fan session token, resolved by its sha256 hash with
-  // expiry + revocation enforced here — so EVERY existing engine endpoint
-  // (orders, passes, resale, transfer…) accepts a session token unchanged.
-  const row = db
-    .query("SELECT id, email, name, role FROM users WHERE token = ?")
-    .get(token) as (AuthUser & { role: Role }) | null;
-  if (row) return row;
+  // demo cast — back-of-house + docs) resolve FIRST and unchanged — but
+  // ONLY on the dev rig. On TH_ENV=public the static-token arm is inert:
+  // published demo credentials cannot protect real submissions.
+  if (TH_ENV !== "public") {
+    const row = db
+      .query("SELECT id, email, name, role FROM users WHERE token = ?")
+      .get(token) as (AuthUser & { role: Role }) | null;
+    if (row) return row;
+  }
   const session = db
     .query(
       `SELECT u.id, u.email, u.name, u.role

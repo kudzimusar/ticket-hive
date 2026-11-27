@@ -373,6 +373,78 @@ function DetailPanel({
               {s.spreadsheet.summary.duplicates > 0 ? ` · ${s.spreadsheet.summary.duplicates} duplicate(s)` : ""}
               {s.spreadsheet.summary.currencies.length ? ` · ${s.spreadsheet.summary.currencies.join(", ")}` : ""}
             </p>
+            {/* LR03 §5: durable provenance + cross-sheet evidence the reviewer
+             * must see for every uploaded row, error and relationship. */}
+            {"source_sha256" in s.spreadsheet && s.spreadsheet.source_sha256 ? (
+              <p className="mt-1 font-mono text-[10px] text-th-faint">
+                source sha256 {String(s.spreadsheet.source_sha256).slice(0, 16)}… · uploaded {String(s.spreadsheet.uploaded_at ?? "")}
+                {s.spreadsheet.ok === false ? " · NOT CLEAN — submitter must correct and re-upload before approval" : " · clean"}
+              </p>
+            ) : null}
+            {s.spreadsheet.relationships && s.spreadsheet.relationships.checked.length > 0 ? (
+              <p className="mt-1 text-[10px] text-th-faint">references checked: {s.spreadsheet.relationships.checked.join(" · ")}</p>
+            ) : null}
+            {s.spreadsheet.relationships && (s.spreadsheet.relationships.errors.length > 0 || s.spreadsheet.relationships.warnings.length > 0) ? (
+              <ul className="mt-1.5 space-y-1">
+                {s.spreadsheet.relationships.errors.map((e, i) => (
+                  <li key={`rse${i}`} className="text-[10px] text-th-danger">
+                    [{e.sheet} r{e.row} <code className="font-mono">{e.field}</code>] {e.message}
+                  </li>
+                ))}
+                {s.spreadsheet.relationships.warnings.map((w, i) => (
+                  <li key={`rsw${i}`} className="text-[10px] text-th-warn">
+                    [{w.sheet} r{w.row} <code className="font-mono">{w.field}</code>] {w.message}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {s.spreadsheet.rows && s.spreadsheet.rows.length > 0 ? (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wide text-th-gold">
+                  every uploaded row ({s.spreadsheet.rows.length})
+                </summary>
+                <div className="mt-1.5 max-h-64 overflow-auto rounded border border-th-line">
+                  <table className="w-full text-left text-[10px]">
+                    <thead className="bg-th-sunken sticky top-0">
+                      <tr>
+                        <th className="px-2 py-1 font-semibold text-th-faint">Row</th>
+                        <th className="px-2 py-1 font-semibold text-th-faint">Sheet</th>
+                        <th className="px-2 py-1 font-semibold text-th-faint">Key fields</th>
+                        <th className="px-2 py-1 font-semibold text-th-faint">Issues</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {s.spreadsheet.rows.map((r) => {
+                        const d = (r.data ?? {}) as Record<string, unknown>;
+                        const keys = ["event_name", "tier_name", "venue_name", "organizer_name", "start_date", "price", "quantity", "rights_confirmation"]
+                          .filter((k) => d[k] !== undefined && d[k] !== null && String(d[k]).trim() !== "");
+                        return (
+                          <tr key={r.row_number} className="border-t border-th-line align-top">
+                            <td className="px-2 py-1 font-mono text-th-ink">{r.row_number}</td>
+                            <td className="px-2 py-1 text-th-muted">{r.sheet}</td>
+                            <td className="px-2 py-1 text-th-muted">
+                              {keys.map((k) => (
+                                <span key={k} className="mr-2">
+                                  <code className="font-mono text-[9px] text-th-faint">{k}</code> {String(d[k])}
+                                </span>
+                              ))}
+                            </td>
+                            <td className="px-2 py-1">
+                              {[...(r.errors ?? []), ...(r.warnings ?? [])].map((e, i) => (
+                                <span key={i} className="mr-2 text-th-danger">
+                                  <code className="font-mono text-[9px]">{e.field}</code> {e.message}
+                                </span>
+                              ))}
+                              {r.duplicate_of ? <span className="text-th-warn">duplicate of row {r.duplicate_of}</span> : null}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            ) : null}
           </div>
         )}
         {detail.attachments.length > 0 && (

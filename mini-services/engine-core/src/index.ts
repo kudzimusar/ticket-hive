@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { db, inventoryIntegrity, now, PORT } from "./db";
+import { noteRequestSocket, requestSocket } from "./client-ip";
 // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the canonical
 // publication-visibility predicate (directive §7.2) — every public event
 // consumer below asserts it server-side.
@@ -150,6 +151,9 @@ interface Ctx {
   user: ReturnType<typeof authenticate>;
   routeKey: string;
   params: Record<string, string>;
+  /** Socket address the server observed for THIS request (Bun
+   * server.requestIP), or null — LR03 §3 trusted-proxy identity. */
+  remoteAddr: string | null;
 }
 
 function publicEvent(row: any) {
@@ -2864,8 +2868,15 @@ ensureSubmissionBootstrap();
 
 const server = Bun.serve({
   port: PORT,
-  async fetch(req) {
+  async fetch(req, server) {
     const url = new URL(req.url);
+    /* LR03 §3: record the socket address the SERVER observed (never a
+     * header). Limiter helpers read it back via requestSocket(req); route
+     * handlers receive it as ctx.remoteAddr. */
+    try {
+      const ip = (server as any).requestIP?.(req) as { address?: string } | null | undefined;
+      noteRequestSocket(req, ip?.address ?? null);
+    } catch { /* requestIP unavailable on this runtime — fail closed to "direct" */ }
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
     // Amendment 01: the partner-key gate on the PUBLIC discovery surface — a
     // presented x-api-key takes the per-key rate limit + counters (unknown
@@ -2902,7 +2913,7 @@ const server = Bun.serve({
           body = {};
         }
       }
-      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname) };
+      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname), remoteAddr: requestSocket(req) };
       return await r.handler(ctx);
     }
     return err("NOT_FOUND", `no route for ${req.method} ${url.pathname}`, 404);

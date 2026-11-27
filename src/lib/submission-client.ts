@@ -102,7 +102,8 @@ export interface SubmissionPayload {
     confirm_terms: boolean;
     how_heard?: string;
   };
-  /** populated by the spreadsheet panel (bulk paths) */
+  /** @deprecated LR03 §5: uploads bind server-side now (bindSpreadsheet);
+   * kept only so restored local drafts don't crash — the server strips it. */
   spreadsheet?: { filename: string; rows: ParsedRow[]; summary: UploadSummary };
 }
 
@@ -195,7 +196,7 @@ export interface ReviewDetail {
     submitter_ip_hash: string | null;
     user_agent: string | null;
     validation: { ok: boolean; reasons: ValidationReason[] } | null;
-    spreadsheet: { filename: string; rows: ParsedRow[]; summary: UploadSummary } | null;
+    spreadsheet: BoundSpreadsheet | null;
     reviewed_by: string | null;
     reviewed_at: string | null;
     decision_notes: string | null;
@@ -271,7 +272,10 @@ export async function fetchSubmissionsMeta(): Promise<SubmissionsMeta> {
 export interface CreateDraftResult {
   reference: string;
   manage_token: string;
-  verification: { token: string; expires_at: string; delivery: string };
+  /* LR03 §3: the verification token is NEVER in the response — it is
+   * delivered server-side to the submitter's address (local-dev outbox or
+   * the approved provider). Only the delivery descriptor is public. */
+  verification: { delivery: string; mode: string; expires_at: string };
   status: string;
 }
 
@@ -293,7 +297,7 @@ export async function verifyEmail(ref: string, token: string): Promise<{ verifie
   return post(`/api/submissions/${ref}/verify`, { token });
 }
 
-export async function resendVerification(ref: string, manageToken: string): Promise<{ verify_token: string; verify_expires_at: string }> {
+export async function resendVerification(ref: string, manageToken: string): Promise<{ delivery: string; expires_at: string }> {
   return post(`/api/submissions/${ref}/resend-verification`, {}, manageToken);
 }
 
@@ -310,7 +314,43 @@ export async function fetchSubmission(ref: string, manageToken: string): Promise
 }
 
 export async function uploadSpreadsheet(file: File): Promise<UploadResult> {
-  const b64 = await new Promise<string>((resolve, reject) => {
+  const b64 = await fileToBase64(file);
+  return post<UploadResult>("/api/submissions/upload", { filename: file.name, content_base64: b64 });
+}
+
+/** The durable, reviewer-visible spreadsheet state (mirrors the engine's
+ * SpreadsheetState — LR03 §5). */
+export interface BoundSpreadsheet {
+  filename: string;
+  source_sha256: string;
+  uploaded_at: string;
+  ok: boolean;
+  summary: UploadSummary;
+  relationships: {
+    checked: string[];
+    errors: { sheet: string; row: number; field: string; message: string }[];
+    warnings: { sheet: string; row: number; field: string; message: string }[];
+  };
+  rows: ParsedRow[];
+}
+
+/**
+ * Bind an uploaded spreadsheet to a submission DURABLY (LR03 §5): the
+ * engine parses, cross-sheet-validates, stores the accepted structure +
+ * source checksum, and the reviewer sees every row. Re-upload replaces
+ * (the last upload wins — no duplicate records).
+ */
+export async function bindSpreadsheet(
+  ref: string,
+  manageToken: string,
+  file: File,
+): Promise<{ persisted: true; spreadsheet: BoundSpreadsheet }> {
+  const b64 = await fileToBase64(file);
+  return post(`/api/submissions/${encodeURIComponent(ref)}/spreadsheet`, { filename: file.name, content_base64: b64 }, manageToken);
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const result = String(reader.result);
@@ -319,7 +359,6 @@ export async function uploadSpreadsheet(file: File): Promise<UploadResult> {
     reader.onerror = () => reject(new Error("could not read the file"));
     reader.readAsDataURL(file);
   });
-  return post<UploadResult>("/api/submissions/upload", { filename: file.name, content_base64: b64 });
 }
 
 export async function addAttachment(ref: string, manageToken: string, kind: string, file: File): Promise<{ id: string; filename: string }> {

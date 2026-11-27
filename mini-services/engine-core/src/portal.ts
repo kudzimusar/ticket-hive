@@ -41,6 +41,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { resolveClientIp, requestSocket } from "./client-ip";
 import { sessionTokenHash, type AuthUser } from "./auth";
 import { corporateOrderView, createCorporateOrder, listCorporateOrders } from "./clients";
 import { isSeatedTier } from "./seats";
@@ -64,10 +65,11 @@ const fail = (code: string, message: string, status: number) => ({ ok: false as 
  * reveal WHICH client it nearly matched, so the limiter cannot key on it. */
 const codeFailures = new Map<string, number[]>();
 
+/* LR03 §3 rate-limiting repair: identity ONLY via trusted-proxy config
+ * (TH_TRUSTED_PROXY_DEPTH) or the server-observed socket address. The
+ * leftmost XFF entry is caller-controlled and is never used. */
 function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
+  return resolveClientIp(req, requestSocket(req));
 }
 
 function recordCodeFailure(req: Request): void {

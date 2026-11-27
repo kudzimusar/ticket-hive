@@ -47,6 +47,7 @@
  */
 import { createHash } from "node:crypto";
 import * as XLSX from "xlsx";
+import { PROFILE_KEY, FLAGS_KEY } from "./intake-profiles";
 
 /* ================================================================== */
 /* Public types                                                        */
@@ -132,9 +133,12 @@ const ISO_CURRENCY_SHAPE = /^[A-Z]{3}$/;
 const MARKET_MATRIX: Record<string, "OPERATIONAL" | "RESEARCH_ONLY"> = {
   ZW: "OPERATIONAL", ZA: "OPERATIONAL",
   GB: "RESEARCH_ONLY", AU: "RESEARCH_ONLY", AE: "RESEARCH_ONLY", US: "RESEARCH_ONLY",
+  CA: "RESEARCH_ONLY", // MASTER_V2: the workbook's CA diaspora rows are market_extension research
 };
 
-const EXTERNAL_ID_SHAPE = /^(EVT|ORG|EDT|PRC|VEN|CON|OUT|DEM|STG|OCR|SRC|RSQ)-[A-Za-z0-9]{2,10}$/;
+/* Suffix 1..12: MASTER_V2 source rows use short mnemonic ids (SRC-R,
+ * SRC-ZITF) after prefix normalization — see intake-profiles.ts. */
+const EXTERNAL_ID_SHAPE = /^(EVT|ORG|EDT|PRC|VEN|CON|OUT|DEM|STG|OCR|SRC|RSQ)-[A-Za-z0-9]{1,12}$/;
 
 const TAB_ENTITY: Record<string, EntityType> = {
   "Master events": "SERIES",
@@ -163,7 +167,19 @@ const DOC_TAB_COLUMNS: Record<string, string[]> = {
   "Dictionary": ["term", "allowed_values", "definition", "notes"],
 };
 
-const SECTORS = ["music", "festival", "sports", "exhibition", "awards", "gala"];
+/* MASTER_V2 convergence (LR03 §4): the real workbook's own classification
+ * vocabulary — the Owner's suggested_engine_category values (festival,
+ * music, sports, gospel, family, comedy, theatre) plus the Organizations
+ * tab's sector values — join the enum as-is. Nothing is force-mapped
+ * (Gospel stays gospel, never "music"); unmapped values keep the
+ * out-of-enum review tier. */
+const SECTORS = [
+  "music", "festival", "sports", "exhibition", "awards", "gala",
+  "gospel", "family", "comedy", "theatre",
+  "football", "cricket", "rugby", "golf", "running", "motorsport",
+  "church", "culture", "arts", "community", "education", "business",
+  "conference", "charity", "lifestyle", "agricultural_show", "venue",
+];
 const SERIES_ENTITY_TYPES = ["SERIES", "BRAND", "LEAGUE"];
 const SERIES_STATUSES = ["ACTIVE", "DISCONTINUED"];
 const SERIES_DATE_STATUSES = ["DATED", "RECURRING", "UNDATED_FUTURE", "MISSING"];
@@ -173,11 +189,11 @@ const OBSERVATION_TYPES = ["SOURCE_OBSERVED", "AUTHORIZED_OFFER"];
 const PRICE_BASES = ["ADVANCE", "DOOR", "VIP", "TABLE", "UNSPECIFIED"];
 const ORG_TYPES = ["PROMOTER", "FOUNDATION", "ASSOCIATION", "GOVERNING_BODY", "LEAGUE_BODY", "VENUE_OPERATOR"];
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"];
-const LEAD_STAGES = ["NEW", "RESEARCHING", "UNCONTACTED", "CONTACTED", "QUALIFIED"];
+const LEAD_STAGES = ["NEW", "RESEARCHING", "UNCONTACTED", "CONTACTED", "QUALIFIED", "CLOSED"]; // CLOSED: MASTER_V2 "Historical closed"
 const VENUE_TYPES = ["STADIUM", "GROUND", "ARENA", "HALL", "OPEN_AIR", "CONVENTION_CENTRE", "EXHIBITION_PARK", "BALLROOM"];
 const CONTACT_EVIDENCE = ["PUBLISHED_OFFICIAL", "PUBLIC_DIRECTORY"];
 const OUTREACH_CHANNELS = ["EMAIL", "WHATSAPP", "PHONE", "IN_PERSON", "NONE"];
-const OUTREACH_STATUSES = ["UNCONTACTED", "CONTACTED", "RESPONDED", "BOUNCED"];
+const OUTREACH_STATUSES = ["UNCONTACTED", "CONTACTED", "RESPONDED", "BOUNCED", "CLOSED"]; // CLOSED: MASTER_V2 "Historical closed"
 const DEMO_STATUSES = ["READY", "INCOMPLETE", "RIGHTS_RESTRICTED", "HISTORICAL_ONLY", "UNSUPPORTED_MARKET", "DEFERRED"];
 const STAGING_ENTITIES = ["DEMO_EVENT", "DEMO_ORG", "DEMO_VENUE", "REFERENCE_EDITION"];
 const VISIBILITIES = ["PRIVATE_DEMO", "STAFF_ONLY"];
@@ -210,6 +226,8 @@ const ADVISORY_REASONS = new Set([
   "FORMULA_NEUTRALIZED", "MARKET_RESEARCH_ONLY", "UTC_NOT_DERIVED",
   "ALIAS_REVIEW", "UNDATED_FUTURE_SERIES", "HISTORICAL_EDITION",
   "DOCUMENTATION_ROW", "UNKNOWN_TAB", "NO_RIGHTS_RECORDED", "EXPONENT_MISMATCH",
+  /* source-profile adapter stamps (intake-profiles.ts) */
+  "SOURCE_PROFILE_MASTER_V2", "VOCAB_MAPPED", "ID_DERIVED", "ID_NORMALIZED", "EVIDENCE_MAPPED",
 ]);
 
 /* ================================================================== */
@@ -1020,9 +1038,17 @@ export function normalizeRow(raw: RawRow): NormalizedRow {
   // normalized payload; RawRow keeps the raw text for Agent D's raw_json.
   const cells: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw.cells)) {
+    if (key === PROFILE_KEY || key === FLAGS_KEY) continue; // adapter stamps, handled below
     if (detectFormulaInjection(value)) reasons.push("FORMULA_NEUTRALIZED");
     cells[key] = neutralizeCell(value);
   }
+  // Source-profile stamps (intake-profiles.ts): surface the derivation as
+  // advisory reason codes, then forget them — they never reach payloads,
+  // content hashes or the raw_json contract keys.
+  const profileStamp = raw.cells[PROFILE_KEY];
+  if (profileStamp === "MASTER_V2") reasons.push("SOURCE_PROFILE_MASTER_V2");
+  const flagStamp = raw.cells[FLAGS_KEY];
+  if (flagStamp) for (const f of flagStamp.split(",")) if (f) reasons.push(f);
   const entityType: EntityType = TAB_ENTITY[raw.tab] ?? "UNKNOWN";
   const idRaw = pick(cells, "external_id");
   const externalId = idRaw;

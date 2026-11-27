@@ -16,6 +16,9 @@
  * CONTRACT: response shapes mirror src/lib/submission-client.ts exactly.
  */
 import * as XLSX from "xlsx";
+import { createHash } from "node:crypto";
+import { resolveClientIp } from "../client-ip";
+import { MAIL_MODE, MailError, deliverVerificationEmail, outboxForSubmission } from "./mail";
 import {
   SubmissionError,
   SUBMISSION_PATHS,
@@ -30,6 +33,7 @@ import {
   reviewList,
   reviewerTransition,
   saveDraft,
+  setSpreadsheet,
   submitDraft,
   submitterView,
   verifyEmail,
@@ -49,6 +53,8 @@ interface Ctx {
   user: any;
   routeKey: string;
   params: Record<string, string>;
+  /** Socket address the server observed for THIS request (Bun server.requestIP), or null. */
+  remoteAddr: string | null;
 }
 
 export interface SubmissionRoute {
@@ -78,11 +84,11 @@ const bearer = (req: Request): string | null => {
   return h.toLowerCase().startsWith("bearer ") ? h.slice(7).trim() : null;
 };
 
-const clientIp = (req: Request): string => {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
-};
+/** LR03 §3 rate-limiting repair: identity ONLY via trusted-proxy config
+ * (TH_TRUSTED_PROXY_DEPTH) or the server-observed socket address. Arbitrary
+ * caller-supplied X-Forwarded-For values are never consulted at depth 0. */
+const clientIp = (req: Request, remoteAddr: string | null): string =>
+  resolveClientIp(req, remoteAddr);
 
 /* ================================================================== */
 /* The public spreadsheet template (Section 4)                           */
@@ -91,7 +97,8 @@ const clientIp = (req: Request): string => {
 const TEMPLATE_EVENTS_COLS = [
   "event_name*", "series_name", "start_date*", "start_time", "end_date", "timezone*",
   "city*", "country*", "venue_name*", "category", "genre", "admission_kind",
-  "expected_capacity", "organizer_name", "public_url", "notes",
+  "expected_capacity", "organizer_name", "public_url", "evidence_url",
+  "artwork_url", "rights_confirmation*", "notes",
 ] as const;
 
 const TEMPLATE_ADMISSIONS_COLS = [
@@ -100,6 +107,11 @@ const TEMPLATE_ADMISSIONS_COLS = [
 
 const TEMPLATE_VENUES_COLS = [
   "venue_name*", "city*", "country*", "address", "capacity", "website", "notes",
+] as const;
+
+const TEMPLATE_ORGANIZATIONS_COLS = [
+  "organizer_name*", "organizer_kind", "city", "country", "website",
+  "public_email", "public_phone", "source_url",
 ] as const;
 
 const TEMPLATE_CONTACTS_COLS = [
@@ -116,8 +128,9 @@ export function buildTemplateXlsx(): Buffer {
     ["1. Fill the Events sheet (one row per event). Required columns are marked * in the header row below each sheet's data columns."],
     ["2. For paid events, fill the Admissions sheet — one row per ticket tier. Match event_name to the Events sheet exactly."],
     ["3. If your venue is new to TicketHive, add it to the Venues sheet."],
-    ["4. Add your public contact in the Contacts sheet (publicly evidenced contacts only)."],
-    ["5. Save the file and upload it at the TicketHive submission page, or email it to listings@tickethive.africa."],
+    ["4. Add each organizing organization to the Organizations sheet (publicly evidenced details only)."],
+    ["5. Add your public contact in the Contacts sheet (publicly evidenced contacts only)."],
+    ["6. Save the file and upload it at the TicketHive submission page, or email it to listings@tickethive.africa."],
     [""],
     ["FORMAT RULES (validated on upload — errors are reported per row)"],
     ["Dates: YYYY-MM-DD (2027-03-14). Ambiguous formats (03/04/2027) are rejected, never guessed."],
@@ -127,13 +140,16 @@ export function buildTemplateXlsx(): Buffer {
     ["Country: ISO code (ZW, ZA, KE, NG, GH, ...)."],
     ["Category: music, festivals, comedy, sports, faith or arts."],
     ["Admission kind: paid, free_registration or informational."],
+    ["Rights confirmation: yes (you have the right to sell tickets for the event) or no."],
+    ["Evidence URL: a public page (listing, announcement, organizer site) that supports the event's details."],
     [""],
     ["WHAT WE NEVER ASK FOR (and will not store)"],
     ["Bank account numbers, SWIFT codes, card numbers, PINs or passwords — payouts are onboarded separately, after verification."],
     ["ID photos or passport scans — identity is verified through the review process, not by document upload."],
+    ["Private CRM notes, outreach statuses or internal research fields — this template is organizer-facing only."],
     [""],
     ["REVIEW PROCESS"],
-    ["Submitted schedules are machine-validated, then reviewed by the TicketHive catalogue team. You will be notified of the outcome."],
+    ["Submitted schedules are machine-validated (row rules + cross-sheet references), then reviewed by the TicketHive catalogue team. You will be notified of the outcome."],
     ["Nothing goes on sale until an authorized organizer confirms inventory. This template submits information for review — it does not create listings."],
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(readMe), "Read me");
@@ -142,19 +158,23 @@ export function buildTemplateXlsx(): Buffer {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([headerRow(TEMPLATE_EVENTS_COLS)]), "Events");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([headerRow(TEMPLATE_ADMISSIONS_COLS)]), "Admissions");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([headerRow(TEMPLATE_VENUES_COLS)]), "Venues");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([headerRow(TEMPLATE_ORGANIZATIONS_COLS)]), "Organizations");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([headerRow(TEMPLATE_CONTACTS_COLS)]), "Contacts");
 
   const examples: string[][] = [
     ["EXAMPLE ROWS — this sheet is for reference only; it is not read on upload"],
     ["Events:"],
-    ["event_name", "series_name", "start_date", "start_time", "end_date", "timezone", "city", "country", "venue_name", "category", "genre", "admission_kind", "expected_capacity", "organizer_name", "public_url", "notes"],
-    ["Harare Jazz Nights — Example Edition", "Harare Jazz Nights", "2027-04-10", "19:00", "2027-04-10", "Africa/Harare", "Harare", "ZW", "Example Arena", "music", "jazz", "paid", "800", "Example Promotions", "https://example.com", "example row — delete before submitting"],
+    ["event_name", "series_name", "start_date", "start_time", "end_date", "timezone", "city", "country", "venue_name", "category", "genre", "admission_kind", "expected_capacity", "organizer_name", "public_url", "evidence_url", "artwork_url", "rights_confirmation", "notes"],
+    ["Harare Jazz Nights — Example Edition", "Harare Jazz Nights", "2027-04-10", "19:00", "2027-04-10", "Africa/Harare", "Harare", "ZW", "Example Arena", "music", "jazz", "paid", "800", "Example Promotions", "https://example.com", "https://example.com/event", "", "yes", "example row — delete before submitting"],
     ["Admissions:"],
     ["event_name", "tier_name", "currency", "price", "quantity", "description"],
     ["Harare Jazz Nights — Example Edition", "General", "USD", "25.00", "500", "standing"],
     ["Venues:"],
     ["venue_name", "city", "country", "address", "capacity", "website", "notes"],
     ["Example Arena", "Harare", "ZW", "12 Example Street", "1200", "https://example.com", ""],
+    ["Organizations:"],
+    ["organizer_name", "organizer_kind", "city", "country", "website", "public_email", "public_phone", "source_url"],
+    ["Example Promotions", "promoter", "Harare", "ZW", "https://example.com", "bookings@example.com", "+263 77 000 0000", "https://example.com/contact"],
     ["Contacts:"],
     ["organizer_name", "contact_name", "email", "phone", "role", "public_source_url"],
     ["Example Promotions", "Tariro Example", "bookings@example.com", "+263 77 000 0000", "bookings", "https://example.com/contact"],
@@ -272,6 +292,22 @@ export function parseSubmissionSpreadsheet(bytes: Buffer): {
       else if (!/^[A-Z]{2}$/.test(country)) errors.push({ field: "country", message: `"${country}" is not a 2-letter ISO code` });
       const cap = txt(get("capacity"));
       if (cap && !/^\d+$/.test(cap)) errors.push({ field: "capacity", message: "must be a whole number" });
+      const site = txt(get("website"));
+      if (site && !/^https?:\/\//i.test(site)) errors.push({ field: "website", message: "must be an http(s) URL" });
+    }
+
+    if (sheet === "Organizations") {
+      if (!txt(get("organizer_name"))) errors.push({ field: "organizer_name", message: "required" });
+      const kind = txt(get("organizer_kind"))?.toLowerCase();
+      if (kind && !["company", "individual", "venue", "league", "sports_body", "church", "promoter", "agency", "other"].includes(kind)) {
+        errors.push({ field: "organizer_kind", message: `"${kind}" is not a recognized organizer kind` });
+      }
+      const country = txt(get("country"))?.toUpperCase();
+      if (country && !/^[A-Z]{2}$/.test(country)) errors.push({ field: "country", message: `"${country}" is not a 2-letter ISO code` });
+      const site = txt(get("website"));
+      if (site && !/^https?:\/\//i.test(site)) errors.push({ field: "website", message: "must be an http(s) URL" });
+      const email = txt(get("public_email"))?.toLowerCase();
+      if (email && !/^[^@\s]+@[^@\s.]+\.[^@\s]{2,}$/.test(email)) errors.push({ field: "public_email", message: `"${email}" is not a valid email` });
     }
 
     if (sheet === "Contacts") {
@@ -306,7 +342,7 @@ export function parseSubmissionSpreadsheet(bytes: Buffer): {
   };
 
   let counter = 0;
-  for (const sheet of ["Events", "Admissions", "Venues", "Contacts"]) {
+  for (const sheet of ["Events", "Admissions", "Venues", "Organizations", "Contacts"]) {
     const dataRows = sheetRows(wb, sheet);
     if (dataRows.length > 0) sheetsRead.push(sheet);
     for (const r of dataRows) push(sheet, r, ++counter);
@@ -314,7 +350,7 @@ export function parseSubmissionSpreadsheet(bytes: Buffer): {
   if (sheetsRead.length === 0) {
     throw new SubmissionError(
       "EMPTY_SPREADSHEET",
-      'no data found — expected sheets "Events", "Admissions", "Venues" and/or "Contacts" (download the template for the column layout)',
+      'no data found — expected sheets "Events", "Admissions", "Venues", "Organizations" and/or "Contacts" (download the template for the column layout)',
       422,
     );
   }
@@ -371,8 +407,8 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
     });
   }),
 
-  /* ---- draft creation (rate-limited per IP) ---- */
-  route("POST", "/api/submissions", ({ body, req }) =>
+  /* ---- draft creation (rate-limited per resolved client identity) ---- */
+  route("POST", "/api/submissions", ({ body, req, remoteAddr }) =>
     guard(() => {
       const r = createDraft({
         path: String(body?.path ?? ""),
@@ -380,18 +416,33 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
         submitter_email: String(body?.submitter_email ?? ""),
         submitter_org: body?.submitter_org ? String(body.submitter_org) : undefined,
         payload: body?.payload,
-        ip: clientIp(req),
+        ip: clientIp(req, remoteAddr),
         user_agent: req.headers.get("user-agent") ?? "",
       });
+      /* LR03 §3 email verification: the token is delivered SERVER-SIDE to
+       * the stated address (local-dev outbox / approved provider). It is
+       * NEVER in the response — possession of the mailbox is the only way
+       * to learn it. */
+      let delivery: { delivery: string; expires_at: string };
+      try {
+        delivery = deliverVerificationEmail({
+          submission_id: r.submission_id,
+          reference: r.reference,
+          to_email: r.submitter_email,
+          token: r.verify_token,
+          expires_at: r.verify_expires_at,
+        });
+      } catch (e) {
+        if (e instanceof MailError) return err(e.code, e.message, e.status);
+        throw e;
+      }
       return json({
         reference: r.reference,
         manage_token: r.manage_token,
         verification: {
-          /* sandbox: no outbound mail — the token is returned directly. On
-           * the hosted stack this goes out by email/WhatsApp instead. */
-          token: r.verify_token,
-          expires_at: r.verify_expires_at,
-          delivery: "inline (sandbox — no outbound mail configured)",
+          delivery: delivery.delivery,
+          mode: MAIL_MODE,
+          expires_at: delivery.expires_at,
         },
         status: "DRAFT",
       }, 201);
@@ -413,8 +464,8 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
   ),
 
   /* ---- submit (the pipeline runs inside) ---- */
-  route("POST", "/api/submissions/:ref/submit", ({ params, req }) =>
-    guard(() => json(submitDraft(params.ref, bearer(req), clientIp(req)))),
+  route("POST", "/api/submissions/:ref/submit", ({ params, req, remoteAddr }) =>
+    guard(() => json(submitDraft(params.ref, bearer(req), clientIp(req, remoteAddr)))),
   ),
 
   /* ---- withdraw ---- */
@@ -443,8 +494,11 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
     ),
   ),
 
-  /* ---- spreadsheet upload (base64 JSON — rides the proxy safely) ---- */
-  route("POST", "/api/submissions/upload", ({ body, req }) =>
+  /* ---- spreadsheet VALIDATION PREVIEW (unbound, anonymous, rate-limited) ----
+   * Parses and validates an upload BEFORE a draft exists so the submitter
+   * can fix rows before creating anything. Nothing is persisted here — the
+   * durable binding is the authenticated :ref/spreadsheet route below. */
+  route("POST", "/api/submissions/upload", ({ body, req, remoteAddr }) =>
     guard(() => {
       const filename = String(body?.filename ?? "upload");
       const b64 = String(body?.content_base64 ?? "");
@@ -461,15 +515,49 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
       if (!/\.(xlsx|csv)$/i.test(filename)) {
         return err("UNSUPPORTED_TYPE", "uploads must be .xlsx or .csv (download the template for the layout)", 415);
       }
-      /* durable per-IP daily window (anti-spam, Section 5) */
-      consumeUploadRate(clientIp(req));
+      /* durable per-identity daily window (anti-spam, Section 5) */
+      consumeUploadRate(clientIp(req, remoteAddr));
       const parsed = parseSubmissionSpreadsheet(bytes);
       return json({
         filename,
+        persisted: false,
         ok: parsed.ok,
         summary: parsed.summary,
         rows: parsed.rows,
       });
+    }),
+  ),
+
+  /* ---- spreadsheet BINDING (manage token required — LR03 §5) ----
+   * Durable, reviewer-visible storage of the accepted upload structure and
+   * its source checksum. Re-upload on a DRAFT/NEEDS_CORRECTION submission
+   * replaces the previous upload atomically (no duplicate records). */
+  route("POST", "/api/submissions/:ref/spreadsheet", ({ params, body, req, remoteAddr }) =>
+    guard(() => {
+      const filename = String(body?.filename ?? "upload");
+      const b64 = String(body?.content_base64 ?? "");
+      let bytes: Buffer;
+      try {
+        bytes = Buffer.from(b64, "base64");
+      } catch {
+        return err("BAD_BASE64", "upload body is not valid base64", 422);
+      }
+      if (bytes.length === 0) return err("EMPTY_FILE", "the uploaded file is empty", 422);
+      if (bytes.length > LIMITS.spreadsheetMaxBytes) {
+        return err("FILE_TOO_LARGE", `uploads are capped at ${LIMITS.spreadsheetMaxBytes / 1024 / 1024} MiB`, 413);
+      }
+      if (!/\.(xlsx|csv)$/i.test(filename)) {
+        return err("UNSUPPORTED_TYPE", "uploads must be .xlsx or .csv (download the template for the layout)", 415);
+      }
+      consumeUploadRate(clientIp(req, remoteAddr));
+      const parsed = parseSubmissionSpreadsheet(bytes);
+      const state = setSpreadsheet(params.ref, bearer(req), {
+        filename,
+        source_sha256: createHash("sha256").update(bytes).digest("hex"),
+        rows: parsed.rows,
+        summary: parsed.summary,
+      });
+      return json({ persisted: true, spreadsheet: state }, 201);
     }),
   ),
 ];
@@ -492,7 +580,11 @@ export const SUBMISSION_REVIEW_ROUTES: SubmissionRoute[] = [
   route("GET", "/api/catalog/submissions/audit", () => guard(() => json({ events: auditFeed() }))),
 
   route("GET", "/api/catalog/submissions/:id", ({ params }) =>
-    guard(() => json(reviewDetail(params.id))),
+    guard(() => {
+      const detail = reviewDetail(params.id);
+      /* LR03 §3: reviewer-visible delivery history (no secrets). */
+      return json({ ...detail, mail: outboxForSubmission(detail.submission.id) });
+    }),
   ),
 
   route("POST", "/api/catalog/submissions/:id/transition", ({ params, body, user }) =>

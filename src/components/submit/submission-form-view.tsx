@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, CheckCircle2, ClipboardCopy, FileSpreadsheet,
+  ArrowLeft, ArrowRight, CheckCircle2, FileSpreadsheet,
   KeyRound, Loader2, MailCheck, Save, Send, ShieldCheck, Undo2,
 } from "lucide-react";
 import type { ViewProps } from "@/lib/views";
@@ -82,7 +82,10 @@ export function SubmissionFormView({ params, navigate }: ViewProps) {
   /* draft identity + credentials */
   const [identity, setIdentity] = useState({ name: "", email: "", org: "" });
   const [creds, setCreds] = useState<{ reference: string; manage_token: string } | null>(null);
-  const [verifyToken, setVerifyToken] = useState<string | null>(null);
+  /* LR03 §3: the verification code is delivered SERVER-SIDE (local-dev
+   * outbox / approved provider) — the response never carries it, so the UI
+   * only knows the delivery descriptor. */
+  const [delivery, setDelivery] = useState<string | null>(null);
   const [verifyInput, setVerifyInput] = useState("");
   const [verified, setVerified] = useState(false);
 
@@ -130,6 +133,18 @@ export function SubmissionFormView({ params, navigate }: ViewProps) {
         if (d.creds?.reference) {
           setCreds(d.creds);
           setStage("form");
+          /* LR03 UAT fix: the SERVER copy is the truth for a restored
+           * draft (the reviewer may have sent it back after the local
+           * payload was cleared) — seed the form + status from it. */
+          void fetchSubmission(d.creds.reference, d.creds.manage_token)
+            .then((s) => {
+              setSubmission(s);
+              setVerified(!!s.email_verified);
+              if (s.payload && typeof s.payload === "object" && Object.keys(s.payload as object).length > 0) {
+                setPayload(s.payload as Partial<SubmissionPayload>);
+              }
+            })
+            .catch(() => {/* key superseded — the stored copy stands */});
         }
       } catch {
         /* corrupt draft — start fresh */
@@ -160,7 +175,7 @@ export function SubmissionFormView({ params, navigate }: ViewProps) {
         payload: { ...payload, contact: { name: identity.name.trim(), email: identity.email.trim().toLowerCase() } },
       });
       setCreds({ reference: res.reference, manage_token: res.manage_token });
-      setVerifyToken(res.verification.token);
+      setDelivery(`${res.verification.delivery}`);
       rememberKey({ reference: res.reference, manage_token: res.manage_token, email: identity.email.trim().toLowerCase(), path: pathId });
       persistLocal({ identity, payload, creds: { reference: res.reference, manage_token: res.manage_token } });
       setStage("verify");
@@ -190,7 +205,7 @@ export function SubmissionFormView({ params, navigate }: ViewProps) {
     if (!creds) return;
     try {
       const r = await resendVerification(creds.reference, creds.manage_token);
-      setVerifyToken(r.verify_token);
+      setDelivery(r.delivery);
       setVerifyInput("");
       setError(null);
     } catch (e) {
@@ -329,25 +344,17 @@ export function SubmissionFormView({ params, navigate }: ViewProps) {
       )}
 
       {stage === "verify" && creds && (
-        <BlockShell step={2} title="Verify your email" blurb={`A one-time code was issued for ${identity.email}. It expires in 48 hours.`}>
+        <BlockShell step={2} title="Verify your email" blurb={`A one-time code was sent to ${identity.email}. It expires in 48 hours.`}>
           <div className="grid gap-4 sm:max-w-lg">
-            {verifyToken ? (
-              <HonestyNote>
-                <strong className="text-th-ink">Sandbox delivery:</strong> this environment has no outbound
-                mail, so your one-time code is shown here:{" "}
-                <code className="rounded bg-th-sunken px-1.5 py-0.5 font-mono text-[11px] text-th-ink">{verifyToken}</code>{" "}
-                <button
-                  onClick={() => navigator.clipboard?.writeText(verifyToken)}
-                  className="ml-1 inline-flex items-center gap-1 text-[11px] font-semibold text-th-gold underline"
-                >
-                  <ClipboardCopy className="h-3 w-3" aria-hidden /> copy
-                </button>
-                <span className="mt-1 block">On the live service this arrives by email/WhatsApp instead.</span>
-              </HonestyNote>
-            ) : null}
+            <HonestyNote>
+              <strong className="text-th-ink">Delivery: {delivery ?? "server-side email"}.</strong>{" "}
+              The code is sent to the address above — it is never shown on this page. In this local development
+              environment the test mailbox is the engine&rsquo;s mail outbox; on the hosted service it arrives by email
+              from the approved provider. Entering the code is what proves you control the address.
+            </HonestyNote>
             <div>
-              <FieldLabel htmlFor="verify-code" required>Enter the code</FieldLabel>
-              <input id="verify-code" className={`${inputCls} mt-1.5 font-mono`} value={verifyInput} onChange={(e) => setVerifyInput(e.target.value)} placeholder="paste the code" />
+              <FieldLabel htmlFor="verify-code" required>Enter the code from your email</FieldLabel>
+              <input id="verify-code" className={`${inputCls} mt-1.5 font-mono`} value={verifyInput} onChange={(e) => setVerifyInput(e.target.value)} placeholder="paste the code you received" />
             </div>
             <div className="flex flex-wrap gap-2">
               <button
@@ -584,8 +591,11 @@ export function SubmissionFormView({ params, navigate }: ViewProps) {
               }
             >
               <SpreadsheetPanel
-                onResult={(result) => patch((d) => { d.spreadsheet = { filename: result.filename, rows: result.rows, summary: result.summary }; })}
-                current={payload.spreadsheet ?? null}
+                bind={creds ? { ref: creds.reference, manageToken: creds.manage_token } : null}
+                /* LR03 §5: the upload is bound server-side — the durable
+                 * spreadsheet_json is the single source of truth for both
+                 * submitter and reviewer; nothing is embedded in the form
+                 * payload anymore. */
               />
             </BlockShell>
           )}

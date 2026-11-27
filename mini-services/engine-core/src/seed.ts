@@ -654,10 +654,17 @@ export function seed() {
     }
 
     for (const e of all) {
+      /* LR03 §3 (publication lifecycle): seeded events carry the publication
+       * axis EXPLICITLY — the accepted demo catalog is born PUBLISHED, DRILL
+       * fixtures are born UNPUBLISHED. The compatibility backfill is a
+       * one-time legacy migration (marker-guarded) and must never be the
+       * thing that decides a fresh seed's visibility. */
+      const isDrill = (e.status ?? "ON_SALE") === "DRILL";
       db.run(
         `INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at,
-          organizer, cover, description, currency, transfer_enabled, artist_share_bps, venue_share_bps, status, venue_map_json)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          organizer, cover, description, currency, transfer_enabled, artist_share_bps, venue_share_bps, status, venue_map_json,
+          publication_status, published_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           e.id, e.slug, e.title, e.category, e.city, e.country, e.country, e.venue, e.starts_at,
           e.organizer, e.cover ?? `/events/${e.slug}.svg`, e.description, e.currency,
@@ -668,6 +675,8 @@ export function seed() {
             kind: "ga",
             sections: e.zones.map((z, i) => ({ id: `s${i + 1}`, name: z.name, kind: "ga", zone: z.name })),
           }),
+          isDrill ? "UNPUBLISHED" : "PUBLISHED",
+          isDrill ? null : new Date().toISOString().replace(/\.\d{3}Z$/, "Z")
         ],
       );
       for (const z of e.zones) {

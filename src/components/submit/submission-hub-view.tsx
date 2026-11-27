@@ -153,6 +153,7 @@ export function SubmissionHubView({ params, navigate }: ViewProps) {
       {/* the status tracker (Section 5's submitter surface) */}
       <TrackerSection
         keys={keys}
+        navigate={navigate}
         onForget={(ref) => {
           forgetKey(ref);
           setKeys(localKeys());
@@ -172,9 +173,11 @@ export function SubmissionHubView({ params, navigate }: ViewProps) {
 
 function TrackerSection({
   keys,
+  navigate,
   onForget,
 }: {
   keys: { reference: string; manage_token: string; email: string; path: string; created_at: string }[];
+  navigate: ViewProps["navigate"];
   onForget: (ref: string) => void;
 }) {
   const [manualRef, setManualRef] = useState("");
@@ -227,6 +230,26 @@ function TrackerSection({
               </div>
               <div className="flex items-center gap-2">
                 <StatusPill status={s.status} />
+                {s.status === "NEEDS_CORRECTION" ? (
+                  <button
+                    onClick={() => {
+                      /* the correction loop reopens the editor with this
+                       * browser's stored key; the form then restores the
+                       * payload from the server copy (any device works via
+                       * the reference + key below). */
+                      const k = keys.find((x) => x.reference === s.reference);
+                      if (!k) return;
+                      localStorage.setItem(
+                        `th-submit-draft-${k.path}`,
+                        JSON.stringify({ identity: { name: "", email: k.email, org: "" }, payload: {}, creds: { reference: k.reference, manage_token: k.manage_token } }),
+                      );
+                      navigate("submit", { id: k.path });
+                    }}
+                    className="inline-flex min-h-11 items-center rounded-full border border-th-gold/50 px-4 text-xs font-bold text-th-gold transition-colors hover:border-th-gold hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                  >
+                    Fix and resubmit
+                  </button>
+                ) : null}
                 <button
                   onClick={() => onForget(s.reference)}
                   className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-th-faint transition-colors hover:text-th-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"

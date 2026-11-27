@@ -104,6 +104,25 @@ const TABLES: SubmissionTableDef[] = [
       ["window_start", "TEXT"], // ISO-8601 UTC
     ],
   },
+  {
+    // LR03 §3 email-verification delivery contract: every server-side
+    // delivery attempt is auditable here. Raw tokens live ONLY inside the
+    // delivered message (outbox file / provider handoff) — never in this
+    // table, never in an API response.
+    name: "submission_mail_outbox",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["submission_id", "TEXT REFERENCES public_submissions(id)"],
+      ["reference", "TEXT"],
+      ["to_email", "TEXT"],
+      ["kind", "TEXT"], // verification
+      ["mode", "TEXT"], // local-dev | smtp
+      ["status", "TEXT"], // OUTBOXED | PENDING | SENT | FAILED
+      ["created_at", "TEXT"],
+      ["sent_at", "TEXT"],
+      ["error", "TEXT"],
+    ],
+  },
 ];
 
 /** Idempotent forward migration — identical posture to catalog/schema.ts. */

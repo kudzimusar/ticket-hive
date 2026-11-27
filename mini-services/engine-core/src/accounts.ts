@@ -28,6 +28,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { resolveClientIp, requestSocket } from "./client-ip";
 import { sessionTokenHash, type AuthUser } from "./auth";
 import { ownerOfRight } from "./resale";
 import { displayFor } from "./pass";
@@ -47,10 +48,11 @@ const fail = (code: string, message: string, status: number) => ({ ok: false as 
  * restart clears the window, never the accounts. Key = email + client IP. */
 const authFailures = new Map<string, number[]>();
 
+/* LR03 §3 rate-limiting repair: identity ONLY via trusted-proxy config
+ * (TH_TRUSTED_PROXY_DEPTH) or the server-observed socket address. The
+ * leftmost XFF entry is caller-controlled and is never used. */
 function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
+  return resolveClientIp(req, requestSocket(req));
 }
 
 function authFailureKey(email: string, req: Request): string {

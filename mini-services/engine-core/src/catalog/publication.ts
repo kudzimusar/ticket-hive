@@ -100,27 +100,61 @@ export function ensurePublicationColumns(): void {
     db.exec("ALTER TABLE events ADD COLUMN published_at TEXT");
     console.log("[migrate] events.published_at added (catalog R2)");
   }
+  /* LR03 §3 (publication lifecycle): the one-time-migration marker table.
+   * `platform_meta` holds presence-guarded, value-timestamped migration
+   * markers so lifecycle fixes can distinguish "legacy row created before
+   * the column existed" from "new row whose writer failed to decide". */
+  db.exec(`CREATE TABLE IF NOT EXISTS platform_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT,
+    created_at TEXT
+  )`);
+
 }
 
+const BACKFILL_MARKER = "publication_backfill_v1";
+
 /**
- * Directive §7.2 compatibility rule — do not delist accepted commerce:
- * every existing event row with sale status != 'DRILL' is backfilled to
- * PUBLISHED (the seeded authorized catalog, promoter-created events, and
- * anything with accepted commerce history all live on the non-DRILL sale
- * axis); DRILL fixtures are backfilled to UNPUBLISHED (they were already
- * excluded from every public consumer by the status filter — the predicate
- * keeps that exclusion, so their visibility is unchanged).
+ * Directive §7.2 compatibility rule — do not delist accepted commerce — as a
+ * ONE-TIME legacy migration (LR03 §3 publication-lifecycle repair).
  *
- * Presence-guarded on `publication_status IS NULL`: fires at most once per
- * NULL row, is a no-op on every hot reload afterwards, and is safe to call
- * again at any time (db.ts boot, after a fresh seed, after a reseed).
- * Returns the transition counts for the migration log/report.
+ * THE BUG THIS FIXES: the backfill used to run on EVERY boot over every
+ * `publication_status IS NULL` row, so a newly created, unclassified event
+ * (a writer that forgot to decide) was silently auto-PUBLISHED at the next
+ * restart — legacy compatibility accidentally publishing new records.
+ *
+ * THE FIX: guarded by the persisted `publication_backfill_v1` marker.
+ *  - First boot on a pre-axis DB (marker absent): the legacy rows are
+ *    backfilled exactly once (non-DRILL → PUBLISHED, DRILL → UNPUBLISHED —
+ *    zero delisting of accepted commerce), and the marker is recorded.
+ *  - Every later boot (marker present): NULL rows are NEW unclassified
+ *    events and are LEFT NULL — fail-closed invisible under
+ *    PUBLIC_EVENT_SQL — and counted loudly for the migration log.
+ *  - Restart-safe by construction: the marker survives restarts, and
+ *    reseeds never depend on the backfill (seed.ts sets the axis
+ *    explicitly on every event it writes).
  */
-export function backfillEventsPublication(): { published: number; unpublished: number } {
+export function backfillEventsPublication(): { published: number; unpublished: number; unclassified_fail_closed: number } {
+  const marker = db
+    .query("SELECT value FROM platform_meta WHERE key = ?")
+    .get(BACKFILL_MARKER) as { value: string } | undefined;
   const pending = (db
     .query("SELECT COUNT(*) AS c FROM events WHERE publication_status IS NULL")
     .get() as { c: number }).c;
-  if (pending === 0) return { published: 0, unpublished: 0 };
+  if (marker) {
+    /* One-time legacy migration already done: any NULL row now is a NEW
+     * unclassified event — fail closed (invisible), never auto-published. */
+    if (pending > 0) {
+      console.log(
+        `igrate] publication axis: ${pending} unclassified event(s) left NULL (fail-closed, invisible to every public consumer) — writers must decide explicitly`,
+      );
+    }
+    return { published: 0, unpublished: 0, unclassified_fail_closed: pending };
+  }
+  if (pending === 0) {
+    db.run("INSERT OR REPLACE INTO platform_meta (key, value, created_at) VALUES (?, ?, ?)", [BACKFILL_MARKER, "nothing-to-backfill", now()]);
+    return { published: 0, unpublished: 0, unclassified_fail_closed: 0 };
+  }
   const stamp = now();
   db.run(
     `UPDATE events SET
@@ -129,6 +163,7 @@ export function backfillEventsPublication(): { published: number; unpublished: n
      WHERE publication_status IS NULL`,
     [stamp],
   );
+  db.run("INSERT OR REPLACE INTO platform_meta (key, value, created_at) VALUES (?, ?, ?)", [BACKFILL_MARKER, stamp, now()]);
   const published = (db
     .query("SELECT COUNT(*) AS c FROM events WHERE publication_status = 'PUBLISHED' AND published_at = ?")
     .get(stamp) as { c: number }).c;
@@ -136,9 +171,9 @@ export function backfillEventsPublication(): { published: number; unpublished: n
     .query("SELECT COUNT(*) AS c FROM events WHERE publication_status = 'UNPUBLISHED'")
     .get() as { c: number }).c;
   console.log(
-    `[migrate] publication backfill (directive 7.2 compatibility rule): ${published} event(s) → PUBLISHED, ${unpublished} DRILL fixture event(s) → UNPUBLISHED — zero delisting of accepted commerce`,
+    `igrate] publication backfill (one-time legacy migration, directive 7.2 compatibility rule): ${published} event(s) → PUBLISHED, ${unpublished} DRILL fixture event(s) → UNPUBLISHED — zero delisting of accepted commerce; marker recorded`,
   );
-  return { published, unpublished };
+  return { published, unpublished, unclassified_fail_closed: 0 };
 }
 
 /** Full guarded migration of the publication axis (columns + compatibility

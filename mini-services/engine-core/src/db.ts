@@ -4,6 +4,7 @@
  * authority-of-record + pass/gate/ops tables.
  */
 import { Database } from "bun:sqlite";
+import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { seedMarketEntries } from "./market-entries";
 // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalog upstream
@@ -16,15 +17,22 @@ import { seedMarketEntries } from "./market-entries";
 import { ensureCatalogSchema } from "./catalog/schema";
 import { ensureCatalogPublication } from "./catalog/publication";
 
-export const PORT = 3021;
+/* LR03 §4/§7: port is overridable so hermetic test rigs (the submissions
+ * battery, CI) run parallel engine instances without colliding with the
+ * dev runtime on 3021. */
+export const PORT = Number(process.env.TH_PORT ?? 3021);
 
 // Boot hardening (2026-11-24, found live: sandbox recycle wiped data/): SQLite
 // { create: true } creates the FILE but not the parent directory — a missing
 // data/ crashed every engine boot with SQLITE_CANTOPEN until the dir was
 // hand-made. The engine DB is ephemeral by design (ensure-engine wipes data/);
 // its DIRECTORY must always exist. Recreate on boot, no-op when present.
-mkdirSync("data", { recursive: true });
-export const db = new Database("data/engine.db", { create: true });
+/* LR03 §7 (hermetic CI): the engine DB path is overridable so test rigs
+ * and the submissions battery run against a scratch database, never the
+ * dev/runtime one. Default is unchanged (data/engine.db). */
+export const DB_PATH = process.env.TH_DB_PATH ?? "data/engine.db";
+mkdirSync(dirname(DB_PATH), { recursive: true });
+export const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode = WAL;");
 // GA-scale hardening (2026-11-22, found live during the GA month replay):
 // default synchronous=FULL fsyncs EVERY commit — at thousands of orders the

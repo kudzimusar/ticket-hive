@@ -50,3 +50,43 @@ catalog-intake:
   script:
     - bun install --frozen-lockfile
     - cd mini-services/engine-core && bun install --frozen-lockfile && bun src/catalog/intake-verify.ts
+
+# TH-CATALOG-INGEST-UX-01-LR02/LR03: the MASTER_V2 adapter checks — the real
+# master workbook's schema and vocabularies (column names, ED-/PR-/mnemonic
+# source ids, date-status and lead-status enums, keyless tabs) exercised
+# against a SYNTHETIC twin committed at
+# mini-services/engine-core/fixtures/catalog-fixture-master-v2.xlsx. The
+# Owner's private workbook never enters the repository.
+catalog-intake-master-v2:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - bun install --frozen-lockfile
+    - cd mini-services/engine-core && bun install --frozen-lockfile && bun src/catalog/intake-verify-master-v2.ts
+
+# TH-CATALOG-INGEST-UX-01-LR03 §7: the submissions battery rides CI HERMETICALLY.
+# The battery boots its OWN engine instances on scratch DBs (TH_DB_PATH) and
+# scratch ports (TH_PORT) — the dev runtime is never touched. Covers the §3
+# security repairs (outbox email verification with no token in responses,
+# trusted-proxy-only rate limiting + XFF-spoofing negative test, TH_ENV=public
+# demo-token boundary), the §5 bulk contract (durable binding, cross-sheet
+# validation, re-upload replace, reviewer visibility) and the §7.2 public
+# predicate. The image is Debian-based; python3 + curl are the only extras.
+submissions-battery:
+  stage: test
+  image: oven/bun:1
+  variables:
+    BUN_INSTALL_CACHE_DIR: "$CI_PROJECT_DIR/.bun-cache"
+  cache:
+    - key: bun-cache
+      paths: [.bun-cache]
+  script:
+    - apt-get update -qq && apt-get install -y -qq python3 curl bash ca-certificates > /dev/null
+    - bun install --frozen-lockfile
+    - cd mini-services/engine-core && bun install --frozen-lockfile
+    - cd ../.. && bash tests/submissions-battery.sh

@@ -49,10 +49,30 @@ function authRateGate(ip: string): { limited: false } | { limited: true; retry_a
   return { limited: false };
 }
 
+/* LR03 §3 rate-limiting repair: the proxy resolves client identity ONLY
+ * through trusted-proxy configuration (TH_TRUSTED_PROXY_DEPTH, default 0 =
+ * never trust headers), then forwards exactly ONE clean entry to the
+ * engine. The engine (also depth-configured) trusts that single hop; an
+ * arbitrary browser-supplied XFF can never manufacture fresh buckets on
+ * either side of the proxy. */
+const TRUSTED_PROXY_DEPTH = (() => {
+  const n = Number(process.env.TH_TRUSTED_PROXY_DEPTH ?? "0");
+  if (!Number.isInteger(n) || n < 0 || n > 8) return 0; // misconfigured → fail closed
+  return n;
+})();
+
 function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
+  if (TRUSTED_PROXY_DEPTH > 0) {
+    const fwd = req.headers.get("x-forwarded-for");
+    if (fwd) {
+      const hops = fwd.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 16);
+      const idx = hops.length - TRUSTED_PROXY_DEPTH;
+      if (idx >= 0 && idx < hops.length) return hops[idx];
+      return "proxy-unspecified"; // shorter than the declared trust chain
+    }
+    return "proxy-unspecified";
+  }
+  return "direct"; // unproxied: one aggregate fail-closed bucket
 }
 
 /** Headers we forward verbatim to the engine (auth + carrier keys). Amendment
@@ -88,6 +108,10 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   req.headers.forEach((value, key) => {
     if (FORWARD_HEADERS.includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
   });
+  /* LR03 §3: replace any caller-supplied forwarding chain with exactly the
+   * identity this proxy resolved. The engine (depth=1 behind this proxy)
+   * reads it as the trusted hop; spoofed left-entries die here. */
+  headers["x-forwarded-for"] = clientIp(req);
 
   let body: string | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {

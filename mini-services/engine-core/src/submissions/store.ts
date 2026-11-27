@@ -38,6 +38,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { db, now } from "../db";
 import { ensureSubmissionSchema } from "./schema";
+import { deliverVerificationEmail } from "./mail";
 
 /* ================================================================== */
 /* Lifecycles, paths, vocabularies                                      */
@@ -376,7 +377,7 @@ function scanProhibited(payload: unknown, reasons: ValidationReason[], prefix = 
   walk(payload, prefix);
 }
 
-export function validatePayload(path: SubmissionPath, payload: any, opts: { requireVerifiedContact?: boolean } = {}): {
+export function validatePayload(path: SubmissionPath, payload: any, opts: { requireVerifiedContact?: boolean; spreadsheet?: SpreadsheetState | null } = {}): {
   ok: boolean;
   reasons: ValidationReason[];
 } {
@@ -415,15 +416,35 @@ export function validatePayload(path: SubmissionPath, payload: any, opts: { requ
     }
   }
 
-  /* event (single) — all paths incl. recommendation (its core block) */
+  /* event (single) — all paths incl. recommendation (its core block).
+   * LR03 §5: the bulk data contract. A bulk path satisfies its schedule
+   * block through the DURABLY ATTACHED spreadsheet (bound server-side with
+   * its source checksum) — not through an ad-hoc `payload.events` array
+   * and not through a client-embedded `payload.spreadsheet` copy. */
   const e = p.event ?? {};
-  need(!!strLen(e.name, 2, 200), "event.name", "event name is required (2-200 characters)");
-  if (path === "public_recommendation") {
+  const bulkPath = def.bulk;
+  const sheet = opts.spreadsheet ?? null;
+  if (bulkPath && sheet) {
+    need(!!strLen(e.name, 2, 200) || !!str(e.series_name), "event.name", "a title or series name for the submission is required");
+    if (!sheet.ok) {
+      const rowErrs = sheet.summary?.rows_with_errors ?? 0;
+      const relErrs = sheet.relationships?.errors?.length ?? 0;
+      need(false, "spreadsheet", `the attached spreadsheet has ${rowErrs} row(s) with errors and ${relErrs} cross-sheet problem(s) — correct and re-upload before submitting`);
+    } else if ((sheet.summary?.rows_read ?? 0) === 0) {
+      need(false, "spreadsheet", "the attached spreadsheet contains no data rows");
+    } else if ((sheet.summary?.rows_read ?? 0) > 500) {
+      reasons.push({ field: "spreadsheet", message: "a single submission may carry at most 500 schedule rows — split larger seasons", severity: "error" });
+    }
+    if (sheet.ok && str(e.admission_kind) && !ADMISSION_KINDS.includes(str(e.admission_kind) ?? "")) {
+      reasons.push({ field: "event.admission_kind", message: `admission kind must be one of: ${ADMISSION_KINDS.join(", ")}`, severity: "error" });
+    }
+  } else if (path === "public_recommendation") {
     need(!!str(e.city), "event.city", "which city is the event in?");
     need(COUNTRIES.includes((str(e.country) ?? "").toUpperCase()), "event.country", `country must be a supported ISO code (${COUNTRIES.slice(0, 6).join(", ")} …)`);
     if (e.start_date && !isoDateOk(e.start_date)) reasons.push({ field: "event.start_date", message: "date must be YYYY-MM-DD", severity: "warning" });
     if (e.public_url && !urlOk(e.public_url)) reasons.push({ field: "event.public_url", message: "link must be a valid http(s) URL", severity: "warning" });
   } else {
+    need(!!strLen(e.name, 2, 200) || !bulkPath, "event.name", "event name is required (2-200 characters)");
     need(!!str(e.series_name) || path !== "promoter_tour" || Array.isArray(p.events), "event.series_name", "a tour or run needs either a series name or an uploaded schedule");
     if (!Array.isArray(p.events) || p.events.length === 0) {
       need(EVENT_CATEGORIES.includes(str(e.category) ?? ""), "event.category", `category must be one of: ${EVENT_CATEGORIES.join(", ")}`);
@@ -460,8 +481,11 @@ export function validatePayload(path: SubmissionPath, payload: any, opts: { requ
     if (v.website && !urlOk(v.website)) reasons.push({ field: "venue.website", message: "website must be a valid http(s) URL", severity: "error" });
   }
 
-  /* admissions (paid paths) */
-  if (path !== "public_recommendation") {
+  /* admissions (paid paths) — on a bulk path with a CLEAN attached
+   * spreadsheet the tiers live in the Admissions sheet (row-validated at
+   * upload + cross-sheet referenced), so the form block relaxes to the
+   * sheet's verdict (LR03 §5). */
+  if (path !== "public_recommendation" && !(bulkPath && sheet && sheet.ok)) {
     const a = p.admissions ?? {};
     const kind = str((p.event ?? {}).admission_kind) ?? "paid";
     if (kind === "paid") {
@@ -565,6 +589,232 @@ function touch(sub: SubmissionRow, patch: Record<string, unknown>): void {
 }
 
 /* ================================================================== */
+/* Bulk spreadsheet binding (LR03 §5 — durable storage + cross-sheet)    */
+/* ================================================================== */
+
+/** The durable, reviewer-visible spreadsheet state (spreadsheet_json). */
+export interface SpreadsheetState {
+  filename: string;
+  source_sha256: string; // sha256 of the uploaded BYTES (provenance)
+  uploaded_at: string;
+  ok: boolean; // zero row errors AND zero cross-sheet relationship errors
+  summary: {
+    sheets_read: string[];
+    rows_read: number;
+    rows_valid: number;
+    rows_with_errors: number;
+    duplicates: number;
+    currencies: string[];
+    timezones: string[];
+  };
+  relationships: {
+    checked: string[];
+    errors: { sheet: string; row: number; field: string; message: string }[];
+    warnings: { sheet: string; row: number; field: string; message: string }[];
+  };
+  rows: Array<{
+    row_number: number;
+    sheet: string;
+    data: Record<string, unknown>;
+    errors: { field: string; message: string }[];
+    warnings: { field: string; message: string }[];
+    duplicate_of?: number;
+  }>;
+}
+
+/**
+ * Cross-sheet relationship validation (LR03 §5): organization → event →
+ * edition/venue → admissions/ticket tiers, including duplicates and
+ * invalid references. Pure: derived entirely from the parsed rows.
+ */
+export function validateCrossSheet(rows: SpreadsheetState["rows"]): SpreadsheetState["relationships"] {
+  const errors: SpreadsheetState["relationships"]["errors"] = [];
+  const warnings: SpreadsheetState["relationships"]["warnings"] = [];
+  const checked: string[] = [];
+  const txt = (r: SpreadsheetState["rows"][number], k: string) => {
+    const v = r.data[k];
+    return typeof v === "string" ? v.trim() : v === null || v === undefined ? "" : String(v).trim();
+  };
+  const clean = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
+
+  const events = rows.filter((r) => r.sheet === "Events" && r.errors.length === 0);
+  const admissions = rows.filter((r) => r.sheet === "Admissions" && r.errors.length === 0);
+  const venues = rows.filter((r) => r.sheet === "Venues" && r.errors.length === 0);
+  const orgs = rows.filter((r) => r.sheet === "Organizations" && r.errors.length === 0);
+
+  /* admissions → events (every tier must reference a declared event) */
+  if (admissions.length > 0) {
+    checked.push("admissions→events");
+    const eventNames = new Set(events.map((r) => clean(txt(r, "event_name"))));
+    for (const a of admissions) {
+      const ref = clean(txt(a, "event_name"));
+      if (ref && !eventNames.has(ref)) {
+        errors.push({
+          sheet: "Admissions", row: a.row_number, field: "event_name",
+          message: `references "${txt(a, "event_name")}" which is not in the Events sheet (match the name exactly)`,
+        });
+      }
+    }
+  }
+
+  /* events: in-file duplicate identity (same name + same date) */
+  if (events.length > 0) {
+    checked.push("events-identity");
+    const seen = new Map<string, number>();
+    for (const ev of events) {
+      const key = `${clean(txt(ev, "event_name"))}|${txt(ev, "start_date")}`;
+      if (key !== "|") {
+        const first = seen.get(key);
+        if (first !== undefined) {
+          errors.push({
+            sheet: "Events", row: ev.row_number, field: "event_name",
+            message: `duplicate event — same name and date as row ${first}`,
+          });
+        } else {
+          seen.set(key, ev.row_number);
+        }
+      }
+      /* paid events should carry at least one tier (warning, not error:
+       * free-form schedules may add tiers during review) */
+      const kind = txt(ev, "admission_kind").toLowerCase();
+      if (kind === "paid") {
+        const ref = clean(txt(ev, "event_name"));
+        const hasTier = admissions.some((a) => clean(txt(a, "event_name")) === ref);
+        if (!hasTier) {
+          warnings.push({
+            sheet: "Events", row: ev.row_number, field: "admission_kind",
+            message: "marked paid but no Admissions row references this event — add ticket tiers or change the admission kind",
+          });
+        }
+      }
+      /* rights confirmation required on the event schedule */
+      const rights = txt(ev, "rights_confirmation").toLowerCase();
+      if (rights === "") {
+        errors.push({
+          sheet: "Events", row: ev.row_number, field: "rights_confirmation",
+          message: "required — confirm (yes) that the organizer has the right to sell tickets for this event",
+        });
+      } else if (rights !== "yes" && rights !== "no") {
+        errors.push({ sheet: "Events", row: ev.row_number, field: "rights_confirmation", message: "must be yes or no" });
+      } else if (rights === "no") {
+        errors.push({
+          sheet: "Events", row: ev.row_number, field: "rights_confirmation",
+          message: "this schedule cannot be reviewed for publication without ticket-selling rights — contact listings@tickethive.africa",
+        });
+      }
+    }
+  }
+
+  /* events → venues (when a Venues sheet is present, names must resolve;
+   * undeclared venues on a schedule without a Venues sheet are a warning) */
+  if (events.length > 0 && venues.length > 0) {
+    checked.push("events→venues");
+    const venueNames = new Set(venues.map((r) => clean(txt(r, "venue_name"))));
+    for (const ev of events) {
+      const ref = clean(txt(ev, "venue_name"));
+      if (ref && !venueNames.has(ref)) {
+        errors.push({
+          sheet: "Events", row: ev.row_number, field: "venue_name",
+          message: `"${txt(ev, "venue_name")}" is not declared in the Venues sheet — add it there or fix the name`,
+        });
+      }
+    }
+  } else if (events.length > 0) {
+    checked.push("events→venues");
+    for (const ev of events) {
+      if (txt(ev, "venue_name") === "") {
+        warnings.push({ sheet: "Events", row: ev.row_number, field: "venue_name", message: "no venue named — review will ask for it" });
+      }
+    }
+  }
+
+  /* contacts → organizations (when present) */
+  const contacts = rows.filter((r) => r.sheet === "Contacts" && r.errors.length === 0);
+  if (contacts.length > 0 && orgs.length > 0) {
+    checked.push("contacts→organizations");
+    const orgNames = new Set(orgs.map((r) => clean(txt(r, "organizer_name"))));
+    for (const c of contacts) {
+      const ref = clean(txt(c, "organizer_name"));
+      if (ref && !orgNames.has(ref)) {
+        errors.push({
+          sheet: "Contacts", row: c.row_number, field: "organizer_name",
+          message: `"${txt(c, "organizer_name")}" is not in the Organizations sheet (match the name exactly)`,
+        });
+      }
+    }
+  }
+
+  return { checked, errors, warnings };
+}
+
+/**
+ * Bind an uploaded spreadsheet to a submission DURABLY (LR03 §5): store the
+ * accepted structure + source checksum in spreadsheet_json. Re-upload on a
+ * DRAFT/NEEDS_CORRECTION submission REPLACES the previous upload atomically
+ * — correction loops can never accumulate duplicate records. The parsed
+ * rows come from the API layer's parseSubmissionSpreadsheet (single parse
+ * path, single validation vocabulary).
+ */
+export function setSpreadsheet(
+  ref: string,
+  bearer: string | null,
+  input: {
+    filename: string;
+    source_sha256: string;
+    rows: SpreadsheetState["rows"];
+    summary: SpreadsheetState["summary"];
+  },
+): SpreadsheetState {
+  const sub = byRef(ref);
+  if (!sub) throw new SubmissionError("NOT_FOUND", "no submission with that reference", 404);
+  requireManageToken(sub, bearer);
+  if (!["DRAFT", "NEEDS_CORRECTION"].includes(sub.status)) {
+    throw new SubmissionError("NOT_EDITABLE", `this submission can no longer be edited (current status: ${sub.status})`, 409);
+  }
+  const relationships = validateCrossSheet(input.rows);
+  const state: SpreadsheetState = {
+    filename: input.filename,
+    source_sha256: input.source_sha256,
+    uploaded_at: now(),
+    ok: input.summary.rows_with_errors === 0 && relationships.errors.length === 0,
+    summary: input.summary,
+    relationships,
+    rows: input.rows,
+  };
+  const text = JSON.stringify(state);
+  if (text.length > 2 * LIMITS.payloadMaxBytes) {
+    throw new SubmissionError("SPREADSHEET_TOO_LARGE", "the parsed upload is too large to store — split the schedule", 413);
+  }
+  touch(sub, { spreadsheet_json: text });
+  appendEvent(
+    sub, sub.status, "submitter",
+    `spreadsheet attached: ${input.filename} (sha256 ${input.source_sha256.slice(0, 12)}…, ${input.summary.rows_read} rows, ${relationships.errors.length} cross-sheet error(s))`,
+  );
+  return state;
+}
+
+/** Parse the stored spreadsheet state (null when none attached). */
+export function spreadsheetStateOf(sub: SubmissionRow): SpreadsheetState | null {
+  if (!sub.spreadsheet_json) return null;
+  try {
+    return JSON.parse(sub.spreadsheet_json) as SpreadsheetState;
+  } catch {
+    return null;
+  }
+}
+
+/** Strip the legacy client-embedded spreadsheet copy from a payload (the
+ * durable server-side binding replaces it — client copies would bloat the
+ * 64 KiB payload cap and desynchronize from the reviewed record). */
+function stripEmbeddedSpreadsheet(payload: unknown): unknown {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  const p = { ...(payload as Record<string, unknown>) };
+  delete p.spreadsheet;
+  delete p.events; // legacy ad-hoc bulk shape — replaced by the binding
+  return p;
+}
+
+/* ================================================================== */
 /* Public actions                                                        */
 /* ================================================================== */
 
@@ -581,8 +831,12 @@ export interface CreateDraftInput {
 export function createDraft(input: CreateDraftInput): {
   reference: string;
   manage_token: string;
-  verify_token: string;
   verify_expires_at: string;
+  /* LR03 §3: exposed for the API layer's delivery call — NEVER leaves the
+   * server except inside the delivered message. */
+  submission_id: string;
+  submitter_email: string;
+  verify_token: string;
 } {
   rateConsume("create", input.ip, LIMITS.rate.create_per_hour_per_ip, 3600);
   const path = input.path as SubmissionPath;
@@ -594,11 +848,12 @@ export function createDraft(input: CreateDraftInput): {
   const name = strLen(input.submitter_name, 2, 120);
   if (!name) throw new SubmissionError("BAD_NAME", "submitter name is required (2-120 characters)", 422);
 
-  const payloadText = input.payload === undefined ? JSON.stringify({}) : JSON.stringify(input.payload);
+  const cleanPayload = stripEmbeddedSpreadsheet(input.payload);
+  const payloadText = input.payload === undefined ? JSON.stringify({}) : JSON.stringify(cleanPayload);
   if (payloadText.length > LIMITS.payloadMaxBytes) {
     throw new SubmissionError("PAYLOAD_TOO_LARGE", `payload exceeds ${LIMITS.payloadMaxBytes} bytes`, 413);
   }
-  const hash = sha256(canonicalJson({ path, email, payload: input.payload ?? {} }));
+  const hash = sha256(canonicalJson({ path, email, payload: cleanPayload ?? {} }));
   const dup = db
     .query("SELECT reference FROM public_submissions WHERE submitter_email = ? AND content_hash = ? AND status NOT IN ('WITHDRAWN','REJECTED')")
     .get(email, hash) as { reference: string } | undefined;
@@ -624,11 +879,10 @@ export function createDraft(input: CreateDraftInput): {
   const sub = byRef(reference)!;
   appendEvent(sub, "DRAFT", "submitter", `draft created on the ${path} path`);
 
-  /* Sandbox honesty: there is no outbound mail in the sandbox rig, so the
-   * verification token is returned to the caller directly. On the hosted
-   * stack this arm hands the token to the mail/WhatsApp sender instead —
-   * the DB never stores the raw token either way. */
-  return { reference, manage_token: manageToken, verify_token: verifyToken, verify_expires_at: verifyExpires };
+  /* LR03 §3 email verification: the token is NOT returned to the caller.
+   * The API layer hands it to the delivery contract (local-dev outbox or
+   * the approved provider); the DB keeps only its sha256 either way. */
+  return { reference, manage_token: manageToken, verify_token: verifyToken, verify_expires_at: verifyExpires, submission_id: id, submitter_email: email };
 }
 
 export function saveDraft(ref: string, bearer: string | null, payload: unknown): { status: string; saved_at: string } {
@@ -642,11 +896,12 @@ export function saveDraft(ref: string, bearer: string | null, payload: unknown):
   if (!["DRAFT", "NEEDS_CORRECTION"].includes(sub.status)) {
     throw new SubmissionError("NOT_EDITABLE", `this submission can no longer be edited (current status: ${sub.status})`, 409);
   }
-  const text = JSON.stringify(payload ?? {});
+  const cleanPayload = stripEmbeddedSpreadsheet(payload);
+  const text = JSON.stringify(cleanPayload ?? {});
   if (text.length > LIMITS.payloadMaxBytes) {
     throw new SubmissionError("PAYLOAD_TOO_LARGE", `payload exceeds ${LIMITS.payloadMaxBytes} bytes`, 413);
   }
-  const hash = sha256(canonicalJson({ path: sub.path, email: sub.submitter_email, payload: payload ?? {} }));
+  const hash = sha256(canonicalJson({ path: sub.path, email: sub.submitter_email, payload: cleanPayload ?? {} }));
   touch(sub, { payload_json: text, content_hash: hash });
   appendEvent(sub, sub.status, "submitter", "draft saved");
   return { status: sub.status, saved_at: now() };
@@ -667,7 +922,7 @@ export function verifyEmail(ref: string, token: string): { verified: boolean; re
   return { verified: true, reference: ref };
 }
 
-export function resendVerification(ref: string, bearer: string | null): { verify_token: string; verify_expires_at: string } {
+export function resendVerification(ref: string, bearer: string | null): { delivery: string; expires_at: string } {
   const sub = byRef(ref);
   if (!sub) throw new SubmissionError("NOT_FOUND", "no submission with that reference", 404);
   requireManageToken(sub, bearer);
@@ -676,7 +931,16 @@ export function resendVerification(ref: string, bearer: string | null): { verify
   const token = randomBytes(24).toString("base64url");
   const expires = new Date(Date.now() + LIMITS.verifyTokenTtlSec * 1000).toISOString();
   touch(sub, { verify_token_hash: sha256(token), verify_expires_at: expires });
-  return { verify_token: token, verify_expires_at: expires };
+  /* LR03 §3: server-side delivery only — the raw token never appears in
+   * any API response. */
+  const d = deliverVerificationEmail({
+    submission_id: sub.id,
+    reference: ref,
+    to_email: sub.submitter_email ?? "",
+    token,
+    expires_at: expires,
+  });
+  return { delivery: d.delivery, expires_at: expires };
 }
 
 /** SUBMITTED → VALIDATING → (NEEDS_CORRECTION | UNDER_REVIEW), machine-run. */
@@ -693,7 +957,9 @@ export function submitDraft(ref: string, bearer: string | null, ip: string): Sub
   rateConsume("submit", sub.submitter_email ?? "", LIMITS.rate.submit_per_hour_per_email, 3600);
 
   const payload = JSON.parse(sub.payload_json ?? "{}");
-  const validation = validatePayload(sub.path as SubmissionPath, payload);
+  const validation = validatePayload(sub.path as SubmissionPath, payload, {
+    spreadsheet: spreadsheetStateOf(sub),
+  });
   const validationJson = JSON.stringify(validation);
 
   const from = sub.status;
