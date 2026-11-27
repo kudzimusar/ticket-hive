@@ -28,6 +28,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { resolveClientIp, requestSocket, TRUSTED_PROXY_DEPTH } from "./client-ip";
 import { sessionTokenHash, type AuthUser } from "./auth";
 import { clientIp, clearHits, limitedRetryAfter, recordHit, windowHits } from "./rate-limit";
 import { ownerOfRight } from "./resale";
@@ -44,13 +45,20 @@ const fail = (code: string, message: string, status: number) => ({ ok: false as 
 
 /* ---------------- login-failure rate limiting (engine-side) ---------------- */
 
-/** LR05 (S03, 2026-11-26): the login-failure limiter is DB-backed (shared
- * across runtime instances + restart-durable — see src/rate-limit.ts) and
- * keys on email + trusted-proxy client IP (same semantics as before, now
- * consistent across instances). */
-function authFailureKey(email: string, req: Request, ip: string): string {
-  return `fan_login|${email.trim().toLowerCase()}|${clientIp(req, ip)}`;
+/* TH-SOURCE-CONVERGENCE-01 (2026-11-27): the login-failure limiter keeps
+ * MR !3's DB-backed windows (shared across runtime instances + restart-
+ * durable — see src/rate-limit.ts) and unifies BOTH accepted identity
+ * contracts: MR !5's LR03 §3 depth model when TH_TRUSTED_PROXY_DEPTH > 0,
+ * else MR !3's LR05 ENGINE_TRUSTED_PROXIES allowlist model, else the
+ * socket address the server observed. Never weaker than either contract:
+ * both are fail-closed by default (no header is ever honored unconfigured). */
+function limiterIdentity(req: Request, ip: string): string {
+  if (TRUSTED_PROXY_DEPTH > 0) return resolveClientIp(req, requestSocket(req));
+  return clientIp(req, ip);
 }
+
+function authFailureKey(email: string, req: Request, ip: string): string {
+  return `fan_login|${email.trim().toLowerCase()}|${limiterIdentity(req, ip)}`;}
 
 function recordAuthFailure(email: string, req: Request, ip: string): void {
   recordHit(authFailureKey(email, req, ip), AUTH_FAILURE_WINDOW_MS);

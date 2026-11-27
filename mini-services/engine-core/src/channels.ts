@@ -38,6 +38,9 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { db, now } from "./db";
+// task 2-a (Agent C): publication visibility — the conversational browse
+// feed is a public consumer (directive §7.2 “channels and downstream feeds”).
+import { PUBLIC_EVENT_SQL, commerceEventVisible } from "./catalog/publication";
 import type { AuthUser } from "./auth";
 import { createOrder, holdSeats, startPayment, orderView, admitQueue } from "./order-core";
 import { sandboxPay } from "./rails";
@@ -226,9 +229,11 @@ const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const lastDigits = (phone: string) => phone.replace(/\D/g, "").slice(-9);
 
-/** Top of the live catalog (public discovery truth — DRILL fixtures excluded). */
+/** Top of the live catalog (public discovery truth — task 2-a: only
+ * explicitly published, non-DRILL events; PUBLIC_EVENT_SQL is the same
+ * canonical predicate every other public consumer uses). */
 function topEvents(limit: number) {
-  return db.query("SELECT * FROM events WHERE status != 'DRILL' ORDER BY starts_at LIMIT ?").all(limit) as any[];
+  return db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL} ORDER BY starts_at LIMIT ?`).all(limit) as any[];
 }
 
 function cheapestMinor(eventId: string): number | null {
@@ -435,12 +440,14 @@ export function converse(channel: Channel, phone: string, inbound: string, opts:
   // global commands
   // deep link first (production pattern: wa.me links and posters say "send
   // BUY <event> to +263 …") — it jumps straight past browse to the event's
-  // tier menu; hidden DRILL fixtures are reachable ONLY this way (browse
-  // shows public discovery truth).
+  // tier menu. task 2-a + remediation (5-a): the deep-link lookup follows the
+  // commerce predicate — public catalog + DRILL sandbox fixtures (the P2W1
+  // conversational journeys rehearse against sandbox events); browse lists
+  // stay strictly PUBLIC_EVENT_SQL. Staged/unpublished are not found.
   const deep = /^buy\s+([\w-]+)\s*$/i.exec(text);
   if (deep) {
     const ev = db.query("SELECT * FROM events WHERE slug = ?").get(deep[1]) as any;
-    if (!ev) {
+    if (!ev || !commerceEventVisible(ev)) {
       say(`I couldn't find an event called "${deep[1]}" — reply MENU to browse what's live.`);
       return { session_id: session.id, replies: out, end: false };
     }

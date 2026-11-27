@@ -41,6 +41,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { db, now } from "./db";
+import { resolveClientIp, requestSocket, TRUSTED_PROXY_DEPTH } from "./client-ip";
 import { sessionTokenHash, type AuthUser } from "./auth";
 import { clientIp, clearHits, limitedRetryAfter, recordHit, windowHits } from "./rate-limit";
 import { corporateOrderView, createCorporateOrder, listCorporateOrders } from "./clients";
@@ -64,11 +65,20 @@ const fail = (code: string, message: string, status: number) => ({ ok: false as 
  * across runtime instances + restart-durable — see src/rate-limit.ts) and
  * keys on the trusted-proxy client IP. A wrong code must not reveal WHICH
  * client it nearly matched, so the limiter cannot key on it. */
-const codeKey = (req: Request, ip: string) => `portal_code|${clientIp(req, ip)}`;
+const codeKey = (req: Request, ip: string) => `portal_code|${limiterIdentity(req, ip)}`;
+
+/* TH-SOURCE-CONVERGENCE-01 (2026-11-27): unified client identity for the
+ * portal code-attempt limiter — MR !5's LR03 §3 depth model when
+ * TH_TRUSTED_PROXY_DEPTH > 0, else MR !3's LR05 ENGINE_TRUSTED_PROXIES
+ * allowlist model, else the socket address. Never weaker than either
+ * accepted contract (both fail-closed by default). */
+function limiterIdentity(req: Request, ip: string): string {
+  if (TRUSTED_PROXY_DEPTH > 0) return resolveClientIp(req, requestSocket(req));
+  return clientIp(req, ip);
+}
 
 function recordCodeFailure(req: Request, ip: string): void {
-  recordHit(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);
-}
+  recordHit(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);}
 
 function codeRateLimited(req: Request, ip: string): number | null {
   const hits = windowHits(codeKey(req, ip), CODE_FAILURE_WINDOW_MS);

@@ -11,7 +11,15 @@
  * Port 3021. Reached through the gateway: /api/...?XTransformPort=3021.
  */
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { db, inventoryIntegrity, now, PORT } from "./db";
+import { noteRequestSocket, requestSocket } from "./client-ip";
+// TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the canonical
+// publication-visibility predicate (directive §7.2) — every public event
+// consumer below asserts it server-side.
+import { PUBLIC_EVENT_SQL, commerceEventVisible, backfillEventsPublication } from "./catalog/publication";
 import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
@@ -149,7 +157,9 @@ interface Ctx {
   /** LR05 (S03): the DIRECT peer address (socket IP) — the identity the
    * trusted-proxy rule keys on (see src/rate-limit.ts clientIp). */
   ip: string;
-}
+  /** Socket address the server observed for THIS request (Bun
+   * server.requestIP), or null — LR03 §3 trusted-proxy identity. */
+  remoteAddr: string | null;}
 
 function publicEvent(row: any) {
   const tiers = db
@@ -312,8 +322,10 @@ route("GET", "/api/events", ({ url }) => {
   const city = url.searchParams.get("city");
   const category = url.searchParams.get("category");
   const q = url.searchParams.get("q")?.toLowerCase();
-  let rows = db.query("SELECT * FROM events ORDER BY starts_at").all() as any[];
-  rows = rows.filter((r) => r.status !== "DRILL"); // drill fixtures stay out of public discovery
+  // task 2-a: PUBLIC_EVENT_SQL replaces the bare status!='DRILL' filter —
+  // public discovery lists ONLY explicitly published, non-DRILL events
+  // (publication_status NULL fails closed; directive §7.2).
+  let rows = db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL} ORDER BY starts_at`).all() as any[];
   if (city) rows = rows.filter((r) => r.city === city);
   if (category) rows = rows.filter((r) => r.category === category);
   if (q) rows = rows.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(q));
@@ -323,7 +335,11 @@ route("GET", "/api/events", ({ url }) => {
 route("GET", "/api/events/:slug", ({ params }) => {
   const slug = params.slug;
   const row = db.query("SELECT * FROM events WHERE slug = ?").get(slug) as any;
-  if (!row) return err("NOT_FOUND", "event not found", 404);
+  // task 2-a + remediation (5-a): unpublished/STAGED events are invisible at
+  // the detail surface — same 404 as a missing slug, no existence oracle.
+  // DRILL fixtures (the sandbox rehearsal class) remain viewable here exactly
+  // as before R2; every public LIST keeps excluding them.
+  if (!row || !commerceEventVisible(row)) return err("NOT_FOUND", "event not found", 404);
   const zones = db.query("SELECT * FROM zones WHERE event_id = ?").all(row.id) as any[];
   const evt = publicEvent(row);
   let venueMap: unknown = null;
@@ -364,7 +380,9 @@ route("GET", "/api/captcha", () => {
 
 route("POST", "/api/pricing/preview", ({ body, user }) => {
   const event = db.query("SELECT * FROM events WHERE slug = ? OR id = ?").get(body?.slug ?? body?.event_id, body?.slug ?? body?.event_id) as any;
-  if (!event) return err("NOT_FOUND", "event not found", 404);
+  // task 2-a + remediation (5-a): pricing follows the same commerce predicate
+  // as detail — public catalog + DRILL sandbox; staged/unpublished 404.
+  if (!event || !commerceEventVisible(event)) return err("NOT_FOUND", "event not found", 404);
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(body.tier_id, event.id) as any;
   if (!tier) return err("NOT_FOUND", "tier not found", 404);
   const railId = (body.rail ?? railsForMarket(event.market)[0].id) as RailId;
@@ -1099,10 +1117,17 @@ route("POST", "/api/promoter/events", ({ body, user }) => {
     })),
   };
   const tx = db.transaction(() => {
-    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, venue_map_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    // task 2-a (directive §7.2): promoter-console events are PUBLISHED at
+    // creation, authorized-by-construction — this route is the existing
+    // authenticated promoter self-service creation site (REQUIRED_ROLE
+    // "promoter"+), the exact class of site directive §7.1 names as the
+    // ONLY legitimate path into the commerce model. Catalog-imported records
+    // NEVER enter events in this task. Explicit values (not a column
+    // default) keep the fail-closed rule honest for every other writer.
+    db.run(`INSERT INTO events (id, slug, title, category, city, country, market, venue, starts_at, organizer, cover, description, currency, venue_map_json, publication_status, published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, slug, title, String(body?.category ?? "music"), String(body?.city ?? (market === "ZW" ? "Harare" : "Johannesburg")), market, market,
        String(body?.venue ?? "TBA"), startsAt, String(body?.organizer ?? user?.name ?? "Promoter"),
-       String(body?.cover ?? "/brand/cat-music.png"), String(body?.description ?? ""), String(body?.currency ?? (market === "ZW" ? "USD" : "ZAR")), JSON.stringify(venueMap)]);
+       String(body?.cover ?? "/brand/cat-music.png"), String(body?.description ?? ""), String(body?.currency ?? (market === "ZW" ? "USD" : "ZAR")), JSON.stringify(venueMap), "PUBLISHED", now()]);
     // LR03 D1: the creating principal owns the venue-map surface from birth
     // (additive event_owners row — module-owned schema; db.ts stays frozen)
     db.run("INSERT OR IGNORE INTO event_owners (event_id, owner_id, owner_name, claimed_at) VALUES (?,?,?,?)", [id, user.id, user.name, now()]);
@@ -2056,6 +2081,10 @@ route("GET", "/api/ledger/replay", () => json({ balances: replay(), invariants: 
 
 route("POST", "/api/admin/reseed", () => {
   seed();
+  // task 2-a: a destructive reseed recreates the accepted commerce catalog
+  // with NULL publication_status — re-run the presence-guarded compatibility
+  // backfill (non-DRILL → PUBLISHED) so a reseed cannot delist the catalog.
+  backfillEventsPublication();
   return json({ reseeded: true });
 });
 
@@ -2090,22 +2119,49 @@ route("POST", "/api/admin/refund", ({ body }) => {
 
 /* -- health -- */
 
-route("GET", "/api/health", () => json({
-  ok: true,
-  service: "tickethive-engine-core",
-  port: PORT,
-  time: now(),
-  // TH-OSS-INTEGRATION-01-R2 W0: redacted provider-mode readout (values are
-  // mode names only — never secrets) for scripts/oss/doctor.sh and ops.
-  providers: {
-    partner_webhooks: PARTNER_WEBHOOK_PROVIDER,
-    search: SEARCH_PROVIDER,
-    mail: MAIL_TRANSPORT,
-    ai: AI_PROVIDER,
-    map: MAP_PROVIDER,
-  },
-}));
+/* Build/version identification (TH-CATALOG-INGEST-UX-01 §1 — deployment
+ * reconciliation): the engine reports WHICH build it runs, so a published
+ * runtime can be identified from the outside instead of guessed. Source
+ * precedence: BUILD_SHA env (the deploy pipeline sets it) → build-info.json
+ * at the repo root (write-build-info.ts, run before every build/deploy) →
+ * "dev" (a bare sandbox run). */
+const BUILD_INFO = (() => {
+  const fromEnv = process.env.BUILD_SHA ?? "";
+  if (fromEnv) {
+    return { sha: fromEnv, branch: process.env.BUILD_BRANCH ?? "", built_at: process.env.BUILD_TIME ?? "", source: "env" as const };
+  }
+  try {
+    const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../build-info.json"), "utf8");
+    const info = JSON.parse(raw) as { sha?: string; branch?: string; built_at?: string; source?: string };
+    return { sha: info.sha ?? "unknown", branch: info.branch ?? "", built_at: info.built_at ?? "", source: info.source ?? "build-info.json" };
+  } catch {
+    return { sha: "dev", branch: "", built_at: "", source: "unbuilt-workspace" as const };
+  }
+})();
 
+route("GET", "/api/health", () =>
+  json({
+    ok: true,
+    service: "tickethive-engine-core",
+    port: PORT,
+    time: now(),
+    build: {
+      sha: BUILD_INFO.sha,
+      branch: BUILD_INFO.branch || undefined,
+      built_at: BUILD_INFO.built_at || undefined,
+      source: BUILD_INFO.source,
+    },
+    // TH-OSS-INTEGRATION-01-R2 W0: redacted provider-mode readout (values are
+    // mode names only — never secrets) for scripts/oss/doctor.sh and ops.
+    providers: {
+      partner_webhooks: PARTNER_WEBHOOK_PROVIDER,
+      search: SEARCH_PROVIDER,
+      mail: MAIL_TRANSPORT,
+      ai: AI_PROVIDER,
+      map: MAP_PROVIDER,
+    },
+  }),
+);
 /* -- S5: daily three-way reconciliation (view 11 RECONCILE) -- */
 
 /** The live per-day index: every settlement day with activity, its per-rail
@@ -2809,16 +2865,52 @@ route("POST", "/api/seller/profile/confirm-verification", ({ body, user }) => {
   return json(res.value);
 });
 
+/* ---------------- catalogue API (TH-CATALOG-INGEST-UX-01-LR01-R2, task 2-b) ----------------
+ * Agent D's route registrations — the 22 /api/catalog/* handlers (reads,
+ * import preview/accept/reconcile, outreach log, demo candidates) plus the
+ * idempotent fixture bootstrap. Registered patterns match auth.ts
+ * REQUIRED_ROLE keys EXACTLY (":id" segments), so fetch()'s RBAC guard
+ * enforces the staff/admin grants; the bootstrap is presence-guarded on an
+ * accepted fixture-r2 run and can never crash the engine. */
+import { CATALOG_ROUTES, ensureFixtureBootstrap } from "./catalog/api";
+for (const r of CATALOG_ROUTES) route(r.method, r.path, r.handler);
+ensureFixtureBootstrap();
+
+/* ---------------- public stakeholder submissions (TH-CATALOG-INGEST-UX-01) ----------------
+ * The five-path submission surface (organizer event · promoter tour ·
+ * venue/fixture schedule · partner program · public recommendation) plus
+ * the reviewer (BOH) queue. PUBLIC routes (/api/submissions/*) ride the
+ * same-origin proxy and carry their own security posture in the handlers
+ * (rate windows, manage-token possession, hashed+expiring verification
+ * tokens, attachment sniffing) — they are NOT under the /api/catalog
+ * default-deny prefix, exactly like the other fan-facing endpoints.
+ * REVIEWER routes (/api/catalog/submissions/*) are default-deny with
+ * explicit grants in auth.ts (reads staff; VERIFIED/APPROVED_FOR_PUBLICATION
+ * and identity linkage enforced admin-only in the handler). Write boundary:
+ * this module never touches events/tiers/orders — an approved submission
+ * authorizes, it does not publish. */
+import { SUBMISSION_ROUTES, SUBMISSION_REVIEW_ROUTES, ensureSubmissionBootstrap } from "./submissions/api";
+for (const r of [...SUBMISSION_ROUTES, ...SUBMISSION_REVIEW_ROUTES]) route(r.method, r.path, r.handler);
+ensureSubmissionBootstrap();
+
 /* ---------------- server (the listener) ---------------- */
 
 const server = Bun.serve({
   port: PORT,
   async fetch(req, srv) {
-    // LR05 (S03): the DIRECT peer address — the identity the trusted-proxy
-    // rule keys on (forwarded headers are honored only from trusted peers,
-    // see src/rate-limit.ts).
-    const ip = srv.requestIP(req)?.address ?? "local";
-    const url = new URL(req.url);
+    /* TH-SOURCE-CONVERGENCE-01 (2026-11-27): the DIRECT peer address is
+     * captured ONCE and feeds BOTH accepted contracts — LR05's ctx.ip +
+     * rate-limit clientIp (ENGINE_TRUSTED_PROXIES) and LR03 §3's socket
+     * registry (noteRequestSocket / ctx.remoteAddr / TH_TRUSTED_PROXY_DEPTH). */
+    const remoteAddr = (() => {
+      try {
+        return ((srv as any).requestIP?.(req) as { address?: string } | null | undefined)?.address ?? null;
+      } catch {
+        return null; /* requestIP unavailable on this runtime — fail closed */
+      }
+    })();
+    noteRequestSocket(req, remoteAddr);
+    const ip = remoteAddr ?? "local";    const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
     // Amendment 01: the partner-key gate on the PUBLIC discovery surface — a
     // presented x-api-key takes the per-key rate limit + counters (unknown
@@ -2862,8 +2954,7 @@ const server = Bun.serve({
           body = {};
         }
       }
-      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname), ip };
-      return await r.handler(ctx);
+      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname), ip, remoteAddr: requestSocket(req) };      return await r.handler(ctx);
     }
     return err("NOT_FOUND", `no route for ${req.method} ${url.pathname}`, 404);
   },
@@ -2939,6 +3030,11 @@ function normalizePath(path: string): string {
 }
 
 seedIfEmpty();
+// task 2-a: a FRESH database seeds its accepted commerce catalog AFTER db.ts's
+// module-load backfill already ran — re-run the presence-guarded compatibility
+// rule so fresh boots mark the seeded non-DRILL catalog PUBLISHED (zero
+// delisting). No-op on the live DB (no NULL publication_status rows remain).
+backfillEventsPublication();
 // P2-S7: the demo codes land idempotently on the LIVE events (no destructive
 // reseed — INSERT OR IGNORE on the UNIQUE code; fresh DBs get them here too)
 ensureDemoPromoCodes();

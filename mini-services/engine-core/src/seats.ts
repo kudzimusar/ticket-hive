@@ -25,6 +25,9 @@
  * ride unseated GA houses; seating a pooled house is a later landing.
  */
 import { db, now } from "./db";
+// task 2-a (Agent C): publication visibility — the seat map is a public
+// consumer (directive §7.2); unpublished events expose no map.
+import { commerceEventVisible } from "./catalog/publication";
 
 export class SeatsError extends Error {
   constructor(
@@ -77,10 +80,12 @@ export function seatMapForEvent(slugOrId: string): {
   sections: SeatMapSection[];
   summary: { free: number; held: number; sold: number };
 } | null {
-  const event = db.query("SELECT id, slug FROM events WHERE slug = ? OR id = ?").get(slugOrId, slugOrId) as
-    | { id: string; slug: string }
+  const event = db.query("SELECT id, slug, status, publication_status FROM events WHERE slug = ? OR id = ?").get(slugOrId, slugOrId) as
+    | { id: string; slug: string; status: string; publication_status: string | null }
     | undefined;
-  if (!event) return null;
+  // task 2-a + remediation (5-a): the commerce predicate — public catalog or
+  // DRILL sandbox; staged/unpublished expose no map (404 as unmapped).
+  if (!event || !commerceEventVisible(event)) return null;
   const seats = db
     .query(
       `SELECT s.id, s.section, s.row_label, s.seat_num, s.status, s.tier_id,

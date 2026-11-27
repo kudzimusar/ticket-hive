@@ -45,6 +45,9 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { db, now } from "./db";
+// REMEDIATION (review 5-a, MEDIUM-2): group checkout is a public commerce
+// consumer (directive §7.2) — the same publication predicate as order-core.
+import { commerceEventVisible } from "./catalog/publication";
 import type { AuthUser } from "./auth";
 import { appendEvent } from "./ledger";
 import { bps, quote as quoteCore, railsForMarket, VAT_BPS, WHT_BPS, FAN_FEE_BPS, CLIENT_FEE_BPS, PAYMENTS_MARGIN_BPS, RAILS, type Market, type RailId, type PriceQuote } from "./pricing";
@@ -270,6 +273,10 @@ export function createGroupOrder(
 ): GroupOrderResult {
   const event = db.query("SELECT * FROM events WHERE slug = ?").get(params.slug) as any;
   if (!event) return fail("INVALID_EVENT", "event not found", 400);
+  // REMEDIATION (review 5-a, MEDIUM-2): a hidden/unpublished event is
+  // indistinguishable from a missing one at the group gate too (fail-closed
+  // for fans; the admin operator class exempted, drill-rig/box-office).
+  if (!commerceEventVisible(event, user)) return fail("INVALID_EVENT", "event not found", 400);
   const tier = db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(params.tier_id, event.id) as any;
   if (!tier) return fail("INVALID_EVENT", "tier not found", 400);
   const qty = Math.floor(Number(params.qty ?? 0));
@@ -463,6 +470,14 @@ export function payShare(
   }
   const order = db.query("SELECT * FROM orders WHERE id = ?").get(share.order_id) as any;
   if (!order) return fail("NOT_FOUND", "group order not found", 404);
+  // REMEDIATION (review 5-a, MEDIUM-2): a share of a hidden event cannot be
+  // paid — the predicate is asserted at the pay gate like every consumer.
+  {
+    const payEvent = db.query("SELECT status, publication_status FROM events WHERE id = ?").get(order.event_id) as
+      | { status: string; publication_status: string | null }
+      | undefined;
+    if (!payEvent || !commerceEventVisible(payEvent, user)) return fail("NOT_FOUND", "group order not found", 404);
+  }
   if (order.state === "EXPIRED" || order.state === "REVERSED") {
     return fail("GROUP_WINDOW_CLOSED", `the group's collection window closed (order ${order.state}) — captured payments were auto-refunded, pending shares released`, 409);
   }

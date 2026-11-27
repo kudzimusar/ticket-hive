@@ -17,11 +17,70 @@
  * A1's mega-menus pass ?q=<genre.slug> — preselected here.
  */
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, ChevronRight, Compass } from "lucide-react";
+import { ArrowRight, ChevronRight, Compass, Megaphone, Upload } from "lucide-react";
 import { engineFetch, type EventSummary } from "@/lib/engine";
 import { familyBySlug, eventMatchesGenre, type TaxonomyEntry } from "@/lib/taxonomy";
 import type { ViewProps } from "@/lib/views";
 import { CATEGORY_META, EventCard, LoadingCards, EmptyState, PageHero, normEvents, soonest, statusEyebrow } from "./kit";
+
+/** The organizer-submission entry (TH-CATALOG-INGEST-UX-01 §7): shown where
+ * the live catalog has nothing on sale for a family or genre. Honest by
+ * construction — it offers the SUBMISSION path (review, then inventory),
+ * never a promise about future listings; and it pre-orients the form
+ * (family + genre ride the params) without touching inventory claims. */
+function OrganizerCtaCard({
+  familyLabel,
+  genreName,
+  familySlug,
+  genreSlug,
+  navigate,
+}: {
+  familyLabel: string;
+  genreName?: string;
+  familySlug: string;
+  genreSlug?: string;
+  navigate: ViewProps["navigate"];
+}) {
+  const what = genreName ?? familyLabel;
+  return (
+    <section
+      aria-label={`Organize ${what.toLowerCase()}`}
+      className="relative overflow-hidden rounded-2xl border border-th-gold/35 bg-th-surface p-6 sm:p-7"
+    >
+      <div
+        className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-[radial-gradient(ellipse_at_80%_20%,rgba(246,196,83,0.10),transparent_60%)]"
+        aria-hidden
+      />
+      <div className="relative">
+        <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-th-eyebrow">
+          <Megaphone className="h-3.5 w-3.5" aria-hidden /> For organizers
+        </p>
+        <h3 className="mt-2 max-w-lg font-outfit text-lg sm:text-xl font-bold leading-snug text-th-ink">
+          Organizing {genreName ? `a ${genreName.toLowerCase()}` : `in ${familyLabel.toLowerCase()}`} event?
+        </h3>
+        <p className="mt-2 max-w-xl text-xs leading-relaxed text-th-muted">
+          Nothing sells here until organizers list it. Submit yours for review — our catalogue team verifies facts,
+          rights and identity, then works with you to put real inventory on sale. Multiple events? Bring the
+          spreadsheet. Nothing is promised, nothing is listed, until it is real.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            onClick={() => navigate("submit", { id: "organizer_event", family: familySlug, ...(genreSlug ? { genre: genreSlug } : {}) })}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+          >
+            Submit your event <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </button>
+          <button
+            onClick={() => navigate("submit", { id: "promoter_tour", family: familySlug, ...(genreSlug ? { genre: genreSlug } : {}) })}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-th-line px-5 text-xs font-semibold text-th-soft transition-colors hover:border-th-faint hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden /> Many events? The spreadsheet lane
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export function CategoryView({ params, navigate }: ViewProps) {
   const family = familyBySlug(params.id);
@@ -151,25 +210,38 @@ export function CategoryView({ params, navigate }: ViewProps) {
         </div>
       </section>
 
-      {/* the grid: live events for the family or the selected genre */}
+      {/* the grid: live events for the family or the selected genre — when
+       * the live catalog has nothing here, the empty state stays honest
+       * (no "weekly" promises) and the organizer CTA opens the submission
+       * path (TH-CATALOG-INGEST-UX-01 §7: cricket first, every family/genre
+       * gets the same contextual behavior). */}
       {events === null ? (
         <LoadingCards />
       ) : shown.length === 0 ? (
-        genre ? (
-          <EmptyState
-            title={`No ${genre.name} events on sale right now`}
-            body={`New ${genre.name.toLowerCase()} shows land weekly — check the other genres or come back soon.`}
-            actionLabel={`All ${family.label}`}
-            onAction={() => setGenreSlug(null)}
+        <div className="space-y-4">
+          {genre ? (
+            <EmptyState
+              title={`No ${genre.name} events on sale right now`}
+              body={`${genre.name} listings appear when organizers publish real inventory — nothing here is on sale today.`}
+              actionLabel={`All ${family.label}`}
+              onAction={() => setGenreSlug(null)}
+            />
+          ) : (
+            <EmptyState
+              title={`Nothing on sale in ${family.label} right now`}
+              body={`${family.label} listings appear when organizers publish real inventory — browse the other categories meanwhile.`}
+              actionLabel="Browse all events"
+              onAction={() => navigate("search")}
+            />
+          )}
+          <OrganizerCtaCard
+            familyLabel={family.label}
+            genreName={genre?.name}
+            familySlug={family.slug}
+            genreSlug={genre?.slug}
+            navigate={navigate}
           />
-        ) : (
-          <EmptyState
-            title={`Nothing on sale in ${family.label} right now`}
-            body="New events are announced weekly — browse the other categories meanwhile."
-            actionLabel="Browse all events"
-            onAction={() => navigate("search")}
-          />
-        )
+        </div>
       ) : (
         <section aria-label={`${genre ? genre.name : family.label} events`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

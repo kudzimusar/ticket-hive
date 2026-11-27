@@ -21,28 +21,46 @@ export function sessionTokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** LR05 (S01, 2026-11-26): the seeded static demo tokens (the demo cast —
- * demo-fan/-promoter/-staff/-admin/-drill/-loi-*) are DEV-ONLY credentials.
- * They resolve ONLY when the environment explicitly opts in
- * (ENGINE_DEMO_TOKENS=1) AND never under NODE_ENV=production — a production
- * or publicly exposed boot can never authenticate the demo cast, whatever
- * the DB contains. Rigs that need the demo personas set the opt-in env
- * (the sandbox rig and the privileged test batteries do exactly that). */
-const DEMO_TOKENS_ENABLED =
-  process.env.ENGINE_DEMO_TOKENS === "1" && process.env.NODE_ENV !== "production";
+/* LR03 §3 (administrative access): environment-specific authentication
+ * boundary. `TH_ENV=public` marks a publicly reachable deployment — the
+ * seeded demo cast (static bearer tokens like demo-admin / demo-staff,
+ * published in docs and back-of-house demos) is then REFUSED outright:
+ * only real session tokens (password-login, hashed, expiring) can reach
+ * staff/admin surfaces. The dev/sandbox rig keeps the demo cast so the
+ * drill batteries and demos keep working, and the boundary is a single
+ * auditable switch — never a per-route afterthought. */
+export const TH_ENV: "dev" | "public" = (() => {
+  const v = (process.env.TH_ENV ?? "dev") as "dev" | "public";
+  if (v !== "dev" && v !== "public") {
+    throw new Error(`TH_ENV must be "dev" or "public" (got "${v}")`);
+  }
+  return v;
+})();
 
+/** LR05 (S01) + LR03 §3, unified by TH-SOURCE-CONVERGENCE-01: the seeded
+ * static demo tokens (the demo cast — demo-fan/-promoter/-staff/-admin/
+ * -drill/-loi-*) are DEV-ONLY credentials. They resolve ONLY when the
+ * environment explicitly opts in (ENGINE_DEMO_TOKENS=1) AND never under
+ * NODE_ENV=production AND never on TH_ENV=public — a production or publicly
+ * exposed boot can never authenticate the demo cast, whatever the DB
+ * contains. Rigs that need the demo personas set the opt-in env (the
+ * sandbox rig and the privileged test batteries do exactly that). */
+const DEMO_TOKENS_ENABLED =
+  process.env.ENGINE_DEMO_TOKENS === "1" &&
+  process.env.NODE_ENV !== "production" &&
+  TH_ENV !== "public";
 export function authenticate(req: Request): AuthUser | null {
   const header = req.headers.get("authorization") ?? "";
   const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
   if (!token) return null;
   // R4 precedence (facts E13/E17/E18): the seeded static user tokens (the
-  // demo cast — back-of-house + docs) resolve FIRST and unchanged (LR05:
-  // dev rigs only — see DEMO_TOKENS_ENABLED above); every other bearer is a
-  // fan session token, resolved by its sha256 hash with expiry + revocation
-  // enforced here — so EVERY existing engine endpoint (orders, passes,
-  // resale, transfer…) accepts a session token unchanged.
-  if (DEMO_TOKENS_ENABLED) {
-    const row = db
+  // demo cast — back-of-house + docs) resolve FIRST and unchanged — but
+  // ONLY on the dev rig, behind BOTH accepted gates (LR05's explicit
+  // ENGINE_DEMO_TOKENS opt-in + LR03's TH_ENV boundary — see
+  // DEMO_TOKENS_ENABLED above). On any public/production boot the
+  // static-token arm is inert: published demo credentials cannot protect
+  // real submissions.
+  if (DEMO_TOKENS_ENABLED) {    const row = db
       .query("SELECT id, email, name, role FROM users WHERE token = ?")
       .get(token) as (AuthUser & { role: Role }) | null;
     if (row) return row;
@@ -145,10 +163,91 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   // the latest run + its filed pack are staff-readable (followup is reading).
   "POST /api/runway/artifacts/run": "admin",
   "GET /api/runway/artifacts/latest": "staff",
+  // TH-CATALOG-INGEST-UX-01-LR01-R2 (task 2-a, Agent C): the catalogue
+  // workstream's routes — fail-closed by default (see the DEFAULT-DENY note
+  // in checkRole) with these explicit grants. Reads are staff (the
+  // back-of-house intelligence surfaces: research, CRM, staged editions,
+  // evidence — never public); EXECUTE-class import actions (preview creates
+  // a run row, accept/reconcile move research rows into linked domain state)
+  // are admin; outreach logging is staff. Param routes use the REGISTERED
+  // pattern form (":id") — checkRole matches concrete request paths against
+  // those patterns (fetch() builds guardKeys from concrete paths).
+  "GET /api/catalog/overview": "staff",
+  "GET /api/catalog/organizations": "staff",
+  "GET /api/catalog/organizations/:id": "staff",
+  "GET /api/catalog/series": "staff",
+  "GET /api/catalog/series/:id": "staff",
+  "GET /api/catalog/editions": "staff",
+  "GET /api/catalog/venues": "staff",
+  "GET /api/catalog/venues/:id": "staff",
+  "GET /api/catalog/imports": "staff",
+  "GET /api/catalog/imports/:id": "staff",
+  "GET /api/catalog/imports/:id/rows": "staff",
+  "GET /api/catalog/ocr": "staff",
+  "GET /api/catalog/sources": "staff",
+  "GET /api/catalog/research-queue": "staff",
+  "GET /api/catalog/outreach": "staff",
+  "GET /api/catalog/rights": "staff",
+  "GET /api/catalog/demo/candidates": "staff",
+  "GET /api/catalog/demo/candidates/:id": "staff",
+  "POST /api/catalog/imports/preview": "admin",
+  "POST /api/catalog/imports/:id/accept": "admin",
+  "POST /api/catalog/imports/:id/reconcile": "admin",
+  "POST /api/catalog/outreach": "staff",
+  // TH-CATALOG-INGEST-UX-01: the public-submissions REVIEW surface. Reads
+  // (queue, detail, audit, attachment download) are staff; transitions are
+  // staff with the release-control targets (VERIFIED, APPROVED_FOR_PUBLICATION)
+  // re-enforced admin-only inside the handler; identity linkage is admin.
+  // The /api/submissions/* PUBLIC routes carry no entry BY DESIGN (same
+  // default-allow as every fan endpoint) — their security lives in the
+  // handlers: rate windows, hashed manage tokens, expiring verification.
+  "GET /api/catalog/submissions": "staff",
+  "GET /api/catalog/submissions/audit": "staff",
+  "GET /api/catalog/submissions/:id": "staff",
+  "POST /api/catalog/submissions/:id/transition": "staff",
+  "POST /api/catalog/submissions/:id/link": "admin",
+  "GET /api/catalog/submissions/:id/attachments/:att": "staff",
 };
 
+/** Param-route matchers precomputed from REQUIRED_ROLE: route() registers
+ * patterns with ":name" segments (e.g. "GET /api/catalog/imports/:id/rows")
+ * while fetch() builds guardKeys from CONCRETE request paths — these bridge
+ * the two, so a registered param route guards by its pattern rather than
+ * passing open. No pre-existing REQUIRED_ROLE key contains ":", so this
+ * changes nothing for the existing matrix; it exists for the catalog family
+ * (and any future param route added the same way). */
+const PARAM_ROUTE_ROLES: { re: RegExp; role: Role }[] = Object.entries(REQUIRED_ROLE)
+  .filter(([key]) => key.includes("/:"))
+  .map(([key, role]) => {
+    const [method, path] = key.split(" ");
+    const pattern = path
+      .split("/")
+      .map((seg) => (seg.startsWith(":") ? "[^/]+" : seg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+      .join("/");
+    return { re: new RegExp(`^${method} ${pattern}$`), role };
+  });
+
 export function checkRole(user: AuthUser, routeKey: string): { ok: boolean; required?: Role } {
-  const required = REQUIRED_ROLE[routeKey];
-  if (!required) return { ok: true };
+  const required =
+    REQUIRED_ROLE[routeKey] ?? PARAM_ROUTE_ROLES.find((p) => p.re.test(routeKey))?.role;
+  if (!required) {
+    // DEFAULT-DENY (task 2-a, fail-closed — the directive §6-C gap): any
+    // /api/admin/* or /api/catalog/* route NOT registered in REQUIRED_ROLE
+    // requires admin instead of passing open. Unmapped routes there are
+    // exactly the unreviewed privileged surface the prior default-allow
+    // exposed (e.g. /api/admin/promo-metrics and /api/admin/group-metrics
+    // answered anonymously before this). Every OTHER unknown route keeps the
+    // existing public default-allow (fan endpoints, /api/events, /api/captcha,
+    // wallet device registrations, partner webhooks, /api/mcp …).
+    const path = routeKey.slice(routeKey.indexOf(" ") + 1);
+    if (path.startsWith("/api/admin/") || path.startsWith("/api/catalog/")) {
+      // "requires admin" in the matrix's own semantics: admins pass, every
+      // lesser role (and anonymous, whom fetch() casts to fan) is 403'd.
+      // (A literal ok:false here would lock admins out of unmapped admin
+      // routes — e.g. /api/admin/promo-metrics — breaking the admin console.)
+      return { ok: RANK[user.role] >= RANK.admin, required: "admin" };
+    }
+    return { ok: true };
+  }
   return { ok: RANK[user.role] >= RANK[required], required };
 }
