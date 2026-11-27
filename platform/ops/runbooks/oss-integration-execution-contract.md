@@ -1,6 +1,8 @@
+> **R3 2026-11-27 controlling custody addendum:** Protected main is `6198cfdb455ebadb46a77e798ec4c4150d1a57f0`; prior `a0105a7` references record the 26 November contract baseline, NOT the active source. MR !7 has landed. R3 W0 security regression work is held on a new Draft MR pending independent review. Local full Rust, Docker boot, persistence, PostgreSQL/Mailpit UAT and external providers remain unverified. See `platform/ops/reports/oss-w0-e1-readiness-2026-11-27.md`. No change to Owner release/billing/migration authority.
+
 # TH-OSS-INTEGRATION-01-R2 — environment-first integration & UAT contract
 
-**Updated:** 2026-11-26 · **State:** PLAN + ACCESS-READY DESIGN, NOT PROVISIONED · **Source target:** `main@a0105a7d9cb764a5f965d55c32f7c12b2ce85074`.
+**Updated:** 2026-11-27 · **State:** W0 R3 corrective candidate / E1 host pending · **Source target:** `main@6198cfdb455ebadb46a77e798ec4c4150d1a57f0`.
 **Custody:** On 2026-11-26 GitLab main was verified at `a0105a7d`, with the R2–R8 ten-commit fast-forward lineage from `bb284f6` and [pipeline #21](https://gitlab.com/Kudzimusar/tickethive/-/pipelines/3116690568) SUCCESS for mirror CI. **Source recovery is no longer an absence-of-code blocker.** Historical LR03 reports were filed before upload and retain their original statements; this update supersedes only their remote-publication status, not their test/acceptance claims.
 **Governance:** `RULES.md` (R1–R7), blueprint view 51, `rea-replan-2026-11-25.md`, source-delta matrix and latest LR03 addendum. R2–R8 D-RGO is recorded as approved in the gap matrix; that does **not** automatically approve all new OSS integrations or public/paid environments. Use a bounded Owner GO for implementation and separately approve live external actions and source merges.
 

@@ -1,8 +1,8 @@
 # TicketHive machine-readable access onboarding. Safe identifiers only.
 # This file MUST NEVER contain credentials, secret values, personal data or tokens.
 schema_version: 1
-programme: TH-OSS-INTEGRATION-01-R2
-target_main_sha: a0105a7d9cb764a5f965d55c32f7c12b2ce85074
+programme: TH-OSS-INTEGRATION-01-R3
+target_main_sha: 6198cfdb455ebadb46a77e798ec4c4150d1a57f0
 defaults:
   provider_mode: disabled
   billing_authorized: false
@@ -33,6 +33,32 @@ agent_access:
   allowed_mcp_servers: []
   runtime_token_reuse: false
   owner_action: invite_agent_to_approved_workspace_and_tools
+application_access:
+  plane: runtime_only
+  state: no_provider_sandboxes_authorized
+  developer_pat_reuse: prohibited
+  secret_delivery: approved_private_vault_only
+  network_egress: default_deny
+  owner_action: issue_one_scoped_runtime_integration_approval_at_a_time
+# Current states are restricted to the seven R3 lifecycle vocabulary values.
+# "CONFIGURED" is NOT Docker/host/runtime evidence. Historical E0 app/engine
+# boot proof is source-specific and does not certify this session's host.
+readiness:
+  next_web: CONFIGURED
+  bun_engine_core: CONFIGURED
+  rust_workspace: CONFIGURED
+  gitlab_ci: WIRED
+  postgresql_ledger_local: CONFIGURED
+  mailpit_local: CONFIGURED
+  meilisearch_local: CONFIGURED
+  ollama_local: CONFIGURED
+  uptime_kuma_local: CONFIGURED
+  trailbase_catalogue: NOT_CONFIGURED
+  outbound_partner_webhooks: WIRED
+  submission_local_outbox: WIRED
+  real_provider_payments: NOT_CONFIGURED
+  external_whatsapp_delivery: NOT_CONFIGURED
+  protected_uat: NOT_CONFIGURED
 integrations:
   - id: gitlab_ci
     phase: P0
@@ -41,7 +67,7 @@ integrations:
     secret_ref: null
   - id: local_mailpit
     phase: P0
-    state: plan_only
+    state: compose_configured_no_host_boot
     owner_action: none
     secret_ref: null
   - id: meilisearch
