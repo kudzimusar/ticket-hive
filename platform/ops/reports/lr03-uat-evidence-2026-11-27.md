@@ -53,3 +53,9 @@ The previously published URL (`https://k1ew79u8pww1-d.space-z.ai/`) remains DOWN
 ## Capture inventory (17 files, all verified non-blank)
 
 `platform/ops/reports/assets/lr03-uat-*.png` — 15 desktop (1280×900) + 2 mobile (375×812), listed per test above.
+
+## Accessing this delivery in GitLab
+
+**Project (public):** https://gitlab.com/Kudzimusar/tickethive · **Draft MR !5 (merge HELD):** https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/5 · **Branch:** `feat/th-catalog-ingest-ux-01-r2` · **Reviewed candidate:** `1f5d061` · **Pipelines:** https://gitlab.com/Kudzimusar/tickethive/-/pipelines?ref=feat/th-catalog-ingest-ux-01-r2
+
+Full moderator guide (clone + re-verify commands, evidence map): **`platform/ops/reports/independent-review-lr02-lr03-2026-11-27.md` → "Post-review publication record"**.

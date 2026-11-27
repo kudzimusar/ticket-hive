@@ -110,3 +110,9 @@ Import run on the dev DB: `run_b0828f4ef43042db`, status RECONCILED, `snapshot_h
 - Independent review of THIS delivery at its exact commit (fresh reviewer, not the implementer).
 - Owner authorization remains required for: main merge, public redeploy, live payments, provider activation, production migrations, billing (all still held).
 - The real workbook's Contacts/Outreach evidence (emails/phones/relationship notes) now lives only in the engine DB (gitignored `data/`) — never in the repo, never on public surfaces (`crm_contacts` visibility is PUBLIC_EVIDENCE-classified published channels; BOH surfaces are staff/admin-gated).
+
+## 5. Accessing this delivery in GitLab
+
+**Project (public):** https://gitlab.com/Kudzimusar/tickethive · **Draft MR !5 (merge HELD):** https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/5 · **Branch:** `feat/th-catalog-ingest-ux-01-r2` · **Reviewed candidate:** `1f5d061` · **Pipelines:** https://gitlab.com/Kudzimusar/tickethive/-/pipelines?ref=feat/th-catalog-ingest-ux-01-r2
+
+For the full moderator guide — how to clone, which commands re-run every check (lint, R2 fixture 36/36, MASTER_V2 twin 67/67, submissions battery 50/50), and the complete evidence map — see **`platform/ops/reports/independent-review-lr02-lr03-2026-11-27.md` → "Post-review publication record"**.

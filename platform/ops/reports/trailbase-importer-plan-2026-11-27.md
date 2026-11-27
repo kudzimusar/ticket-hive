@@ -52,3 +52,9 @@ When the platform moves the operational store to TrailBase proper, the seam is d
 ## 5. What stays held
 
 No main merge, no public redeploy, no production data migration to TrailBase, no live payments, no provider activation — all require separate Owner authorization (unchanged holds). The importer is delivered against the engine's operational store only.
+
+## 6. Accessing this delivery in GitLab
+
+**Project (public):** https://gitlab.com/Kudzimusar/tickethive · **Draft MR !5 (merge HELD):** https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/5 · **Branch:** `feat/th-catalog-ingest-ux-01-r2` · **Reviewed candidate:** `1f5d061` · **Pipelines:** https://gitlab.com/Kudzimusar/tickethive/-/pipelines?ref=feat/th-catalog-ingest-ux-01-r2
+
+Full moderator guide (clone + re-verify commands, evidence map): **`platform/ops/reports/independent-review-lr02-lr03-2026-11-27.md` → "Post-review publication record"**.

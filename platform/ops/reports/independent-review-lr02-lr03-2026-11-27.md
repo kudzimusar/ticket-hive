@@ -31,3 +31,55 @@
 
 - The "tokens never in API responses" claim now holds on every reachable response shape (create, verify, resend both paths, save, submit, withdraw, submitter view, reviewer list/detail/audit, attachments).
 - Depth>0 XFF trust is only as safe as the network topology guaranteeing the proxy is the sole direct client — documented in-source, default depth 0, out of scope for the hold (no public deploy).
+
+---
+
+## Post-review publication record — where and how to access this in GitLab (moderator guide)
+
+**Published 2026-11-27 (post-ACCEPT):** the branch `feat/th-catalog-ingest-ux-01-r2` was pushed to GitLab, advancing `1df350b → 54ba6e0` (fast-forward). `1f5d061` is the reviewed implementation commit; `54ba6e0` and any later post-review commits are documentation-only — verify with `git diff 1f5d061..origin/feat/th-catalog-ingest-ux-01-r2 --stat` (only `platform/ops/**` files may differ).
+
+### Access points (project is PUBLIC — no credentials needed to read)
+
+| Item | Where |
+|---|---|
+| Project | https://gitlab.com/Kudzimusar/tickethive |
+| **Draft MR !5** (this delivery; merge HELD) | https://gitlab.com/Kudzimusar/tickethive/-/merge_requests/5 |
+| Branch | `feat/th-catalog-ingest-ux-01-r2` (target `main`, untouched) |
+| Reviewed candidate SHA | `1f5d061e70ad026d2bd19d6251fb020ea04acbc6` |
+| CI pipelines for this branch | https://gitlab.com/Kudzimusar/tickethive/-/pipelines?ref=feat/th-catalog-ingest-ux-01-r2 |
+| File-by-file diff vs `main` | MR !5 → *Changes* tab |
+
+### How to re-verify locally (mirrors CI exactly; needs git, bun ≥1, python3, curl)
+
+```bash
+git clone https://gitlab.com/Kudzimusar/tickethive.git && cd tickethive
+git switch --detach 1f5d061        # the reviewed candidate
+                                  # (or: git switch feat/th-catalog-ingest-ux-01-r2 for the record head)
+bun install --frozen-lockfile
+cd mini-services/engine-core && bun install --frozen-lockfile && cd ../..
+bun run lint                                        # eslint clean
+(cd mini-services/engine-core && bun src/catalog/intake-verify.ts)            # R2 fixture contract 36/36
+(cd mini-services/engine-core && bun src/catalog/intake-verify-master-v2.ts)  # MASTER_V2 twin contract 67/67
+bash tests/submissions-battery.sh                   # 50/50 GREEN — hermetic:
+                                                    #   scratch DBs (TH_DB_PATH), ports 3097–3099,
+                                                    #   own mail-outbox dirs; the dev runtime is untouched
+```
+
+Everything the battery needs is created and torn down inside the run; no secrets, no `.env`, no network beyond localhost.
+
+### Evidence map (all in-tree on this branch)
+
+| Evidence | Path |
+|---|---|
+| This review record | `platform/ops/reports/independent-review-lr02-lr03-2026-11-27.md` |
+| Real-workbook reconciliation (LR02 tasks 1–3) | `platform/ops/reports/real-workbook-reconciliation-2026-11-27.md` |
+| TrailBase seam + tested importer (LR02 tasks 4–5) | `platform/ops/reports/trailbase-importer-plan-2026-11-27.md` |
+| Browser UAT — all eight LR03 §6 tests | `platform/ops/reports/lr03-uat-evidence-2026-11-27.md` |
+| UAT captures (15 desktop + 2 mobile) | `platform/ops/reports/assets/lr03-uat-*.png` |
+| Battery evidence log (50/50) | `platform/ops/reports/assets/submissions-battery-2026-11-27.txt` |
+| MASTER_V2 synthetic twin + verifier | `mini-services/engine-core/fixtures/catalog-fixture-master-v2.xlsx`, `src/catalog/intake-verify-master-v2.ts` |
+| Real workbook custody (NOT in the repo) | sha256 `979c9dda4ddb80fdcfb1d40d8adc5866ff6bad0f9b367c8f68a1874167a577cb`, Owner's Drive — see reconciliation report §1 |
+
+### Holds (unchanged, all require explicit Owner authorization)
+
+No main merge · no public redeploy · no live payments · no provider activation · no production migrations · no billing changes.
