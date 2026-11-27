@@ -184,6 +184,21 @@ export function AppShell({
     const stored = loadStaffSession();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from client-only storage
     setStaffSession(stored);
+    // LR05 (S04): server-side revalidation of a restored BOH session — the
+    // engine is the authority (a credential it no longer accepts signs the
+    // workspace out here, not just out of storage). Network failures keep the
+    // session (offline tolerance — the engine checks on every call anyway).
+    if (stored) {
+      void fetch("/api/engine/auth/whoami", { headers: { Authorization: `Bearer ${stored.token}` } })
+        .then((r) => {
+          if (r.ok) return;
+          if (r.status === 401) {
+            clearStaffSession();
+            setStaffSession(null);
+          }
+        })
+        .catch(() => { /* engine unreachable — keep the session for now */ });
+    }
     if (initialStaffOpen && !initialClaimCode && !initialShareLink) {
       setBoh(stored ? "workspace" : "signin");
     }

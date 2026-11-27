@@ -143,6 +143,9 @@ interface Ctx {
   user: ReturnType<typeof authenticate>;
   routeKey: string;
   params: Record<string, string>;
+  /** LR05 (S03): the DIRECT peer address (socket IP) — the identity the
+   * trusted-proxy rule keys on (see src/rate-limit.ts clientIp). */
+  ip: string;
 }
 
 function publicEvent(row: any) {
@@ -443,6 +446,12 @@ route("GET", "/api/queue/:id", ({ params }) => {
 
 route("POST", "/api/holds", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  // LR05 (S06 F-1): the caller must own the order (staff/admin exempt) —
+  // fan B can no longer hold/pay fan A's order through the route wall.
+  const owner = db.query("SELECT fan_user_id FROM orders WHERE id = ?").get(body?.order_id) as { fan_user_id: string } | undefined;
+  if (owner && owner.fan_user_id !== user.id && user.role !== "staff" && user.role !== "admin") {
+    return err("ORDER_NOT_YOURS", "this order belongs to another fan", 403);
+  }
   const result = holdSeats(user, {
     order_id: body?.order_id,
     captcha_id: body?.captcha_id,
@@ -499,6 +508,11 @@ route("GET", "/api/orders", ({ user }) => {
 
 route("POST", "/api/payments/intents", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+  // LR05 (S06 F-1): intent opening is order-owner-only (staff/admin exempt).
+  const owner = db.query("SELECT fan_user_id FROM orders WHERE id = ?").get(body?.order_id) as { fan_user_id: string } | undefined;
+  if (owner && owner.fan_user_id !== user.id && user.role !== "staff" && user.role !== "admin") {
+    return err("ORDER_NOT_YOURS", "this order belongs to another fan", 403);
+  }
   const rail = body?.rail as RailId;
   const result = startPayment(user, body?.order_id, rail);
   if (!result.ok) return err(result.code, result.message, result.status);
@@ -522,6 +536,11 @@ route("POST", "/api/sandbox/pay", ({ body, user }) => {
   if (!user) return err("UNAUTHORIZED", "authentication required", 401);
   const intent = db.query("SELECT * FROM intents WHERE id = ? OR provider_txn_id = ?").get(body?.intent_id, body?.intent_id) as any;
   if (!intent) return err("NOT_FOUND", "intent not found", 404);
+  // LR05 (S06 F-1): the payer must own the order behind the intent (staff/admin exempt).
+  const owner = db.query("SELECT fan_user_id FROM orders WHERE id = ?").get(intent.order_id) as { fan_user_id: string } | undefined;
+  if (owner && owner.fan_user_id !== user.id && user.role !== "staff" && user.role !== "admin") {
+    return err("ORDER_NOT_YOURS", "this order belongs to another fan", 403);
+  }
   if (intent.state !== "LIVE") return err("INVALID_STATE", `intent is ${intent.state}`, 409);
   const outcome = (body?.outcome ?? "approve") as "approve" | "decline" | "delayed" | "duplicate";
   const result = sandboxPay(intent.rail as RailId, intent, outcome);
@@ -2432,8 +2451,8 @@ route("GET", "/api/portal/brand", ({ url }) => {
   return json(res.value);
 });
 
-route("POST", "/api/portal/session", ({ req, body }) => {
-  const res = startPortalSession(req, { code: body?.code });
+route("POST", "/api/portal/session", ({ req, ip, body }) => {
+  const res = startPortalSession(req, ip, { code: body?.code });
   if (!res.ok) {
     // LR03: the brute-force 429 carries the machine-readable retry window
     if (res.retry_after) {
@@ -2589,8 +2608,8 @@ route("POST", "/api/auth/register", async ({ body, req }) => {
   return json(res.value, 201);
 });
 
-route("POST", "/api/auth/login", async ({ body, req }) => {
-  const res = await loginFan(req, { email: body?.email, password: body?.password });
+route("POST", "/api/auth/login", async ({ body, req, ip }) => {
+  const res = await loginFan(req, ip, { email: body?.email, password: body?.password });
   if (!res.ok) return err(res.code, res.message, res.status);
   return json(res.value);
 });
@@ -2777,7 +2796,11 @@ route("POST", "/api/seller/profile/confirm-verification", ({ body, user }) => {
 
 const server = Bun.serve({
   port: PORT,
-  async fetch(req) {
+  async fetch(req, srv) {
+    // LR05 (S03): the DIRECT peer address — the identity the trusted-proxy
+    // rule keys on (forwarded headers are honored only from trusted peers,
+    // see src/rate-limit.ts).
+    const ip = srv.requestIP(req)?.address ?? "local";
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
     // Amendment 01: the partner-key gate on the PUBLIC discovery surface — a
@@ -2802,6 +2825,13 @@ const server = Bun.serve({
       const guardKey = `${req.method} ${normalizePath(url.pathname)}`;
       const guard = checkRole(user ?? { id: "", email: "", name: "", role: "fan" }, guardKey);
       if (!guard.ok) {
+        // LR05 (S01): a PRESENTED bearer that resolves to no identity is a
+        // 401 (authentication failed — e.g. a disabled demo token), not a
+        // 403; absence of any credential stays 403 (authorization).
+        const presented = (req.headers.get("authorization") ?? "").toLowerCase().startsWith("bearer ");
+        if (presented && !user) {
+          return err("UNAUTHORIZED", "credential not accepted in this environment (RBAC matrix, view 14 S1)", 401, { required_role: guard.required, your_role: "anonymous" });
+        }
         return err("FORBIDDEN", `role '${guard.required}' required (RBAC matrix, view 14 S1)`, 403, { required_role: guard.required, your_role: user?.role ?? "anonymous" });
       }
       let body: any = null;
@@ -2815,7 +2845,7 @@ const server = Bun.serve({
           body = {};
         }
       }
-      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname) };
+      const ctx: Ctx = { url, req, body, user, routeKey: guardKey, params: extractParams(r.path, url.pathname), ip };
       return await r.handler(ctx);
     }
     return err("NOT_FOUND", `no route for ${req.method} ${url.pathname}`, 404);
@@ -2827,8 +2857,8 @@ function normalizePath(path: string): string {
   if (path.startsWith("/api/pos")) return "/api/pos";
   if (path.startsWith("/api/promoter/allocations")) return "/api/promoter/allocations";
   if (path.startsWith("/api/promoter")) return "/api/promoter/events";
-  if (path.startsWith("/api/gate/scan")) return "/api/gate/scan";
   if (path.startsWith("/api/gate/scans")) return "/api/gate/scans";
+  if (path.startsWith("/api/gate/scan")) return "/api/gate/scan";
   if (path.startsWith("/api/gate/revocations")) return "/api/gate/revocations";
   if (path.startsWith("/api/field/bootstrap")) return "/api/field/bootstrap";
   if (path.startsWith("/api/field/sync")) return "/api/field/sync";

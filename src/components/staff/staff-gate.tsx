@@ -55,9 +55,19 @@ export interface StaffSession {
   name: string;
   role: StaffRole;
   token: string;
+  /** LR05 (S04): the stored BOH credential decays — a stale staff entry is
+   * dropped on load instead of surviving forever, and the engine revalidates
+   * the credential on every restore (whoami). Stamped by saveStaffSession;
+   * entries without it (pre-LR05) are treated as expired. */
+  expires_at?: string;
 }
 
 const SESSION_KEY = "th_boh_session";
+
+/** LR05 (S04): a back-of-house session lives at most 12h in the browser —
+ * the server-side revalidation (whoami) remains the authority; this bounds
+ * the localStorage lifetime of a staff credential. */
+const BOH_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export function loadStaffSession(): StaffSession | null {
   if (typeof window === "undefined") return null;
@@ -69,6 +79,21 @@ export function loadStaffSession(): StaffSession | null {
       s && typeof s.token === "string" && s.token &&
       (s.role === "promoter" || s.role === "staff" || s.role === "admin")
     ) {
+      // LR05 (S04): expiry check — a stored staff credential past its TTL (or
+      // a pre-LR05 entry with no expiry stamp) is discarded (signed out)
+      // rather than restored, and the engine revalidates the credential on
+      // restore (whoami — a credential the engine no longer accepts decays
+      // out of storage even if its TTL has not passed).
+      if (typeof s.expires_at !== "string" || Date.parse(s.expires_at) <= Date.now()) {
+        window.localStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+      // fire-and-forget server revalidation (whoami 401 → the entry decays)
+      void fetch("/api/engine/auth/whoami", { headers: { Authorization: `Bearer ${s.token}` } })
+        .then((r) => {
+          if (!r.ok) window.localStorage.removeItem(SESSION_KEY);
+        })
+        .catch(() => { /* engine unreachable — keep the entry (offline tolerance) */ });
       return s as StaffSession;
     }
   } catch {
@@ -78,7 +103,12 @@ export function loadStaffSession(): StaffSession | null {
 }
 
 export function saveStaffSession(s: StaffSession) {
-  window.localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  // LR05 (S04): stamp the expiry at save time (the load-side check above
+  // enforces it; app-shell revalidates against the engine on restore).
+  window.localStorage.setItem(
+    SESSION_KEY,
+    JSON.stringify({ ...s, expires_at: new Date(Date.now() + BOH_SESSION_TTL_MS).toISOString() }),
+  );
 }
 
 export function clearStaffSession() {
@@ -108,11 +138,18 @@ export function workspaceTabsFor(role: StaffRole) {
 
 /* ---------------- sign-in ---------------- */
 
-const DEMO_ACCOUNTS: { role: StaffRole; email: string; name: string; token: string; blurb: string }[] = [
-  { role: "admin", email: "admin@tickethive.africa", name: "Thandi (Admin)", token: "demo-admin", blurb: "Full platform: ops console, gates, AR, payouts, drills" },
-  { role: "staff", email: "staff@tickethive.africa", name: "Sipho (Gate Staff)", token: "demo-staff", blurb: "Gate ops, channels, clients (read), API keys" },
-  { role: "promoter", email: "promoter@tickethive.africa", name: "Kudzai (Promoter)", token: "demo-promoter", blurb: "Own events, allocations, comps, settlement" },
-];
+/** LR05 (S01): the one-click demo cast is a DEVELOPMENT convenience. Next
+ * inlines process.env.NODE_ENV at build time — a production build compiles
+ * this to an empty list, so the demo credentials never ship in the
+ * production client bundle (mirrors the engine's ENGINE_DEMO_TOKENS gate). */
+const DEMO_ACCOUNTS: { role: StaffRole; email: string; name: string; token: string; blurb: string }[] =
+  process.env.NODE_ENV === "production"
+    ? []
+    : [
+      { role: "admin", email: "admin@tickethive.africa", name: "Thandi (Admin)", token: "demo-admin", blurb: "Full platform: ops console, gates, AR, payouts, drills" },
+      { role: "staff", email: "staff@tickethive.africa", name: "Sipho (Gate Staff)", token: "demo-staff", blurb: "Gate ops, channels, clients (read), API keys" },
+      { role: "promoter", email: "promoter@tickethive.africa", name: "Kudzai (Promoter)", token: "demo-promoter", blurb: "Own events, allocations, comps, settlement" },
+    ];
 
 export function StaffSignIn({
   onAuthenticated,

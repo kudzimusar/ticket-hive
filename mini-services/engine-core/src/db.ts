@@ -5,18 +5,30 @@
  */
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { seedMarketEntries } from "./market-entries";
 
-export const PORT = 3021;
+// LR05 (2026-11-26) — hermetic test/CI overrides. ENGINE_DB_PATH and
+// ENGINE_PORT let the independent negative-test batteries run against an
+// isolated fixture database + port without touching the live runtime DB
+// (data/engine.db) or the live port 3021. Defaults are byte-identical to
+// the pre-LR05 behavior: unset env = the exact old paths/ports.
+export const DB_PATH = process.env.ENGINE_DB_PATH ?? "data/engine.db";
+export const PORT = Number(process.env.ENGINE_PORT ?? 3021);
 
 // Boot hardening (2026-11-24, found live: sandbox recycle wiped data/): SQLite
 // { create: true } creates the FILE but not the parent directory — a missing
 // data/ crashed every engine boot with SQLITE_CANTOPEN until the dir was
 // hand-made. The engine DB is ephemeral by design (ensure-engine wipes data/);
 // its DIRECTORY must always exist. Recreate on boot, no-op when present.
-mkdirSync("data", { recursive: true });
-export const db = new Database("data/engine.db", { create: true });
+// (LR05: honors ENGINE_DB_PATH so CI fixtures live in /tmp, never in data/.)
+mkdirSync(dirname(DB_PATH), { recursive: true });
+export const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode = WAL;");
+// LR05 (S02, 2026-11-26): cross-process write contention (two engine
+// instances sharing this SQLite file) retries for up to 5s instead of
+// erroring SQLITE_BUSY straight into a 500.
+db.exec("PRAGMA busy_timeout = 5000;");
 // GA-scale hardening (2026-11-22, found live during the GA month replay):
 // default synchronous=FULL fsyncs EVERY commit — at thousands of orders the
 // per-write cost starves the single-threaded server (sub-ms reads idle,

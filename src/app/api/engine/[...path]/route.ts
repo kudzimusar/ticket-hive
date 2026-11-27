@@ -50,8 +50,17 @@ function authRateGate(ip: string): { limited: false } | { limited: true; retry_a
 }
 
 function clientIp(req: NextRequest): string {
+  // LR05 (S03): this proxy ALWAYS sits behind the platform gateway, which
+  // APPENDS the real client address to X-Forwarded-For. The rightmost entry
+  // is therefore the gateway-observed client IP; earlier entries may be
+  // client-forged (the pre-LR05 code took the FIRST entry — a spoofable
+  // identity that minted fresh limiter buckets at will). No forwarded header
+  // at all (direct/dev access) falls back to X-Real-IP, then "local".
   const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
+  if (fwd) {
+    const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
   return req.headers.get("x-real-ip") ?? "local";
 }
 
@@ -65,10 +74,15 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   // /api/engine/<rest...> -> engine /api/<rest...>
   // params arrive URL-decoded; re-encode each segment for a faithful round trip
   const enginePath = `/api/${path.map(encodeURIComponent).join("/")}`;
+  // LR05 (S03): the scrubbed client identity (rightmost gateway-appended XFF
+  // entry — never the client-forged prefix) keys the auth gate AND is
+  // forwarded to the engine so its trusted-proxy limiter keys per real
+  // client end-to-end. The raw incoming chain never passes through.
+  const ip = clientIp(req);
   // R4: the auth-path rate gate (register/login/whoami surface) — everything
   // else proxies identically to before
   if (path[0]?.toLowerCase() === "auth") {
-    const gate = authRateGate(clientIp(req));
+    const gate = authRateGate(ip);
     if (gate.limited) {
       return new NextResponse(
         JSON.stringify({
@@ -88,6 +102,10 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   req.headers.forEach((value, key) => {
     if (FORWARD_HEADERS.includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
   });
+  // LR05 (S03): forward the scrubbed identity (single value, trusted by the
+  // engine because this proxy's socket is on its ENGINE_TRUSTED_PROXIES
+  // allowlist) — the engine then limits per REAL client, not per proxy.
+  headers["x-forwarded-for"] = ip;
 
   let body: string | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
