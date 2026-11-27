@@ -77,7 +77,7 @@ if command -v cargo >/dev/null 2>&1; then
   (cd platform && cargo clippy --all-targets --all-features -- -D warnings) >/tmp/oss-clippy.log 2>&1 && ok "clippy clean" || bad "clippy — tail: $(tail -3 /tmp/oss-clippy.log | tr '\n' ' ')"
   (cd platform && cargo test --all --all-features) >/tmp/oss-cargo-test.log 2>&1 && ok "cargo test pass" || bad "cargo test — tail: $(tail -3 /tmp/oss-cargo-test.log | tr '\n' ' ')"
 else
-  skip "cargo absent on this host — Rust battery SKIPPED (host-dependent; runs where the toolchain exists — mirrors run-ci.sh's cargo section)"
+  bad "cargo absent — full Rust battery NOT RUN; full-gate success prohibited"
 fi
 
 step "security baseline (existing scripts)"

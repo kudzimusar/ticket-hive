@@ -153,12 +153,10 @@ oss-compose-config:
   stage: test
   image: alpine:3.20
   script:
-    # Client-side config validation only: no daemon, no image pulls, no
-    # registry egress (same apk-CDN usage as the vault job). Docker absence
-    # degrades to WARN/exit 0 — the E0 core needs no docker ($0, loopback,
-    # no registry per the execution contract).
-    - 'apk add --no-cache docker-cli docker-cli-compose >/dev/null 2>&1 || echo "WARN: docker-cli install failed - compose validation SKIPPED"'
-    - 'command -v docker >/dev/null 2>&1 || { echo "WARN: docker absent - compose validation SKIPPED"; exit 0; }'
+    # Config acceptance is fail-closed. An unavailable Compose CLI is a
+    # prerequisite FAILURE, never a successful skipped validation.
+    - apk add --no-cache docker-cli docker-cli-compose
+    - 'command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 || { echo "FAIL: Docker Compose CLI missing"; exit 1; }'
     - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml config --quiet
     - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile core config --quiet
     - docker compose -f platform/ops/docker-compose.dev.yml -f platform/ops/compose.oss.yml --profile mailtest config --quiet
@@ -225,3 +223,11 @@ submissions-battery:
     - bun install --frozen-lockfile
     - cd mini-services/engine-core && bun install --frozen-lockfile
     - cd ../.. && bash tests/submissions-battery.sh
+
+# R3 P0: isolated bootstrap negative tests run even when no Docker daemon or
+# approved development host is attached. These do NOT certify live services.
+oss-bootstrap-security:
+  stage: test
+  image: oven/bun:1
+  script:
+    - bash scripts/oss/security-smoke.sh

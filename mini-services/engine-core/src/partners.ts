@@ -25,6 +25,7 @@ import { quote, railsForMarket, type Market } from "./pricing";
 // TH-OSS-INTEGRATION-01-R2 W0: provider-mode seam (disabled | mock | sandbox;
 // "live" not representable — separate production GO per the execution contract)
 import { PARTNER_WEBHOOK_PROVIDER } from "./provider-mode";
+import { approvedPartnerWebhookTarget } from "./webhook-egress";
 
 /* ---------------- partner API keys (B17 "policy now") ---------------- */
 
@@ -177,17 +178,17 @@ export async function emitPartnerEvent(type: string, data: unknown): Promise<num
     const deliveryId = `whd_${randomBytes(6).toString("hex")}`;
     db.run("INSERT INTO webhook_deliveries (id, subscription_id, event_type, payload_json, signature, status, attempts, created_at) VALUES (?,?,?,?,?,'PENDING',1,?)",
       [deliveryId, sub.id, type, payload, signature, now()]);
-    if (PARTNER_WEBHOOK_PROVIDER === "disabled") {
-      // TH-OSS-INTEGRATION-01-R2 W0 (E0 default): no outbound network. The
-      // delivery is RECORDED as SKIPPED and never thrown — fail-closed and
-      // debuggable: the partner console shows exactly what would have fired
-      // (payload + signature included). TH_PARTNER_WEBHOOK_PROVIDER=mock
-      // restores delivery, e.g. the in-engine first-party sink demo.
-      db.run("UPDATE webhook_deliveries SET status = 'SKIPPED', error = 'TH_PARTNER_WEBHOOK_PROVIDER=disabled' WHERE id = ?", [deliveryId]);
+    // R3 P0 egress isolation: disabled never sends; mock can reach ONLY the
+    // exact first-party sink; sandbox remains blocked until an independently
+    // reviewed, pinned-DNS / egress-proxy transport and Owner E2 GO exist.
+    // A stored subscription URL never independently authorizes an HTTP fetch.
+    const target = approvedPartnerWebhookTarget(PARTNER_WEBHOOK_PROVIDER, String(sub.url), PORT);
+    if (!target.ok) {
+      db.run("UPDATE webhook_deliveries SET status = 'SKIPPED', error = ? WHERE id = ?", [target.reason, deliveryId]);
       continue;
     }
     try {
-      const res = await fetch(sub.url, {
+      const res = await fetch(target.url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -196,6 +197,7 @@ export async function emitPartnerEvent(type: string, data: unknown): Promise<num
           "x-tickethive-signature": signature,
         },
         body: payload,
+        redirect: "error", // never follow a receiver redirect into an unapproved network
         signal: AbortSignal.timeout(4000),
       });
       db.run("UPDATE webhook_deliveries SET status = ?, response_code = ? WHERE id = ?", [res.ok ? "DELIVERED" : "FAILED", res.status, deliveryId]);

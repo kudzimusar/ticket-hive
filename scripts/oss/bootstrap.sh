@@ -42,8 +42,27 @@ step "0/8 repo state"
 SHA="$(git rev-parse HEAD 2>/dev/null || echo "not-a-git-repo")"
 DIRTY="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
 echo "HEAD=${SHA} dirty_entries=${DIRTY}"
-[ "$SHA" = "a0105a7d9cb764a5f965d55c32f7c12b2ce85074" ] || echo "WARN: HEAD is not the W0 base a0105a7 (continuing — later W0 commits are expected on this branch)"
+[ "$SHA" = "6198cfdb455ebadb46a77e798ec4c4150d1a57f0" ] || echo "INFO: this is not the R3 parent main SHA (an isolated topic-branch HEAD is expected)"
 [ "$DIRTY" = "0" ] || echo "WARN: working tree dirty (${DIRTY} entries)"
+
+# P0: This helper is for an isolated synthetic E0 fixture ONLY. Never source
+# arbitrary .env shell statements or follow an external / production DB URL.
+step "0a/8 local-only database guard"
+for key in APP_ENV TH_ENV NODE_ENV; do
+  value="${!key:-}"
+  case "$value" in
+    public|production|staging) fail2 "$key=$value is not permitted by this synthetic E0 bootstrap" ;;
+  esac
+done
+case "${DATABASE_URL:-}" in
+  ""|"file:./db/custom.db"|"file:$ROOT/db/custom.db") ;;
+  *) fail2 "DATABASE_URL must be the approved local SQLite fixture (never PostgreSQL/remote/other paths)" ;;
+esac
+[ ! -L "$ROOT/db" ] && [ ! -L "$ROOT/db/custom.db" ] || fail2 "refusing symlinked SQLite fixture path"
+if [ "$RESEED" = 1 ] && [ "${TH_ALLOW_RESEED_FIXTURES:-0}" != "1" ]; then
+  fail2 "--reseed requires TH_ALLOW_RESEED_FIXTURES=1 and a synthetic fixture"
+fi
+export DATABASE_URL="file:$ROOT/db/custom.db"
 
 step "1/8 prerequisites"
 command -v bun  >/dev/null 2>&1 || fail2 "bun missing (need bun 1.x)"
@@ -68,16 +87,12 @@ fi
 [ -f bun.lock ] || fail2 "bun.lock missing — never resolve fresh on this branch"
 
 step "3/8 prisma (generate + push the local SQLite fixture)"
-# prisma resolves env("DATABASE_URL") (prisma/schema.prisma). A repo-root .env
-# may carry the working value; the fallback keeps a bare clone functional.
-# Never bake an absolute host path into a tracked file.
-if [ -z "${DATABASE_URL:-}" ] && [ -f .env ]; then
-  # shellcheck disable=SC1091
-  set -a; . ./.env; set +a
-fi
-export DATABASE_URL="${DATABASE_URL:-file:${ROOT}/db/custom.db}"
+# The only accepted path is the repo-local, synthetic Prisma SQLite fixture.
+# No shell-sourcing of .env, no "db:push --accept-data-loss" alias from
+# package.json, and no automatic destructive resets or production migrations.
+run mkdir -p "$ROOT/db"
 run bun run db:generate
-run bun run db:push            # existing project script (idempotent against the same schema)
+run bunx prisma db push --skip-generate
 
 step "4/8 engine-core workspace"
 # engine-core has ZERO npm dependencies (mini-services/engine-core/package.json
@@ -131,7 +146,7 @@ if [ ${#PROFILES[@]} -gt 0 ]; then
         || fail3 "profile ${p} failed to start"
     done
   else
-    echo "WARN: docker absent — profiles [${PROFILES[*]}] SKIPPED (the E0 core is complete without them)"
+    fail2 "docker/compose absent — requested profiles [${PROFILES[*]}] NOT BOOTED"
   fi
 fi
 if [ "$DRY" = 0 ]; then

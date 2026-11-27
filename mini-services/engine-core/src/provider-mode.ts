@@ -10,11 +10,10 @@
  *   mock     — current sandbox behaviour: deterministic in-process providers
  *              (sandboxPay rails, recorded-not-sent channel messages, the
  *              in-engine first-party webhook sink at 127.0.0.1:3021).
- *   sandbox  — external sandbox receivers, one provider at a time, only after
- *              the corresponding Owner sandbox GO (E2). SSRF/allowlist rules
- *              land with that package per the execution contract (webhooks
- *              cannot target metadata/internal ranges; local sink exception
- *              explicit).
+ *   sandbox  — intentionally NO outbound traffic in R3. External sandbox
+ *              delivery remains gated on Owner E2 GO and an independently
+ *              reviewed fixed-egress transport (DNS/IP/redirect SSRF control).
+ *              A mode flag alone never constitutes external authorization.
  *
  * "live" is intentionally NOT representable in this type: production traffic
  * requires a separate Owner production GO and its own review.
