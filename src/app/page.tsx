@@ -10,7 +10,7 @@
 
 import { AppShell } from "@/components/app-shell";
 import { engineServer } from "@/lib/engine-server";
-import { getBuildBadge } from "@/lib/build-info";
+import { getBuildBadge, getBuildInfo } from "@/lib/build-info";
 import type { EventDetail, EventSummary, PriceQuote } from "@/lib/engine";
 
 // on-sale state must never be served stale
@@ -68,6 +68,7 @@ export default async function Home({
       initialShareLink={shareLink}
       initialStaffOpen={staffOpen}
       buildBadge={getBuildBadge()}
+      buildSha={getBuildInfo().sha}
     />
   );
 }

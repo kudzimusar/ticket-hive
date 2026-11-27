@@ -45,7 +45,7 @@ export const TH_ENV: "dev" | "public" = (() => {
  * exposed boot can never authenticate the demo cast, whatever the DB
  * contains. Rigs that need the demo personas set the opt-in env (the
  * sandbox rig and the privileged test batteries do exactly that). */
-const DEMO_TOKENS_ENABLED =
+export const DEMO_TOKENS_ENABLED =
   process.env.ENGINE_DEMO_TOKENS === "1" &&
   process.env.NODE_ENV !== "production" &&
   TH_ENV !== "public";

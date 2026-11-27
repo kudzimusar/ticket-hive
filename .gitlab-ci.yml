@@ -231,3 +231,10 @@ oss-bootstrap-security:
   image: oven/bun:1
   script:
     - bash scripts/oss/security-smoke.sh
+
+preview-deploy-guard:
+  stage: test
+  image: oven/bun:1
+  script:
+    - apt-get update -qq && apt-get install -y -qq bash git python3 > /dev/null
+    - bash platform/ops/ci/deploy-guard-test.sh

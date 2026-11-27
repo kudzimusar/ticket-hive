@@ -342,11 +342,17 @@ export function EventScreen({
   /** SSR: server-fetched all-in preview for the first tier / default rail / qty 1 */
   initialPreview?: PriceQuote | null;
 }) {
-  const [event, setEvent] = useState<EventDetail | null>(initialEvent);
-  const [tierId, setTierId] = useState<string | null>(initialEvent?.tiers[0]?.id ?? null);
+  // A client navigation can mount before its server payload arrives.
+  // Read matching server data on every render, including after that handoff.
+  const serverEvent = initialEvent?.slug === slug ? initialEvent : null;
+  const [fetchedEvent, setFetchedEvent] = useState<EventDetail | null>(null);
+  const event = serverEvent ?? (fetchedEvent?.slug === slug ? fetchedEvent : null);
+  const [selectedTierId, setTierId] = useState<string | null>(null);
+  const [selectedRailId, setRailId] = useState<string | null>(null);
+  const tierId = selectedTierId ?? event?.tiers[0]?.id ?? null;
+  const railId = selectedRailId ?? event?.rails[0]?.id ?? null;
   const [qty, setQty] = useState(2);
-  const [preview, setPreview] = useState<PriceQuote | null>(initialEvent ? initialPreview : null);
-  const [railId, setRailId] = useState<string | null>(initialEvent?.rails[0]?.id ?? null);
+  const [preview, setPreview] = useState<PriceQuote | null>(serverEvent ? initialPreview : null);
   // v2.7 (floor row 8): the live seat map + the fan's explicit picks —
   // one price tier per order, capped by per_order_limit, claimed at the hold
   const [seatMap, setSeatMap] = useState<SeatMapResponse | null>(null);
@@ -498,21 +504,18 @@ export function EventScreen({
   };
 
   useEffect(() => {
-    if (initialEvent && initialEvent.slug === slug) return; // SSR data already on screen
+    if (serverEvent) return;
     let cancelled = false;
     (async () => {
       try {
-        const data = await engineFetch<EventDetail>(`/api/events/${slug}`);
-        if (cancelled) return;
-        setEvent(data);
-        setTierId(data.tiers[0]?.id ?? null);
-        setRailId(data.rails[0]?.id ?? null);
+        const data = await engineFetch<EventDetail>(`/api/events/${encodeURIComponent(slug)}`);
+        if (!cancelled) setFetchedEvent(data);
       } catch {
-        if (!cancelled) setEvent(null);
+        if (!cancelled) setFetchedEvent(null);
       }
     })();
     return () => { cancelled = true; };
-  }, [slug, initialEvent]);
+  }, [slug, serverEvent]);
 
   // v2.7 (floor row 8): the live seat map for a seat-level house — the
   // selection surface (statuses refresh on demand: races happen, honestly)

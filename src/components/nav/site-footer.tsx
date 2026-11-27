@@ -22,6 +22,7 @@ interface SiteFooterProps {
    * ("build <sha8> · <date> · <source>") — the deployed runtime identifies
    * itself; omitted renders nothing (back-compat). */
   buildBadge?: string;
+  buildSha?: string;
   /** present only inside the back-of-house workspace */
   workspace?: {
     tabs: { id: string; label: string }[];
@@ -76,7 +77,7 @@ const BLUEPRINT_DOCS = [
   },
 ];
 
-export function SiteFooter({ navigate, buildBadge, workspace }: SiteFooterProps) {
+export function SiteFooter({ navigate, buildBadge, buildSha, workspace }: SiteFooterProps) {
   return (
     <footer className="mt-auto border-t border-th-line bg-th-deep pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto max-w-6xl px-4 pt-8 pb-5 sm:px-6">
@@ -177,7 +178,7 @@ export function SiteFooter({ navigate, buildBadge, workspace }: SiteFooterProps)
              * (env > build-info.json > “dev”); the engine agrees via
              * /api/health → build. */}
             {buildBadge ? (
-              <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-th-ghost" title="Engine self-report: /api/health → build">
+              <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-th-ghost" title="Engine self-report: /api/health → build" data-build-sha={buildSha}>
                 {buildBadge}
               </p>
             ) : null}

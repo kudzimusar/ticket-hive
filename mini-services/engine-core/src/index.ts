@@ -21,7 +21,7 @@ import { noteRequestSocket, requestSocket } from "./client-ip";
 // consumer below asserts it server-side.
 import { PUBLIC_EVENT_SQL, commerceEventVisible, backfillEventsPublication } from "./catalog/publication";
 import { seed, seedIfEmpty } from "./seed";
-import { authenticate, checkRole } from "./auth";
+import { authenticate, checkRole, DEMO_TOKENS_ENABLED, TH_ENV } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
 import { appendEvent, checkInvariants, reconcile, reconcileDay, reconDays, fileReconRun, replay, splitsExactness } from "./ledger";
 import { issueRefund, sandboxPay, handleWebhookInternal, signWebhook } from "./rails";
@@ -2139,6 +2139,11 @@ const BUILD_INFO = (() => {
   }
 })();
 
+const nodeMode = process.env.NODE_ENV;
+const healthNodeMode = nodeMode === undefined ? "unset"
+  : nodeMode === "development" || nodeMode === "test" || nodeMode === "production" ? nodeMode
+  : "other";
+
 route("GET", "/api/health", () =>
   json({
     ok: true,
@@ -2151,6 +2156,7 @@ route("GET", "/api/health", () =>
       built_at: BUILD_INFO.built_at || undefined,
       source: BUILD_INFO.source,
     },
+    runtime: { env: TH_ENV, node_env: healthNodeMode, demo_tokens: DEMO_TOKENS_ENABLED },
     // TH-OSS-INTEGRATION-01-R2 W0: redacted provider-mode readout (values are
     // mode names only — never secrets) for scripts/oss/doctor.sh and ops.
     providers: {
@@ -2896,6 +2902,7 @@ ensureSubmissionBootstrap();
 /* ---------------- server (the listener) ---------------- */
 
 const server = Bun.serve({
+  hostname: process.env.TH_ENGINE_HOST,
   port: PORT,
   async fetch(req, srv) {
     /* TH-SOURCE-CONVERGENCE-01 (2026-11-27): the DIRECT peer address is

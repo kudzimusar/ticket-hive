@@ -141,6 +141,7 @@ export function AppShell({
   initialShareLink,
   initialStaffOpen,
   buildBadge,
+  buildSha,
 }: {
   initialEvents: EventSummary[] | null;
   initialEvent: EventDetail | null;
@@ -155,6 +156,7 @@ export function AppShell({
   /** TH-CATALOG-INGEST-UX-01 §1: the SSR-computed build badge (sha · date ·
    * source) — the deployed runtime identifies itself in the footer. */
   buildBadge?: string;
+  buildSha?: string;
 }) {
   const router = useRouter();
   /* ---- the view system (R2/R3): view + params state, deep-linked ------- */
@@ -756,6 +758,7 @@ export function AppShell({
       <SiteFooter
         navigate={navigate}
         buildBadge={buildBadge}
+        buildSha={buildSha}
         workspace={
           boh === "workspace" && staffSession
             ? {
