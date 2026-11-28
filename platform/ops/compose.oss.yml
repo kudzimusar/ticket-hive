@@ -9,7 +9,7 @@
 #     plain Compose v2.
 #   * No real secrets: every ${VAR} has a safe local default; the canonical
 #     key list lives in platform/ops/environments/.env.oss.example.
-#   * W0 proves BOOT + HEALTH only for the E1 tools — no app wiring yet
+#   * Profile configuration is distinct from service boot and app wiring
 #     (search/mail/AI stay disabled in code until their W-packages).
 # Usage:
 #   docker compose -f platform/ops/docker-compose.dev.yml \
@@ -29,6 +29,7 @@
 services:
   # ---- BASE-FILE OVERRIDES (loopback + profile gating; nothing by default) ----
   postgres:                      # ledger acceptance tests only (Rule R3: Postgres = financial authority)
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     profiles: [core]
     ports: !override
       - "127.0.0.1:5432:5432"

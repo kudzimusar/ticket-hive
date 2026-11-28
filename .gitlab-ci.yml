@@ -127,6 +127,7 @@ oss-scripts-syntax:
     - bash -n scripts/oss/bootstrap.sh
     - bash -n scripts/oss/doctor.sh
     - bash -n scripts/oss/test.sh
+    - bash -n scripts/oss/run-uat.sh
     - bash -n scripts/oss/teardown.sh
     - 'if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/oss/*.sh || exit 1; else echo "WARN: shellcheck unavailable - bash -n only"; fi'
 
@@ -239,3 +240,14 @@ preview-deploy-guard:
     - apt-get update -qq && apt-get install -y -qq bash git python3 > /dev/null
     - bash platform/ops/ci/deploy-guard-test.sh
     - bun tests/preview-proxy-policy.test.ts
+
+# TH-FULLSTACK-OSS-UAT-01: the Bun rig does not exercise these crates.
+rust-workspace:
+  stage: test
+  image: rust:1.95.0-bookworm@sha256:6258907abe69656e41cd992e0b705cdcfabcbbe3db374f92ed2d47121282d4a1
+  script:
+    - rustup component add rustfmt clippy
+    - cd platform
+    - cargo fmt --all -- --check
+    - cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+    - cargo test --locked --workspace --all-features
