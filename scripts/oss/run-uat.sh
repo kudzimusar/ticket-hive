@@ -30,7 +30,7 @@ if mkdir -m 700 "$fixture" 2>/dev/null; then
 fi
 [[ -d "$fixture" && ! -L "$fixture" && -O "$fixture" && "$(stat -c '%a' "$fixture")" == 700 &&
    -f "$marker" && ! -L "$marker" && -O "$marker" ]] || fail "Existing fixture is not marked and owner-only"
-for path in engine.sqlite engine.sqlite-wal engine.sqlite-shm mail-outbox; do
+for path in engine.sqlite engine.sqlite-wal engine.sqlite-shm next.sqlite next.sqlite-wal next.sqlite-shm mail-outbox; do
   [[ ! -L "$fixture/$path" ]] || fail "Fixture path is a symbolic link"
 done
 for port in 3000 3021; do
@@ -65,6 +65,12 @@ common=(env -i "PATH=$PATH" "HOME=$HOME" "BUILD_SHA=$sha" "NODE_ENV=$node_env"
         "TH_MAIL_OUTBOX_DIR=$fixture/mail-outbox" "TH_SUBMISSION_MAIL_MODE=local-dev"
         "TH_PARTNER_WEBHOOK_PROVIDER=$partner_webhooks" "TH_SEARCH_PROVIDER=disabled"
         "TH_MAIL_TRANSPORT=disabled" "TH_AI_PROVIDER=disabled" "TH_MAP_PROVIDER=disabled")
+
+if [[ "$lane" == full-uat ]]; then
+  common+=("DATABASE_URL=file:$fixture/next.sqlite")
+  # Keep Next's first-party feedback store separate from engine and ledger.
+  "${common[@]}" "$node" node_modules/prisma/build/index.js db push --skip-generate
+fi
 
 pids=()
 shutdown() {

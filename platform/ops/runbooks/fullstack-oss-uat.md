@@ -10,7 +10,7 @@ Create a canonical directory outside the checkout, owned by the service account 
 
 ## Start, verify and stop
 
-Use the reviewed commit and install frozen dependencies once in both the root and engine directories. In the root, generate Prisma with `bun run db:generate`. Provision only the synthetic databases needed by your tests. The launcher uses the engine’s existing SQLite boot migration and seed path. PostgreSQL starts separately from the `core` profile and uses an isolated volume.
+Use the reviewed commit and install frozen dependencies once in both the root and engine directories. In the root, generate Prisma with `bun run db:generate`. Provision only the synthetic databases needed by your tests. The launcher uses the engine’s existing SQLite boot migration and seed path. FULL-UAT initializes a separate Prisma SQLite fixture for Next’s feedback endpoint and fails closed if its schema push would require accepting data loss. PostgreSQL starts separately from the `core` profile and uses an isolated volume.
 
 | Lane | Start | Application boundary |
 | --- | --- | --- |
