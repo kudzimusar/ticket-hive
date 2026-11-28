@@ -19,6 +19,6 @@ pub mod splits;
 
 pub use account::{Account, Rail};
 pub use event::{CorrelationId, EconomicEvent, EventId};
-pub use journal::{Balance, InMemoryJournal, Journal, JournalError, PgJournal};
+pub use journal::{ApprovalVerifier, Balance, InMemoryJournal, Journal, JournalError, PgJournal};
 pub use posting::{balanced, Posting};
 pub use splits::{allocate, EventContract};

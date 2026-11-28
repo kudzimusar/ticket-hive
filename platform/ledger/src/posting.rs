@@ -31,8 +31,8 @@ impl Posting {
 
 /// Every event's postings sum to zero: Σ Dr == Σ Cr (view 16 PROPERTY).
 pub fn balanced(postings: &[Posting]) -> bool {
-    let dr: u64 = postings.iter().map(|p| p.dr).sum();
-    let cr: u64 = postings.iter().map(|p| p.cr).sum();
+    let dr: u128 = postings.iter().map(|p| u128::from(p.dr)).sum();
+    let cr: u128 = postings.iter().map(|p| u128::from(p.cr)).sum();
     dr == cr && dr > 0
 }
 

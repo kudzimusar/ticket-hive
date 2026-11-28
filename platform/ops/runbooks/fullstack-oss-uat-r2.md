@@ -1,0 +1,21 @@
+# TicketHive R2 financial verification and deployment gates
+
+## Financial compatibility and recovery
+
+PostgreSQL stores the existing case-sensitive account labels, such as `RailClearing.Paynow.USD` and `Escrow.ClientMoney`. R2 uses the same encoding for new rows and decodes the complete chart explicitly. There is no historical rewrite or schema migration. Unknown labels and invalid posting values cause a failed replay and emit `ledger_history_rejected` with the event sequence and reason. Retain journal stderr in the private operator log, alert on that event, and keep the affected ledger held for review. Use the sequence to identify the source record in an isolated restore. Any subsequent correction requires separate approval and an auditable recovery decision.
+
+The Rust fixture runner at `platform/ops/ci/ledger-postgres-test.sh` creates a fresh loopback SCRAM cluster, tests source and restore databases, restarts PostgreSQL and removes the disposable cluster after shutdown. Run it from a Linux checkout with Rust, PostgreSQL server and client tools, python3 and OpenSSL installed. The GitLab regression job invokes the same runner in an isolated job container. For an unpacked Linux PostgreSQL distribution, set `TH_TEST_PG_BIN` and `TH_TEST_PG_SHARE` to that distribution's binary and share directories.
+
+The journal checks positive signed-64-bit amounts, split bounds and debit/credit conservation before writing. PostgreSQL serializes duplicate and refund decisions with the journal writer lock. The approval verifier must authenticate each approver and bind their approval to the exact operation and payload. Journal construction without a trusted verifier denies manual adjustments and payouts. Test fixtures supply a synthetic verifier. Integration with the actual approval service, historical reconciliation, log retention and Bun financial-authority cutover remain subject to independent acceptance.
+
+## Dedicated GitLab project runner
+
+Use an approved persistent Linux VM on existing hardware, separate from the application host and its database volumes. Install GitLab Runner from its official packages. Use an isolated Docker executor, `privileged = false`, a fresh workspace per job, no host Docker socket mount, and no mounts containing personal data, UAT fixtures or deployment credentials. Check the image, dependency and package registries needed by the existing pipeline. Set concurrency to one initially and enable registry/cache cleanup on the runner disk. Check runtime usage before raising the limit.
+
+Register a project-scoped runner locked to TicketHive. Keep its authentication token in the runner configuration with restrictive permissions. Restrict it to protected refs. Use a dedicated job tag when activating it, or constrain eligible protected jobs through the reviewed project configuration. The current development ref must be specifically protected, or an approved protected verification ref must point at the exact SHA. Verify that the jobs report the intended runner ID and commit SHA. Keep deployment credentials and live provider variables unavailable to CI. GitLab documents its [instance runner quota](https://docs.gitlab.com/ci/pipelines/instance_runner_compute_minutes/) and [runner security](https://docs.gitlab.com/runner/security/) separately.
+
+## Host access, restart and rollback
+
+Use the [FULL-UAT and OWNER-PREVIEW operations runbook](fullstack-oss-uat.md) on the approved host. Keep FULL-UAT on the private engineering network. Use a separate preview state root and expose only the fixed frontend gateway after independent review accepts the deployed source and security boundary. Use the [preview gate](https://gitlab.com/Kudzimusar/tickethive/-/work_items/6) for the tester allowlist, identity checks, external browser checks and source attestation.
+
+Record host identity, resources, volume locations, backup retention and restart behavior. Restore PostgreSQL and SQLite backups into separate fixtures before commissioning. Roll back by stopping the outer access route and the affected application lane, checking out the previous approved SHA, rebuilding and starting the lane against its retained private fixture. Preserve pre-change backups. Do not replace a retained financial ledger with synthetic data. Keep a restored database isolated until reconciliation and acceptance complete.

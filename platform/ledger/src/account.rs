@@ -12,6 +12,14 @@ pub enum Rail {
 }
 
 impl Rail {
+    const ALL: [Self; 5] = [
+        Self::Paynow,
+        Self::Paystack,
+        Self::Stripe,
+        Self::Paypal,
+        Self::Ozow,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Rail::Paynow => "Paynow",
@@ -31,6 +39,8 @@ pub enum Currency {
 }
 
 impl Currency {
+    const ALL: [Self; 3] = [Self::Usd, Self::Zar, Self::Zig];
+
     pub fn code(&self) -> &'static str {
         match self {
             Currency::Usd => "USD",
@@ -73,6 +83,46 @@ pub enum Account {
     },
 }
 
+impl Account {
+    /// Decode the exact account labels written by all PostgreSQL journal versions.
+    /// Do not normalize, guess or substitute accounts when reading history.
+    pub(crate) fn from_ledger_label(label: &str) -> Option<Self> {
+        Some(match label {
+            "Inventory.Available" => Self::InventoryAvailable,
+            "Inventory.Held" => Self::InventoryHeld,
+            "Inventory.Issued" => Self::InventoryIssued,
+            "RailClearing.Psp.Fee" => Self::RailClearingPspFee,
+            "Escrow.ClientMoney" => Self::Escrow,
+            "Platform.Revenue" => Self::PlatformRevenue,
+            "Promoter.Payable" => Self::PromoterPayable,
+            "Venue.Payable" => Self::VenuePayable,
+            "Artist.Payable" => Self::ArtistPayable,
+            "VAT.Payable" => Self::VatPayable,
+            "WHT.Payable" => Self::WhtPayable,
+            "Safeguarded.Bank" => Self::SafeguardedBank,
+            _ => {
+                if let Some(parts) = label.strip_prefix("RailClearing.") {
+                    let (rail, ccy) = parts.split_once('.')?;
+                    return Some(Self::RailClearing {
+                        rail: Rail::ALL.into_iter().find(|value| value.as_str() == rail)?,
+                        ccy: Currency::ALL
+                            .into_iter()
+                            .find(|value| value.code() == ccy)?,
+                    });
+                }
+                let ccy = label.strip_prefix("Money.")?;
+                Self::Money {
+                    ccy: Currency::ALL
+                        .into_iter()
+                        .find(|value| value.code() == ccy)?,
+                }
+            }
+        })
+    }
+}
+
+// These labels are also the PostgreSQL wire format. Keep them stable even if
+// user-facing display wording changes.
 impl std::fmt::Display for Account {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
