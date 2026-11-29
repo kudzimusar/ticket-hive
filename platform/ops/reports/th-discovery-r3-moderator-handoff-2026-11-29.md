@@ -4,7 +4,7 @@
 **Task:** TH-DISCOVERY-RELEVANCE-MAP-01-R3 (Issue #7)
 **Branch:** `work/th-discovery-relevance-r3-20261129`
 **Parent:** `work/th-prospect-catalogue-staging-20261129` @ `063b4f9e56fe9331cfa51e5d593db28a1419d98f` (itself: main `6198cfd` → !10 `b034154` → !11 `58f2c88` → staging `063b4f9`)
-**Candidate HEAD:** the single R3 commit on this branch (SHA recorded in the MR description and the delivery report; the working tree is clean at and above it).
+**Candidate HEAD:** `d0c93de3340d6c31f74451c5cf8f1dce5681f36a` (implementation commit `cb36eab` + the handoff-correction commit `d0c93de`); the working tree is clean and the remote ref matches.
 **Delivery:** Draft MR targeting `work/th-prospect-catalogue-staging-20261129` (the direct base, so the diff shows ONLY the R3 changes). GitHub mirror carries the same tree content on the same branch name (single mirror commit; see §5).
 
 ## 1. What is on the branch
@@ -36,7 +36,7 @@ GitLab CI could not be exercised from this environment (the last inspected pipel
 ## 5. Remotes
 
 - **GitLab (governing):** branch pushed; Draft MR opened against the staging base. Exact SHAs in the MR description.
-- **GitHub mirror: PUSH FAILED — recorded per directive §15 rule 5.** The GitHub plugin's write surface (branch creation, file push) failed repeatedly during the delivery window (the plugin stopped answering even read calls mid-session), and this environment holds no GitHub credentials for a direct `git push` (unauthenticated read access works; pushes require auth). Fallback artifact: `download/th-discovery-r3-cb36eab.bundle` — a git bundle of the full branch (`git clone th-discovery-r3-cb36eab.bundle -b work/th-discovery-relevance-r3-20261129` or `git fetch <bundle> work/th-discovery-relevance-r3-20261129:work/th-discovery-relevance-r3-20261129` then push from an authorized machine). `main` on both remotes remains `6198cfd` (untouched). The Owner should re-run the mirror push from the Mac or re-authorize the GitHub plugin.
+- **GitHub mirror: PUSH FAILED — recorded per directive §15 rule 5.** The GitHub plugin's write surface (branch creation, file push) failed repeatedly during the delivery window (the plugin stopped answering even read calls mid-session), and this environment holds no GitHub credentials for a direct `git push` (unauthenticated read access works; pushes require auth). Fallback artifact: `download/th-discovery-r3-d0c93de.bundle` (verified) — `git fetch /path/to/th-discovery-r3-d0c93de.bundle work/th-discovery-relevance-r3-20261129:work/th-discovery-relevance-r3-20261129 && git push github work/th-discovery-relevance-r3-20261129` from an authorized machine (GitHub `main` already carries the required base 6198cfd). `main` on both remotes remains `6198cfd` (untouched). The Owner should re-run the mirror push from the Mac or re-authorize the GitHub plugin.
 
 ## 6. Next authorized task (proposal)
 
