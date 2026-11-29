@@ -171,8 +171,8 @@ async function main() {
     const run = prev.json?.run ?? prev.json;
     if (prev.status >= 400 || !run?.id) { warn(`preview failed: HTTP ${prev.status} ${JSON.stringify(prev.json).slice(0, 300)}`); }
     else {
-      const acc = await api("POST", `/api/catalog/imports/${run.id}/accept`, { reviewer: "uat-staging" });
-      const rec = await api("POST", `/api/catalog/imports/${run.id}/reconcile`);
+      const acc = await api("POST", `/catalog/imports/${run.id}/accept`, { reviewer: "uat-staging" });
+      const rec = await api("POST", `/catalog/imports/${run.id}/reconcile`);
       log(`phase 1: import ${run.id} accepted=${acc.status} reconciled=${rec.status}`);
       if (acc.status >= 400 || rec.status >= 400) warn("accept/reconcile returned non-2xx — check the imports console");
     }
