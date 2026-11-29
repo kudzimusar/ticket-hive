@@ -36,7 +36,7 @@ GitLab CI could not be exercised from this environment (the last inspected pipel
 ## 5. Remotes
 
 - **GitLab (governing):** branch pushed; Draft MR opened against the staging base. Exact SHAs in the MR description.
-- **GitHub mirror:** `work/th-discovery-relevance-r3-20261129` carries the same tree content as a single mirror commit (the mirror has no shared history with GitLab's commit graph, so SHAs diverge — recorded here as a KNOWN mirror divergence; content equality is what was verified). `main` on both remotes remains `6198cfd` (untouched).
+- **GitHub mirror: PUSH FAILED — recorded per directive §15 rule 5.** The GitHub plugin's write surface (branch creation, file push) failed repeatedly during the delivery window (the plugin stopped answering even read calls mid-session), and this environment holds no GitHub credentials for a direct `git push` (unauthenticated read access works; pushes require auth). Fallback artifact: `download/th-discovery-r3-cb36eab.bundle` — a git bundle of the full branch (`git clone th-discovery-r3-cb36eab.bundle -b work/th-discovery-relevance-r3-20261129` or `git fetch <bundle> work/th-discovery-relevance-r3-20261129:work/th-discovery-relevance-r3-20261129` then push from an authorized machine). `main` on both remotes remains `6198cfd` (untouched). The Owner should re-run the mirror push from the Mac or re-authorize the GitHub plugin.
 
 ## 6. Next authorized task (proposal)
 
