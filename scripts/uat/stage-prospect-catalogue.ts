@@ -299,14 +299,19 @@ async function main() {
       // converge an already-staged event to the manifest (category, venue,
       // date, organizer, art, description, currency) — self-healing against
       // earlier partial passes — and keep it published.
+      // R4-LR01 correction 8 (R3 carryover): this staging pass NEVER
+      // republishes. An event that is not PUBLISHED was unpublished for a
+      // reason (a review decision, a draft, a withdrawal) — force-flipping
+      // the axis from a UAT script would bypass the publication gate.
+      if (existing.publication_status !== "PUBLISHED") {
+        log(`phase 4: SKIP ${slug} — exists but publication_status='${existing.publication_status}'; this script never republishes (use the review surface)`);
+        kept += 1;
+        continue;
+      }
       db.run(
         "UPDATE events SET category = ?, city = ?, venue = ?, starts_at = ?, organizer = ?, cover = ?, description = ?, currency = ? WHERE id = ?",
         [m.category, m.city, m.venue, m.starts_at, m.organizer, m.cover, descriptionFor(m), m.currency, existing.id],
       );
-      if (existing.publication_status !== "PUBLISHED") {
-        db.run("UPDATE events SET publication_status = 'PUBLISHED' WHERE id = ?", [existing.id]);
-        log(`phase 4: re-published ${slug}`);
-      }
       kept += 1;
       continue;
     }

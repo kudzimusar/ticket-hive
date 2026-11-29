@@ -582,7 +582,7 @@ export type DraftRowDisposition =
   | "DRAFT_CREATED" | "DUPLICATE_SLUG" | "ALREADY_CONVERTED"
   | "CONFLICT_CONTENT" | "ROW_INVALID" | "RIGHTS_NOT_CONFIRMED"
   | "MARKET_UNSUPPORTED" | "RESEARCH_ONLY_BLOCKED"
-  | "AUTHORIZATION_REQUIRED" | "NO_CONFIRMED_DATE";
+  | "AUTHORIZATION_REQUIRED" | "ORGANIZER_NOT_LINKED" | "NO_CONFIRMED_DATE";
 
 export interface EventDraftRowOutcome {
   source_row: string;
@@ -620,6 +620,7 @@ export interface EventDraftSummary {
   admission_kind: string | null;
   timezone_iana: string | null;
   series_external_id: string | null;
+  date_precision: string | null;
   draft_state: DraftState;
   source_kind: DraftSourceKind;
   source_ref: string;
@@ -627,6 +628,8 @@ export interface EventDraftSummary {
   organizer_org_id: string | null;
   organizer_name: string | null;
   submitter_email: string | null;
+  unresolved: string[];
+  market_approved: boolean;
   decided_by: string | null;
   decided_at: string | null;
   published_by: string | null;
@@ -652,6 +655,7 @@ export interface EventDraftDetail {
     organizer_org_id: string | null; organizer_name: string | null; submitter_email: string | null;
     series_external_id: string | null; venue_external_id: string | null;
     observed_pricing: unknown; venue_context: unknown;
+    unresolved: string[];
     decided_by: string | null; decided_at: string | null; decision_notes: string | null;
     published_by: string | null; published_at: string | null;
     created_by: string | null; created_at: string | null;
@@ -661,6 +665,42 @@ export interface EventDraftDetail {
   external_refs: { source_system: string; external_id: string; content_hash: string; url: string | null }[];
   publication_audit: { action: string; from_state: string; to_state: string; actor: string; at: string; reason: string }[];
   submission: { id: string; reference: string; path: string; status: string; submitter_email: string; submitter_org: string | null; linked_org_id: string | null } | null;
+  publication_gate: {
+    ok: boolean;
+    code: string | null;
+    message: string | null;
+    market_approved: boolean;
+    authorization: AuthorizationRecord | null;
+    checked: { subject_type: string; subject_id: string; outcome: string }[];
+    unresolved: string[];
+    publishable: boolean;
+  };
+}
+
+/* ---- the independent authorization-evidence ledger (R4-LR01) ---- */
+
+export interface AuthorizationRecord {
+  id: string;
+  subject_type: "event" | "edition" | "organization" | "market" | string;
+  subject_id: string;
+  org_id: string | null;
+  decision: "GRANTED" | "DENIED" | "REVOKED" | "PENDING" | string;
+  decided_by: string;
+  decided_at: string;
+  basis: string | null;
+  rights_scope: string | null;
+  expires_at: string | null;
+  notes: string | null;
+}
+
+export interface RecordAuthorizationInput {
+  subject_type: string;
+  subject_id: string;
+  decision: string;
+  basis: string;
+  rights_scope?: string | null;
+  expires_at?: string | null;
+  notes?: string | null;
 }
 
 /* ================================================================== */
@@ -964,6 +1004,31 @@ export const catalogClient = {
     return engineFetch<{ ok: boolean; event: EventDraftDetail }>(
       `/api/catalog/event-drafts/${encodeURIComponent(id)}/publish`,
       { ...opts(o), method: "POST", body: {} },
+    );
+  },
+
+  /* ---- the independent authorization-evidence ledger (R4-LR01) ---- */
+
+  /** GET /api/catalog/event-authorizations (staff) */
+  async eventAuthorizations(
+    filter: { subject_type?: string; subject_id?: string } = {},
+    o?: CatalogFetchOptions,
+  ): Promise<{ authorizations: AuthorizationRecord[]; wave1_publication_markets: string[] }> {
+    return engineFetch<{ authorizations: AuthorizationRecord[]; wave1_publication_markets: string[] }>(
+      `/api/catalog/event-authorizations${qs(filter)}`,
+      opts(o),
+    );
+  },
+
+  /** POST /api/catalog/event-authorizations (admin) — record the evidence
+   * BEFORE approval/release; the gates later verify what this records. */
+  async recordEventAuthorization(
+    input: RecordAuthorizationInput,
+    o?: CatalogFetchOptions,
+  ): Promise<{ ok: boolean; record: AuthorizationRecord }> {
+    return engineFetch<{ ok: boolean; record: AuthorizationRecord }>(
+      "/api/catalog/event-authorizations",
+      { ...opts(o), method: "POST", body: input },
     );
   },
 };

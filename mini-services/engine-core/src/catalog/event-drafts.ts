@@ -1,11 +1,46 @@
 /**
  * TicketHive engine-core — the event-draft workflow.
- * TH-WORKSHEET-EVENTS-01-R4 (2026-11-29).
+ * TH-WORKSHEET-EVENTS-01-R4 (2026-11-29) · R4-LR01 corrective pass
+ * (P0 functional and publication-gate corrections, 2026-11-29).
  *
  * THE MISSING BRIDGE this module adds: converting AUTHORIZED organizer
  * worksheet rows into UNPUBLISHED, organizer-owned EVENT DRAFTS inside the
  * EXISTING commerce model (events + zones + tiers + event_owners), with a
  * row-level review gate and an explicit, admin-only publish action.
+ *
+ * R4-LR01 CORRECTIVE POSTURE (the rules this file now enforces):
+ *  1. NO INVENTED DATA — a missing start time, timezone, city, venue,
+ *     category, admission kind, tier currency or authorized quantity is
+ *     recorded as an UNRESOLVED field on the draft, stays visible in the
+ *     review surface, and BLOCKS publication while material. No 18:00
+ *     default, no UTC fallback offset, no "TBA"/"Harare"/"music"
+ *     substitutions, no fabricated 200-ticket inventory.
+ *  2. ORGANIZER IDENTITY — the organizer foreign key is resolved to a REAL
+ *     row: the submission's linked organization, a registry
+ *     crm_organizations match, or an organization created from the
+ *     submission's own Organizations block. Pseudo-principals are gone.
+ *     Recorded organizer authorization (ownership, rights, scope,
+ *     revocation, expiry) is enforced before approval and re-verified at
+ *     release.
+ *  3. REPEATED SERIES — the same event title on DIFFERENT dates converts
+ *     into separate edition drafts (stable title+date identity). Only a
+ *     same-title-same-date (or same-source-row) collision is a duplicate.
+ *  4. MONEY — admission currency comes from the worksheet; conflicting
+ *     tier currencies block; prices convert to minor units with exact
+ *     decimal parsing; quantities are validated (zero / non-numeric /
+ *     overflow rows are surfaced and dropped, never silently clamped);
+ *     edition AUTHORIZED_OFFER tiers start at ZERO inventory until an
+ *     authorized quantity is recorded.
+ *  5. MARKETS — publication is restricted to the authorized Wave 1 markets
+ *     (ZW, ZA) until a separate market approval is recorded on the
+ *     authorization ledger.
+ *  6. THE PUBLICATION GATE — an approval or publish action VERIFIES
+ *     independently recorded authorization evidence; it never manufactures
+ *     the evidence it is supposed to verify (publishing no longer writes a
+ *     GRANTED authorization row).
+ *  7. FORM SUBMISSIONS — the six-block form payload converts through the
+ *     same strict mapping (event.name, mediaLegal.rights_confirmation,
+ *     admissions.tiers) with the same no-invention rules.
  *
  * Why this shape (and not a parallel draft engine):
  *  - the task directive is explicit: reuse the existing event, inventory,
@@ -27,19 +62,8 @@
  *     (event_editions_staged) whose organizing organization carries a
  *     GRANTED event_authorizations decision and whose market_scope is
  *     OPERATIONAL. Observed pricing is carried as observation context
- *     ONLY; tiers require AUTHORIZED_OFFER staged pricing.
- *
- * Guarantees (all tested in tests/event-drafts-r4.test.ts):
- *  - drafts are UNPUBLISHED at birth and NEVER appear in public discovery,
- *    ordering, holds or checkout until an admin publishes an APPROVED draft;
- *  - conversion is idempotent per source row (re-running skips already
- *    converted rows) and flags content CONFLICTS instead of overwriting;
- *  - every decision carries accurate reviewer attribution taken from the
- *    AUTHENTICATED engine principal (server-side), never client claims;
- *  - publish writes the event_authorizations gate row + a publication_audit
- *    row and only then flips the publication axis;
- *  - research-only market scopes and unsupported markets are refused;
- *  - duplicate slugs are detected and skipped, never silently merged.
+ *     ONLY; tiers require AUTHORIZED_OFFER staged pricing (at zero
+ *     authorized quantity until inventory is recorded).
  *
  * Migration discipline: same as catalog/schema.ts — presence-guarded,
  * additive-only DDL, safe on the live engine DB, a fresh DB and every
@@ -74,6 +98,32 @@ const DECISION_TARGET: Record<string, DraftState> = {
 const SOURCE_KINDS = ["SUBMISSION", "CATALOG_EDITION"] as const;
 export type DraftSourceKind = (typeof SOURCE_KINDS)[number];
 
+/** Fields that may be legitimately missing on a worksheet row. While any of
+ * these is unresolved the draft stays reviewable but NOT publishable
+ * (R4-LR01 correction 1: missing information must remain visibly
+ * unresolved and block publication when material). */
+export const UNRESOLVED_FIELDS = [
+  "START_TIME",
+  "TIMEZONE",
+  "CITY",
+  "VENUE",
+  "CATEGORY",
+  "ADMISSION_KIND",
+  "ADMISSION_TIERS",
+  "ADMISSION_CURRENCY",
+  "CURRENCY_CONFLICT",
+  "AUTHORIZED_CAPACITY",
+  "INVALID_QUANTITY",
+  "QUANTITY_OVERFLOW",
+  "INVALID_PRICE",
+] as const;
+export type UnresolvedField = (typeof UNRESOLVED_FIELDS)[number];
+
+/** Publication is restricted to the authorized Wave 1 markets until a
+ * separate market approval is recorded on the authorization ledger
+ * (R4-LR01 correction 5). */
+export const WAVE1_PUBLICATION_MARKETS = ["ZW", "ZA"] as const;
+
 /** Per-source-row outcome of a conversion run (the row-level decision log). */
 export interface DraftRowOutcome {
   source_row: string;
@@ -88,6 +138,7 @@ export interface DraftRowOutcome {
     | "MARKET_UNSUPPORTED"
     | "RESEARCH_ONLY_BLOCKED"
     | "AUTHORIZATION_REQUIRED"
+    | "ORGANIZER_NOT_LINKED"
     | "NO_CONFIRMED_DATE";
   reasons: string[];
   draft_id?: string;
@@ -107,6 +158,10 @@ export interface ConversionResult {
   invalid: number;
 }
 
+function tableColumns(table: string): string[] {
+  return (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+}
+
 export function ensureEventDraftSchema(): void {
   db.exec(`CREATE TABLE IF NOT EXISTS event_draft_meta (
     event_id TEXT PRIMARY KEY REFERENCES events(id),
@@ -122,6 +177,7 @@ export function ensureEventDraftSchema(): void {
     venue_external_id TEXT,
     observed_pricing_json TEXT,
     venue_context_json TEXT,
+    unresolved_json TEXT,
     decided_by TEXT,
     decided_at TEXT,
     decision_notes TEXT,
@@ -131,6 +187,13 @@ export function ensureEventDraftSchema(): void {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`);
+  // additive column guard (same pattern as catalog/schema.ts) — an existing
+  // event_draft_meta table converges to the spec without touching rows
+  for (const col of ["unresolved_json"]) {
+    if (!tableColumns("event_draft_meta").includes(col)) {
+      db.exec(`ALTER TABLE event_draft_meta ADD COLUMN ${col} TEXT`);
+    }
+  }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_event_draft_meta_state ON event_draft_meta (draft_state)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_event_draft_meta_source ON event_draft_meta (source_kind, source_ref)`);
 }
@@ -157,6 +220,14 @@ function sha256Hex(input: string): string {
 const slugify = (title: string): string =>
   title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "event";
 
+/** Stable series-edition identity: title + local date. Two rows sharing a
+ * title but carrying different dates are LEGITIMATE separate editions and
+ * get distinct slugs; only title+date collisions are duplicates
+ * (R4-LR01 correction 3). */
+function editionSlugBase(title: string, localDate: string): string {
+  return `${slugify(title)}-${localDate}`;
+}
+
 /** Unique slug (append -2, -3, … on collision) — never silently reuses. */
 function freshSlug(base: string): string {
   let slug = base;
@@ -166,25 +237,70 @@ function freshSlug(base: string): string {
 
 const MARKET_BY_COUNTRY: Record<string, string> = { ZW: "ZW", ZA: "ZA", KE: "KE", NG: "NG", GH: "GH" };
 const CURRENCY_BY_MARKET: Record<string, string> = { ZW: "USD", ZA: "ZAR", KE: "KES", NG: "NGN", GH: "GHS" };
+const SUPPORTED_CURRENCIES = ["USD", "ZAR", "ZIG", "KES", "NGN", "GHS"] as const;
+const CATEGORIES = ["music", "festivals", "comedy", "sports", "faith", "arts"] as const;
+/** Upper bound for a single authorized tier quantity — beyond this the row
+ * is surfaced as an overflow problem, never silently clipped. */
+export const MAX_TIER_QUANTITY = 1_000_000;
 
-/** local date + optional HH:MM + IANA zone → fixed-offset ISO instant.
- * Offset derived via Intl (no TZ-database dependency added); a missing
- * zone falls back to +00:00 with the reason recorded — never invented. */
-function toIsoInstant(date: string, time: string | null | undefined, tz: string | null | undefined): string {
-  const t = /^\d{2}:\d{2}$/.test(time ?? "") ? `${time}:00` : "18:00:00";
-  let offset = "+00:00";
-  if (tz) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" })
-        .formatToParts(new Date(`${date}T12:00:00Z`));
-      const named = parts.find((p) => p.type === "timeZoneName")?.value ?? "";
-      const m = named.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
-      if (m) offset = `${m[1]}${m[2].padStart(2, "0")}:${m[3] ?? "00"}`;
-    } catch {
-      /* unknown zone — keep UTC, the caller records the reason */
-    }
+/** The zone offset (minutes) in effect at a given wall-clock moment. */
+function zoneOffsetMinutes(atUtc: Date, tz: string): number | null {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).formatToParts(atUtc);
+    const named = parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+    if (/^GMT$|^UTC$|^GMT\+00:00$/.test(named.trim())) return 0; // bare GMT/UTC (e.g. London winter)
+    const m = named.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+    if (!m) return null;
+    const sign = m[1] === "-" ? -1 : 1;
+    return sign * (Number(m[2]) * 60 + Number(m[3] ?? "0"));
+  } catch {
+    return null; // unknown / invalid IANA zone
   }
-  return `${date}T${t}${offset}`;
+}
+
+function isValidZone(tz: string): boolean {
+  return zoneOffsetMinutes(new Date("2027-01-15T12:00:00Z"), tz) !== null;
+}
+
+/** local date + HH:MM + IANA zone → fixed-offset ISO instant.
+ *
+ * R4-LR01 correction 1: NO assumed time and NO assumed offset. A missing
+ * or invalid start time / timezone leaves the draft date-only (precision
+ * DAY) with the gap recorded as an unresolved field — publication stays
+ * blocked until the organizer supplies the value. When both are present
+ * the offset is resolved at the event's own local date+time (DST-correct,
+ * two-pass), never at an arbitrary noon probe. */
+function resolveWhen(date: string, time: string | null | undefined, tz: string | null | undefined): {
+  startsAt: string;
+  precision: "FULL" | "DAY";
+  unresolved: UnresolvedField[];
+} {
+  const unresolved: UnresolvedField[] = [];
+  const timeOk = /^\d{2}:\d{2}$/.test(time ?? "");
+  const tzOk = !!tz && isValidZone(tz);
+  if (!timeOk) unresolved.push("START_TIME");
+  if (!tzOk) unresolved.push("TIMEZONE");
+  if (!timeOk || !tzOk) {
+    // date-only representation — the unknown time/offset is NOT invented
+    return { startsAt: date, precision: "DAY", unresolved };
+  }
+  const guess = new Date(`${date}T${time}:00Z`);
+  const off1 = zoneOffsetMinutes(guess, tz!)!;
+  const off2 = zoneOffsetMinutes(new Date(guess.getTime() - off1 * 60_000), tz!) ?? off1;
+  const off = off2;
+  const sign = off < 0 ? "-" : "+";
+  const hh = String(Math.floor(Math.abs(off) / 60)).padStart(2, "0");
+  const mm = String(Math.abs(off) % 60).padStart(2, "0");
+  return { startsAt: `${date}T${time}:00${sign}${hh}:${mm}`, precision: "FULL", unresolved };
+}
+
+/** Exact decimal-string → minor units (no float drift, no clamping).
+ * Returns null when the value is not a plain 0–2-decimal amount. */
+function parseMinorUnits(price: string | null | undefined): number | null {
+  if (!price || !/^\d+(\.\d{1,2})?$/.test(price)) return null;
+  const [whole, frac = ""] = price.split(".");
+  const minor = Number(whole) * 100 + Number(`${frac}00`.slice(0, 2));
+  return Number.isSafeInteger(minor) ? minor : null;
 }
 
 /** Find an existing draft/event linked to a source identity. */
@@ -211,11 +327,69 @@ function appendPublicationAudit(subjectId: string, action: string, fromState: st
   );
 }
 
+/* ================================================================== */
+/* Organizer identity (R4-LR01 correction 2)                             */
+/* ================================================================== */
+
+/** Resolve the organizing organization to a REAL crm_organizations row.
+ *
+ * Precedence: the staff-linked organization on the submission → a registry
+ * name match → an organization CREATED from the submission's own
+ * Organizations block (publicly evidenced organizer data, verified=0).
+ * Returns null when no real organization can be resolved — the caller
+ * refuses the row (ORGANIZER_NOT_LINKED) instead of inventing a
+ * pseudo-principal owner. */
+export function resolveOrganizerOrg(input: {
+  linkedOrgId: string | null;
+  organizerName: string | null;
+  submissionRef?: string;
+  orgBlock?: { name?: unknown; kind?: unknown; city?: unknown; country?: unknown; website?: unknown } | null;
+}): { orgId: string; created: boolean } | null {
+  const name = input.organizerName?.trim();
+  if (input.linkedOrgId) {
+    const linked = db.query("SELECT id FROM crm_organizations WHERE id = ?").get(input.linkedOrgId) as { id: string } | undefined;
+    if (linked) return { orgId: linked.id, created: false };
+  }
+  if (name) {
+    const byName = db
+      .query("SELECT id FROM crm_organizations WHERE lower(name) = lower(?) ORDER BY verified DESC, id LIMIT 1")
+      .get(name) as { id: string } | undefined;
+    if (byName) return { orgId: byName.id, created: false };
+  }
+  if (name && input.orgBlock && String(input.orgBlock.name ?? "").trim().toLowerCase() === name.toLowerCase()) {
+    const id = rid("org");
+    const external = input.submissionRef ?? id;
+    db.run(
+      `INSERT OR IGNORE INTO crm_organizations (id, source_system, external_id, name, sector, city, country, verified, notes, first_seen_run, last_seen_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        id,
+        "submission",
+        external,
+        name,
+        txtOrNull(input.orgBlock.kind),
+        txtOrNull(input.orgBlock.city),
+        txtOrNull(input.orgBlock.country),
+        0,
+        "created at draft conversion from the submission's Organizations block (unverified)",
+        null,
+        now(),
+      ],
+    );
+    const row = db
+      .query("SELECT id FROM crm_organizations WHERE source_system = 'submission' AND external_id = ?")
+      .get(external) as { id: string } | undefined;
+    if (row) return { orgId: row.id, created: true };
+  }
+  return null;
+}
+
 /** Organizer ownership row (LR03 D1 additive table). owner_id prefers the
  * submitter's engine user (so the promoter console scopes it to them);
- * otherwise the CRM organization principal — visible to staff/admin until
- * the organizer registers, never to other promoters. */
-function ensureOwnership(eventId: string, submitterEmail: string | null, organizerName: string, orgId: string | null): void {
+ * otherwise the REAL organization principal `org:<crm_organizations.id>` —
+ * visible to staff/admin until the organizer registers, never to other
+ * promoters. No hash pseudo-principals (R4-LR01 correction 2). */
+function ensureOwnership(eventId: string, submitterEmail: string | null, organizerName: string, orgId: string): void {
   let ownerId: string | null = null;
   let ownerName = organizerName;
   if (submitterEmail) {
@@ -225,9 +399,213 @@ function ensureOwnership(eventId: string, submitterEmail: string | null, organiz
       ownerName = u.name;
     }
   }
-  if (!ownerId) ownerId = orgId ? `org:${orgId}` : `organizer:${sha256Hex(organizerName).slice(0, 12)}`;
+  if (!ownerId) ownerId = `org:${orgId}`;
   db.run("INSERT OR IGNORE INTO event_owners (event_id, owner_id, owner_name, claimed_at) VALUES (?,?,?,?)", [eventId, ownerId, ownerName, now()]);
 }
+
+/* ================================================================== */
+/* The recorded authorization ledger (R4-LR01 correction 6)              */
+/* ================================================================== */
+
+export interface AuthorizationRecord {
+  id: string;
+  subject_type: string;
+  subject_id: string;
+  org_id: string | null;
+  decision: string;
+  decided_by: string;
+  decided_at: string;
+  basis: string | null;
+  rights_scope: string | null;
+  expires_at: string | null;
+  notes: string | null;
+}
+
+const AUTH_SUBJECT_TYPES = ["event", "edition", "organization", "market"] as const;
+const AUTH_DECISIONS = ["GRANTED", "DENIED", "REVOKED"] as const;
+
+/** The LATEST recorded decision for a subject — whatever it says. A later
+ * REVOKED or DENIED therefore supersedes an earlier GRANTED (the
+ * revocation check the R4 battery missed). */
+export function latestAuthorization(subjectType: string, subjectId: string): AuthorizationRecord | null {
+  const row = db
+    .query(
+      `SELECT id, subject_type, subject_id, org_id, decision, decided_by, decided_at, basis, rights_scope, expires_at, notes
+       FROM event_authorizations WHERE subject_type = ? AND subject_id = ?
+       ORDER BY decided_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(subjectType, subjectId) as AuthorizationRecord | undefined;
+  return row ?? null;
+}
+
+function scopeCoversMarket(rightsScope: string | null | undefined, market: string): boolean {
+  if (!rightsScope) return true; // legacy rows recorded before scopes existed
+  const s = rightsScope.trim().toUpperCase();
+  return s === "ALL" || s === "*" || s.split(",").map((x) => x.trim()).includes(market);
+}
+
+function authorizationValid(auth: AuthorizationRecord, market: string | null): { ok: boolean; reason: string } {
+  if (auth.decision !== "GRANTED") {
+    return { ok: false, reason: `latest recorded decision for ${auth.subject_type} ${auth.subject_id} is ${auth.decision} (decided ${auth.decided_at} by ${auth.decided_by})` };
+  }
+  if (auth.expires_at) {
+    const exp = Date.parse(auth.expires_at);
+    if (Number.isFinite(exp) && exp < Date.now()) {
+      return { ok: false, reason: `authorization for ${auth.subject_type} ${auth.subject_id} expired ${auth.expires_at}` };
+    }
+  }
+  if (market && !scopeCoversMarket(auth.rights_scope, market)) {
+    return { ok: false, reason: `authorization scope '${auth.rights_scope}' does not cover market ${market}` };
+  }
+  if (!auth.basis || auth.basis.trim() === "") {
+    return { ok: false, reason: `GRANTED decision for ${auth.subject_type} ${auth.subject_id} carries no evidence basis` };
+  }
+  return { ok: true, reason: "" };
+}
+
+/** Record an organizer / market authorization decision. This is the
+ * INDEPENDENT evidence path — admin-only, basis mandatory — that approval
+ * and release later VERIFY. Recording is completely separate from the
+ * release operation so an approval action can never manufacture the
+ * evidence it is supposed to check (R4-LR01 correction 6). */
+export function recordAuthorization(
+  input: {
+    subject_type: string;
+    subject_id: string;
+    decision: string;
+    basis: string;
+    rights_scope?: string | null;
+    expires_at?: string | null;
+    notes?: string | null;
+  },
+  actor: Principal,
+): { ok: boolean; code?: string; message?: string; record?: AuthorizationRecord } {
+  if (!(AUTH_SUBJECT_TYPES as readonly string[]).includes(input.subject_type)) {
+    return { ok: false, code: "BAD_SUBJECT", message: `subject_type must be one of ${AUTH_SUBJECT_TYPES.join(", ")}` };
+  }
+  if (!(AUTH_DECISIONS as readonly string[]).includes(input.decision)) {
+    return { ok: false, code: "BAD_DECISION", message: `decision must be one of ${AUTH_DECISIONS.join(", ")} (use PENDING only through the review surface)` };
+  }
+  const subjectId = input.subject_id?.trim();
+  if (!subjectId) return { ok: false, code: "BAD_SUBJECT", message: "subject_id is required" };
+  const basis = input.basis?.trim();
+  if (!basis) {
+    return { ok: false, code: "BASIS_REQUIRED", message: "an evidence basis is required (the agreement, LOI or verification record this decision stands on)" };
+  }
+  let orgId: string | null = null;
+  if (input.subject_type === "organization") {
+    const org = db.query("SELECT id FROM crm_organizations WHERE id = ? OR lower(name) = lower(?)").get(subjectId, subjectId) as { id: string } | undefined;
+    if (!org) return { ok: false, code: "ORG_NOT_FOUND", message: `no crm_organizations row for '${subjectId}' — link the organizer first` };
+    orgId = org.id;
+  }
+  const scope = input.rights_scope?.trim() ? input.rights_scope.trim().toUpperCase() : null;
+  if (scope && scope !== "ALL" && scope !== "*" && !scope.split(",").every((m: string) => !!MARKET_BY_COUNTRY[m.trim()])) {
+    return { ok: false, code: "BAD_SCOPE", message: "rights_scope must be 'ALL' or a comma-separated market list (e.g. ZW,ZA)" };
+  }
+  let expires: string | null = null;
+  if (input.expires_at) {
+    const t = Date.parse(input.expires_at);
+    if (!Number.isFinite(t)) return { ok: false, code: "BAD_EXPIRY", message: "expires_at must be an ISO date/datetime" };
+    expires = input.expires_at;
+  }
+  const attribution = `${actor.email} (${actor.role})`;
+  const id = rid("auth");
+  const stamp = now();
+  db.run(
+    `INSERT INTO event_authorizations (id, subject_type, subject_id, org_id, decision, decided_by, decided_at, basis, rights_scope, expires_at, notes)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, input.subject_type, input.subject_type === "organization" && orgId ? orgId : subjectId, orgId, input.decision, attribution, stamp, basis, scope, expires, input.notes?.trim() || null],
+  );
+  db.run(
+    `INSERT INTO publication_audit (id, subject_type, subject_id, action, from_state, to_state, actor, at, reason)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    [rid("pub"), `authorization:${input.subject_type}`, subjectId, `authorization.${input.decision.toLowerCase()}`, "", input.decision, attribution, stamp, basis],
+  );
+  return { ok: true, record: latestAuthorization(input.subject_type, subjectId) ?? undefined };
+}
+
+export interface PublicationGateResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  market_approved: boolean;
+  authorization?: AuthorizationRecord;
+  checked: { subject_type: string; subject_id: string; outcome: string }[];
+}
+
+/** THE PUBLICATION GATE — verify, never manufacture.
+ *
+ * Checks, in order: (a) the event's market is an authorized Wave 1 market
+ * or carries a recorded market approval; (b) a VALID independently
+ * recorded organizer authorization exists for the subject chain
+ * (event → source edition → organizing organization), where valid means
+ * latest decision GRANTED (revocation-aware), unexpired, scope covering
+ * the market, with an evidence basis. Publishing DOES NOT write any
+ * authorization row. */
+export function verifyPublicationAuthorization(eventId: string): PublicationGateResult {
+  const row = db
+    .query(
+      `SELECT e.id, e.market, m.organizer_org_id, m.source_kind, m.source_ref FROM events e
+       LEFT JOIN event_draft_meta m ON m.event_id = e.id WHERE e.id = ?`,
+    )
+    .get(eventId) as { id: string; market: string; organizer_org_id: string | null; source_kind: string | null; source_ref: string | null } | undefined;
+  if (!row) return { ok: false, code: "NOT_FOUND", message: `no event '${eventId}'`, market_approved: false, checked: [] };
+  const checked: PublicationGateResult["checked"] = [];
+
+  // (a) market gate — Wave 1 by default, extended only by recorded approval
+  let marketApproved = (WAVE1_PUBLICATION_MARKETS as readonly string[]).includes(row.market);
+  if (!marketApproved) {
+    const mAuth = latestAuthorization("market", row.market);
+    const verdict = mAuth ? authorizationValid(mAuth, row.market) : null;
+    marketApproved = !!(mAuth && verdict?.ok);
+    checked.push({ subject_type: "market", subject_id: row.market, outcome: mAuth ? (verdict!.ok ? "GRANTED (valid)" : verdict!.reason) : "no recorded market approval" });
+  }
+  if (!marketApproved) {
+    return {
+      ok: false,
+      code: "MARKET_NOT_APPROVED",
+      message: `market ${row.market} is outside the authorized Wave 1 publication markets (${WAVE1_PUBLICATION_MARKETS.join(", ")}) — publication stays blocked until a separate market approval is recorded`,
+      market_approved: false,
+      checked,
+    };
+  }
+
+  // (b) the organizer/subject authorization chain. Edition subjects are
+  // checked by BOTH identities (registry table id and external EVT-… id)
+  // so evidence recorded against either form resolves.
+  const subjects: { subject_type: string; subject_id: string }[] = [{ subject_type: "event", subject_id: row.id }];
+  if (row.source_kind === "CATALOG_EDITION" && row.source_ref) {
+    subjects.push({ subject_type: "edition", subject_id: row.source_ref });
+    const edRow = db.query("SELECT id FROM event_editions_staged WHERE external_id = ?").get(row.source_ref) as { id: string } | undefined;
+    if (edRow) subjects.push({ subject_type: "edition", subject_id: edRow.id });
+  }
+  if (row.organizer_org_id) subjects.push({ subject_type: "organization", subject_id: row.organizer_org_id });
+  let firstValid: AuthorizationRecord | undefined;
+  for (const s of subjects) {
+    const auth = latestAuthorization(s.subject_type, s.subject_id);
+    if (!auth) {
+      checked.push({ subject_type: s.subject_type, subject_id: s.subject_id, outcome: "no recorded decision" });
+      continue;
+    }
+    const verdict = authorizationValid(auth, row.market);
+    checked.push({ subject_type: s.subject_type, subject_id: s.subject_id, outcome: verdict.ok ? `GRANTED (valid, basis: ${auth.basis})` : verdict.reason });
+    if (verdict.ok && !firstValid) firstValid = auth;
+  }
+  if (!firstValid) {
+    return {
+      ok: false,
+      code: "AUTHORIZATION_REQUIRED",
+      message: `no valid recorded organizer authorization for event ${row.id} — ${checked.map((c) => `${c.subject_type}:${c.subject_id} → ${c.outcome}`).join("; ")} — record the organizer's ticket-selling authorization with its evidence basis BEFORE approving or publishing; the release operation will not create it`,
+      market_approved: true,
+      checked,
+    };
+  }
+  return { ok: true, market_approved: true, authorization: firstValid, checked };
+}
+
+/* ================================================================== */
+/* The single draft creation site                                        */
+/* ================================================================== */
 
 interface TierInput {
   name: string;
@@ -236,7 +614,6 @@ interface TierInput {
   per_order_limit: number;
 }
 
-/** The single creation site for a draft event row + its tiers. */
 function insertDraftEvent(input: {
   title: string;
   category: string;
@@ -245,6 +622,7 @@ function insertDraftEvent(input: {
   market: string;
   venue: string;
   startsAt: string;
+  datePrecision: "FULL" | "DAY";
   organizer: string;
   currency: string;
   cover: string;
@@ -255,7 +633,7 @@ function insertDraftEvent(input: {
   tiers: TierInput[];
 }): { id: string; slug: string } {
   const id = rid("evt");
-  const slug = freshSlug(slugify(input.title));
+  const slug = freshSlug(editionSlugBase(input.title, input.startsAt.slice(0, 10)));
   const zoneId = rid("zone");
   const tx = db.transaction(() => {
     db.run(
@@ -267,7 +645,7 @@ function insertDraftEvent(input: {
         input.organizer, input.cover, input.description, input.currency,
         JSON.stringify({ version: 1, kind: "ga", sections: [{ id: "s1", name: "Main", kind: "ga" }] }),
         // EXPLICIT fail-closed values — never a column default (§7.2):
-        "UNPUBLISHED", null, input.timezoneIana, input.admissionKind, "FULL", input.seriesExternalId, "ON_SALE",
+        "UNPUBLISHED", null, input.timezoneIana, input.admissionKind, input.datePrecision, input.seriesExternalId, "ON_SALE",
       ],
     );
     db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [zoneId, id, "Main"]);
@@ -295,25 +673,27 @@ function insertDraftMeta(input: {
   venueExternalId: string | null;
   observedPricing: unknown;
   venueContext: unknown;
+  unresolved: UnresolvedField[];
   actor: Principal;
 }): void {
   const stamp = now();
   db.run(
     `INSERT INTO event_draft_meta (event_id, draft_state, source_kind, source_ref, source_run, source_row_json,
        organizer_org_id, organizer_name, submitter_email, series_external_id, venue_external_id,
-       observed_pricing_json, venue_context_json, created_by, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       observed_pricing_json, venue_context_json, unresolved_json, created_by, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       input.eventId, "DRAFT_CREATED", input.sourceKind, input.sourceRef, input.sourceRun,
       JSON.stringify(input.sourceRow), input.organizerOrgId, input.organizerName, input.submitterEmail,
       input.seriesExternalId, input.venueExternalId,
       input.observedPricing === null ? null : JSON.stringify(input.observedPricing),
       input.venueContext === null ? null : JSON.stringify(input.venueContext),
+      JSON.stringify(input.unresolved),
       `${input.actor.email} (${input.actor.role})`, stamp, stamp,
     ],
   );
   appendPublicationAudit(input.eventId, "event_draft.created", "NULL", "UNPUBLISHED", `${input.actor.email} (${input.actor.role})`,
-    `draft created from ${input.sourceKind} ${input.sourceRef}`);
+    `draft created from ${input.sourceKind} ${input.sourceRef}${input.unresolved.length ? ` — unresolved: ${input.unresolved.join(", ")}` : ""}`);
 }
 
 /* ================================================================== */
@@ -346,8 +726,67 @@ const txt = (v: unknown): string | null => {
   return s === "" ? null : s;
 };
 
+const txtOrNull = (v: unknown): string | null => txt(v);
+
 /** Safe per-run cap — a conversion never spawns more drafts than this. */
 export const MAX_DRAFTS_PER_CONVERSION = 200;
+
+/** A normalized event row from EITHER source shape: a spreadsheet Events
+ * row, or the six-block form payload (R4-LR01 correction 7 — the form
+ * path maps event.name / mediaLegal.rights_confirmation / admissions.tiers
+ * through the SAME strict field contract, no parallel lax mapping). */
+interface NormalizedEventRow {
+  title: string;
+  data: Record<string, unknown>;
+  row: SubmissionSpreadsheetRow | null;
+  origin: string;
+  formTiers: { name: unknown; price: unknown; quantity: unknown }[] | null;
+  formCurrency: string | null;
+}
+
+function normalizeRows(payload: any, sheet: SubmissionSpreadsheetState | null): NormalizedEventRow[] {
+  const out: NormalizedEventRow[] = [];
+  if (sheet?.rows?.length) {
+    for (const r of sheet.rows) {
+      if (r.sheet !== "Events") continue;
+      out.push({ title: txt(r.data.event_name) ?? "", data: r.data, row: r, origin: `Events!row ${r.row_number}`, formTiers: null, formCurrency: null });
+    }
+    return out;
+  }
+  // no bulk upload — the six-block form payload is a single event source
+  const e = payload?.event ?? {};
+  const m = payload?.mediaLegal ?? {};
+  const a = payload?.admissions ?? {};
+  const name = txt(e.name);
+  if (!name) return out;
+  const formRights = m.rights_confirmation === true ? "yes" : m.rights_confirmation === false ? "no" : null;
+  out.push({
+    title: name,
+    data: {
+      event_name: name,
+      series_name: txt(e.series_name) ?? null,
+      start_date: txt(e.start_date) ?? null,
+      start_time: txt(e.start_time) ?? null,
+      end_date: txt(e.end_date) ?? null,
+      timezone: txt(e.timezone) ?? null,
+      city: txt(e.city) ?? null,
+      country: txt(e.country) ?? null,
+      venue_name: txt(e.venue_name) ?? null,
+      category: txt(e.category) ?? null,
+      admission_kind: txt(e.admission_kind) ?? null,
+      expected_capacity: txt(e.expected_capacity) ?? null,
+      public_url: txt(e.public_url) ?? null,
+      artwork_url: txt(m.poster_url) ?? null,
+      rights_confirmation: formRights,
+      notes: txt(e.description) ?? null,
+    },
+    row: null,
+    origin: "form-payload",
+    formTiers: Array.isArray(a.tiers) ? a.tiers : null,
+    formCurrency: txt(a.currency),
+  });
+  return out;
+}
 
 export function draftsFromSubmission(subRef: string, actor: Principal): ConversionResult {
   const empty = (code: string, message: string): ConversionResult => ({
@@ -368,24 +807,29 @@ export function draftsFromSubmission(subRef: string, actor: Principal): Conversi
   const payload = sub.payload_json ? JSON.parse(sub.payload_json) : {};
   const sheet: SubmissionSpreadsheetState | null = sub.spreadsheet_json ? JSON.parse(sub.spreadsheet_json) : null;
 
-  const organizerName = txt(payload?.organization?.name) ?? txt(payload?.event?.organizer_name) ?? txt(sub.submitter_org) ?? txt(sub.submitter_name) ?? "Organizer";
-  const submitterEmail = txt(sub.submitter_email);
-  const linkedOrgId = txt(sub.linked_org_id);
-
-  const eventRows: { title: string; data: Record<string, unknown>; row: SubmissionSpreadsheetRow | null; origin: string }[] = [];
-  if (sheet?.rows?.length) {
-    for (const r of sheet.rows) {
-      if (r.sheet !== "Events") continue;
-      eventRows.push({ title: txt(r.data.event_name) ?? "", data: r.data, row: r, origin: `Events!row ${r.row_number}` });
-    }
-  } else if (payload?.event?.name) {
-    // no bulk upload — the six-block form payload is a single event source
-    eventRows.push({ title: payload.event.name, data: payload.event, row: null, origin: "form-payload" });
-  }
+  const eventRows = normalizeRows(payload, sheet);
   if (eventRows.length === 0) return empty("NO_EVENT_ROWS", "the submission carries no Events rows and no form event");
 
   const admissions: SubmissionSpreadsheetRow[] = (sheet?.rows ?? []).filter((r) => r.sheet === "Admissions");
   const venues: SubmissionSpreadsheetRow[] = (sheet?.rows ?? []).filter((r) => r.sheet === "Venues");
+
+  // the organizer identity (R4-LR01 correction 2): a REAL organization row
+  const organizerName =
+    txt(payload?.organization?.name) ?? txt(sheet?.rows?.find((r) => r.sheet === "Organizations")?.data?.organizer_name) ??
+    txt(payload?.event?.organizer_name) ?? txt(sub.submitter_org) ?? txt(sub.submitter_name) ?? "";
+  const submitterEmail = txt(sub.submitter_email);
+  const linkedOrgId = txt(sub.linked_org_id);
+  const orgBlock = payload?.organization ?? null;
+  const orgResolution = resolveOrganizerOrg({ linkedOrgId, organizerName: organizerName || null, submissionRef: sub.reference, orgBlock });
+  if (!orgResolution) {
+    // fail-closed: without a resolvable organizer organization there is no
+    // owner to hold rights — every row is refused, visibly
+    return empty(
+      "ORGANIZER_NOT_LINKED",
+      `no organizing organization could be resolved for submission ${sub.reference} ('${organizerName || "(none)"}') — link or register the organizer (crm_organizations) before conversion; pseudo-owner drafts are refused`,
+    );
+  }
+  const organizerOrgId = orgResolution.orgId;
 
   const outcomes: DraftRowOutcome[] = [];
   let created = 0, skipped = 0, flagged = 0, invalid = 0;
@@ -410,7 +854,7 @@ export function draftsFromSubmission(subRef: string, actor: Principal): Conversi
 
     const rights = txt(d.rights_confirmation)?.toLowerCase();
     if (rights !== "yes" && rights !== "y") {
-      outcomes.push({ source_row: ev.origin, title, disposition: "RIGHTS_NOT_CONFIRMED", reasons: ["rights_confirmation must be 'yes' before a draft can exist"] });
+      outcomes.push({ source_row: ev.origin, title, disposition: "RIGHTS_NOT_CONFIRMED", reasons: ["rights_confirmation must be 'yes' before a draft can exist (an attestation on the worksheet; the recorded authorization is still required before approval)"] });
       invalid++;
       continue;
     }
@@ -446,43 +890,100 @@ export function draftsFromSubmission(subRef: string, actor: Principal): Conversi
       continue;
     }
 
-    // duplicate slug guard (a same-titled commerce event is not silently merged)
-    const baseSlug = slugify(title);
-    const slugClash = db.query("SELECT id FROM events WHERE slug = ? OR slug LIKE ?").get(baseSlug, `${baseSlug}-%`);
-    if (slugClash) {
-      outcomes.push({ source_row: ev.origin, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with slug '${baseSlug}' already exists — review before converting`], existing_event_id: (slugClash as any).id });
+    // duplicate guard (R4-LR01 correction 3): the stable identity is
+    // title + DATE (+ market). A same-titled event on a DIFFERENT date is a
+    // legitimate repeated-edition draft; the same title on the SAME date
+    // and market is a true duplicate and is flagged, never merged.
+    const baseSlug = editionSlugBase(title, startDate);
+    const slugClash = db.query("SELECT id, starts_at, market FROM events WHERE slug = ? OR slug LIKE ?").get(baseSlug, `${baseSlug}-%`) as { id: string; starts_at: string; market: string } | undefined;
+    if (slugClash && slugClash.market === market) {
+      outcomes.push({ source_row: ev.origin, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with the same title, start date (${startDate}) and market already exists — review before converting (a different date for the same title converts as a new edition)`], existing_event_id: slugClash.id });
       flagged++;
       continue;
     }
 
+    /* ---- field resolution: NO SUBSTITUTIONS (R4-LR01 correction 1) ---- */
+    const unresolved: UnresolvedField[] = [];
     const city = txt(d.city) ?? "";
-    const venueName = txt(d.venue_name) ?? "TBA";
-    const categoryRaw = txt(d.category)?.toLowerCase() ?? "music";
-    const category = ["music", "festivals", "comedy", "sports", "faith", "arts"].includes(categoryRaw) ? categoryRaw : "music";
-    const admissionRaw = txt(d.admission_kind)?.toLowerCase() ?? "paid";
+    if (!city) unresolved.push("CITY");
+    const venueName = txt(d.venue_name) ?? "";
+    if (!venueName) unresolved.push("VENUE");
+    const categoryRaw = txt(d.category)?.toLowerCase() ?? null;
+    const category = categoryRaw && (CATEGORIES as readonly string[]).includes(categoryRaw) ? categoryRaw : "";
+    if (!category) unresolved.push("CATEGORY");
+    const admissionRaw = txt(d.admission_kind)?.toLowerCase() ?? null;
     const admissionKind =
       admissionRaw === "paid" ? "PAID" : admissionRaw === "free_registration" ? "FREE_REGISTRATION" : "UNKNOWN";
+    if (admissionKind === "UNKNOWN") unresolved.push("ADMISSION_KIND");
     const tz = txt(d.timezone);
+    const when = resolveWhen(startDate, txt(d.start_time), tz);
+    unresolved.push(...when.unresolved);
 
-    // admission tiers: error-free Admissions rows matching this event name
-    const tiers: TierInput[] = [];
-    for (const a of admissions) {
-      if (a.errors.length > 0) continue;
-      const name = txt(a.data.event_name);
-      if (!name || name.toLowerCase().replace(/\s+/g, "") !== title.toLowerCase().replace(/\s+/g, "")) continue;
-      const price = Number(txt(a.data.price));
-      const qty = Number(txt(a.data.quantity));
-      if (!Number.isFinite(price) || !Number.isFinite(qty) || qty <= 0) continue;
-      tiers.push({
-        name: txt(a.data.tier_name) ?? "General",
-        price_minor: Math.max(0, Math.round(price * 100)),
-        remaining: Math.min(100_000, Math.floor(qty)),
-        per_order_limit: 4,
-      });
+    /* ---- admission tiers: currency-aware, quantity-validated (corr. 4) -- */
+    const unresolvedTiers: UnresolvedField[] = [];
+    const tierDrafts: { name: string; price_minor: number; remaining: number; currency: string }[] = [];
+    const tierIssues: string[] = [];
+    const collectTier = (tierName: string | null, currencyRaw: string | null, priceRaw: string | null, qtyRaw: string | null, label: string) => {
+      const currency = currencyRaw?.trim().toUpperCase() ?? null;
+      if (!currency || !(SUPPORTED_CURRENCIES as readonly string[]).includes(currency)) {
+        tierIssues.push(`${label}: admission currency '${currencyRaw ?? "(missing)"}' is not a supported currency (${SUPPORTED_CURRENCIES.join(", ")}) — tier not created`);
+        unresolvedTiers.push("ADMISSION_CURRENCY");
+        return;
+      }
+      const minor = parseMinorUnits(priceRaw);
+      if (minor === null) {
+        tierIssues.push(`${label}: price '${priceRaw ?? "(missing)"}' is not a plain 0–2-decimal major-unit amount — tier not created`);
+        unresolvedTiers.push("INVALID_PRICE");
+        return;
+      }
+      if (!qtyRaw || !/^\d+$/.test(qtyRaw)) {
+        tierIssues.push(`${label}: quantity '${qtyRaw ?? "(missing)"}' is not a whole number — tier not created`);
+        unresolvedTiers.push("INVALID_QUANTITY");
+        return;
+      }
+      const qty = Number(qtyRaw);
+      if (qty === 0) {
+        tierIssues.push(`${label}: authorized quantity is zero — tier recorded at zero inventory until an authorized quantity is provided`);
+        unresolvedTiers.push("AUTHORIZED_CAPACITY");
+        tierDrafts.push({ name: tierName || "General", price_minor: minor, remaining: 0, currency });
+        return;
+      }
+      if (qty > MAX_TIER_QUANTITY) {
+        tierIssues.push(`${label}: quantity ${qty} exceeds the ${MAX_TIER_QUANTITY} per-tier maximum — refused rather than clipped`);
+        unresolvedTiers.push("QUANTITY_OVERFLOW");
+        return;
+      }
+      tierDrafts.push({ name: tierName || "General", price_minor: minor, remaining: qty, currency });
+    };
+    if (ev.formTiers) {
+      for (const [i, t] of ev.formTiers.entries()) {
+        collectTier(txt(t?.name), ev.formCurrency, txt(t?.price) ?? (typeof t?.price === "number" ? String(t.price) : null), txt(t?.quantity) ?? (typeof t?.quantity === "number" ? String(t.quantity) : null), `Admissions form tier ${i + 1}`);
+      }
+    } else {
+      for (const a of admissions) {
+        if (a.errors.length > 0) continue;
+        const name = txt(a.data.event_name);
+        if (!name || name.toLowerCase().replace(/\s+/g, "") !== title.toLowerCase().replace(/\s+/g, "")) continue;
+        collectTier(txt(a.data.tier_name), txt(a.data.currency), txt(a.data.price), txt(a.data.quantity), `Admissions!row ${a.row_number}`);
+      }
     }
-    if (admissionKind === "PAID" && tiers.length === 0) {
-      reasons.push("NEEDS_ADMISSION_TIERS: no valid Admissions rows matched — an APPROVED paid draft cannot publish without tiers");
+    const tierCurrencies = new Set(tierDrafts.map((t) => t.currency));
+    if (tierCurrencies.size > 1) {
+      tierIssues.push(`admission tiers carry conflicting currencies (${[...tierCurrencies].join(", ")}) — resolve to a single currency before publication`);
+      unresolvedTiers.push("CURRENCY_CONFLICT");
     }
+    if (admissionKind === "PAID" && tierDrafts.length === 0) {
+      unresolvedTiers.push("ADMISSION_TIERS");
+      tierIssues.push("no valid Admissions rows matched — a paid draft cannot publish without tiers");
+    }
+    // currency: the tiers' own currency when present; for free events the
+    // documented market display default (no price is ever created from it)
+    const eventCurrency = tierCurrencies.size === 1 ? [...tierCurrencies][0]
+      : admissionKind === "FREE_REGISTRATION" ? CURRENCY_BY_MARKET[market]
+      : "";
+    if (admissionKind === "PAID" && !eventCurrency) unresolvedTiers.push("ADMISSION_CURRENCY");
+    for (const issue of tierIssues) reasons.push(issue);
+    unresolved.push(...unresolvedTiers);
 
     const venueCtx = venues
       .map((v) => v.data)
@@ -492,39 +993,41 @@ export function draftsFromSubmission(subRef: string, actor: Principal): Conversi
     const inserted = insertDraftEvent({
       title,
       category,
-      city: city || (market === "ZW" ? "Harare" : "Johannesburg"),
+      city,
       country,
       market,
       venue: venueName,
-      startsAt: toIsoInstant(startDate, txt(d.start_time), tz),
+      startsAt: when.startsAt,
+      datePrecision: when.precision,
       organizer: organizerName,
-      currency: CURRENCY_BY_MARKET[market],
+      currency: eventCurrency,
       cover,
       description: txt(d.notes) ?? txt(d.public_url) ?? "",
       timezoneIana: tz,
       admissionKind,
       seriesExternalId: txt(d.series_name) ? `series:${slugify(txt(d.series_name)!)}` : null,
-      tiers,
+      tiers: tierDrafts.map((t) => ({ name: t.name, price_minor: t.price_minor, remaining: t.remaining, per_order_limit: 4 })),
     });
     insertDraftMeta({
       eventId: inserted.id,
       sourceKind: "SUBMISSION",
       sourceRef: sub.reference,
       sourceRun: null,
-      sourceRow: { origin: ev.origin, external_id: externalId, content_hash: contentHash, filename: sheet?.filename ?? null, source_sha256: sheet?.source_sha256 ?? null, data: d, warnings: ev.row?.warnings ?? [] },
-      organizerOrgId: linkedOrgId,
-      organizerName,
+      sourceRow: { origin: ev.origin, external_id: externalId, content_hash: contentHash, filename: sheet?.filename ?? null, source_sha256: sheet?.source_sha256 ?? null, data: d, warnings: ev.row?.warnings ?? [], unresolved, tier_issues: tierIssues },
+      organizerOrgId,
+      organizerName: organizerName || "Organizer",
       submitterEmail,
       seriesExternalId: txt(d.series_name) ? `series:${slugify(txt(d.series_name)!)}` : null,
       venueExternalId: null,
       observedPricing: null,
       venueContext: venueCtx,
+      unresolved,
       actor,
     });
-    ensureOwnership(inserted.id, submitterEmail, organizerName, linkedOrgId);
+    ensureOwnership(inserted.id, submitterEmail, organizerName || "Organizer", organizerOrgId);
     recordExternalLink(inserted.id, sourceSystem, externalId, contentHash, txt(d.public_url));
     outcomes.push({ source_row: ev.origin, title, disposition: "DRAFT_CREATED", reasons, draft_id: inserted.id, slug: inserted.slug });
-    if (reasons.length > 0) flagged++;
+    if (reasons.length > 0 || unresolved.length > 0) flagged++;
     created++;
   }
 
@@ -595,33 +1098,31 @@ export function draftsFromEditions(input: { editionIds?: string[]; runId?: strin
     }
 
     // the authorization gate (schema.ts): a GRANTED decision for this
-    // edition, or for its organizing organization
-    const org = series
-      ? (db.query("SELECT id, name FROM crm_organizations WHERE id = ?").get(series.org_id) as { id: string; name: string } | undefined)
+    // edition, or for its organizing organization. R4-LR01 correction 2:
+    // the organization FK is event_series.organizer_org_id (the previous
+    // series.org_id read always missed) and the lookup is
+    // REVOCATION-AWARE (the LATEST decision must be GRANTED — a later
+    // REVOKED/DENIED supersedes an earlier grant).
+    const org = series?.organizer_org_id
+      ? (db.query("SELECT id, name FROM crm_organizations WHERE id = ?").get(series.organizer_org_id) as { id: string; name: string } | undefined)
       : undefined;
-    const auth = (
-      org
-        ? db
-            .query(
-              `SELECT id FROM event_authorizations
-               WHERE decision = 'GRANTED' AND (
-                 (subject_type = 'edition' AND subject_id = ?)
-                 OR (subject_type = 'organization' AND subject_id = ?)
-               ) ORDER BY decided_at DESC LIMIT 1`,
-            )
-            .get(editionId, org.id)
-        : db
-            .query(
-              `SELECT id FROM event_authorizations
-               WHERE decision = 'GRANTED' AND subject_type = 'edition' AND subject_id = ?
-               ORDER BY decided_at DESC LIMIT 1`,
-            )
-            .get(editionId)
-    ) as { id: string } | undefined;
-    if (!auth) {
+    const authSubjects: { subject_type: string; subject_id: string }[] = [{ subject_type: "edition", subject_id: editionId }];
+    if (org) authSubjects.push({ subject_type: "organization", subject_id: org.id });
+    let authOk = false;
+    const authReasons: string[] = [];
+    for (const s of authSubjects) {
+      const auth = latestAuthorization(s.subject_type, s.subject_id);
+      if (!auth) { authReasons.push(`no recorded decision for ${s.subject_type} ${s.subject_id}`); continue; }
+      const country = txt(ed.country)?.toUpperCase() ?? "";
+      const marketForScope = MARKET_BY_COUNTRY[country] ?? null; // null → scope check deferred to the release gate
+      const verdict = authorizationValid(auth, marketForScope);
+      if (verdict.ok) { authOk = true; break; }
+      authReasons.push(`${s.subject_type} ${s.subject_id}: ${verdict.reason}`);
+    }
+    if (!authOk) {
       outcomes.push({
         source_row: editionId, title, disposition: "AUTHORIZATION_REQUIRED",
-        reasons: [org ? `no GRANTED event_authorizations decision for edition ${ed.external_id} or organization ${org.name} — record the organizer authorization first` : `no GRANTED event_authorizations decision for edition ${ed.external_id}`],
+        reasons: authReasons.length ? authReasons : [`no GRANTED event_authorizations decision for edition ${ed.external_id} or its organizing organization — record the organizer authorization first`],
       });
       invalid++;
       continue;
@@ -663,73 +1164,129 @@ export function draftsFromEditions(input: { editionIds?: string[]; runId?: strin
       continue;
     }
 
-    const baseSlug = slugify(title);
-    const slugClash = db.query("SELECT id FROM events WHERE slug = ? OR slug LIKE ?").get(baseSlug, `${baseSlug}-%`);
-    if (slugClash) {
-      outcomes.push({ source_row: editionId, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with slug '${baseSlug}' already exists — review before converting`], existing_event_id: (slugClash as any).id });
+    // duplicate guard (R4-LR01 correction 3): title + DATE identity — a
+    // different date for the same title is a legitimate new edition
+    const dateOnly = localDate.slice(0, 10);
+    const baseSlug = editionSlugBase(title, dateOnly);
+    const slugClash = db.query("SELECT id, market FROM events WHERE slug = ? OR slug LIKE ?").get(baseSlug, `${baseSlug}-%`) as { id: string; market: string } | undefined;
+    if (slugClash && slugClash.market === market) {
+      outcomes.push({ source_row: editionId, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with the same title, date (${dateOnly}) and market already exists — review before converting (a different date converts as a new edition)`], existing_event_id: slugClash.id });
       flagged++;
       continue;
     }
 
+    /* ---- field resolution: NO SUBSTITUTIONS (R4-LR01 correction 1) ---- */
+    const unresolved: UnresolvedField[] = [];
+    const reasons: string[] = [];
+    const city = txt(ed.city) ?? "";
+    if (!city) unresolved.push("CITY");
+    const categoryRaw = txt(series?.category)?.toLowerCase() ?? null;
+    const category = categoryRaw && (CATEGORIES as readonly string[]).includes(categoryRaw) ? categoryRaw : "";
+    if (!category) unresolved.push("CATEGORY");
+    const venueName = txt(venue?.name) ?? "";
+    if (!venueName) unresolved.push("VENUE");
+    const when = resolveWhen(dateOnly, txt(ed.time_local), txt(ed.tz));
+    unresolved.push(...when.unresolved);
+
     // pricing: AUTHORIZED_OFFER rows become tiers; SOURCE_OBSERVED rows are
-    // carried as observed context only (a worksheet price is never an offer)
+    // carried as observed context only (a worksheet price is never an offer).
+    // R4-LR01 correction 4: NO fabricated inventory — an AUTHORIZED_OFFER
+    // without a recorded quantity becomes a ZERO-inventory tier and the
+    // draft stays unpublishable until the authorized capacity exists.
     const pricingRows = db.query("SELECT * FROM staged_pricing WHERE edition_id = ?").all(editionId) as any[];
-    const tiers: TierInput[] = pricingRows
-      .filter((p) => p.kind === "AUTHORIZED_OFFER")
-      .map((p) => ({
-        name: "Authorized offer",
-        price_minor: Math.max(0, Math.floor(Number(p.amount_minor_from ?? 0))),
-        remaining: 200,
-        per_order_limit: 4,
-      }));
+    const offerRows = pricingRows.filter((p) => p.kind === "AUTHORIZED_OFFER");
+    const tierDrafts: { name: string; price_minor: number; currency: string }[] = [];
+    for (const p of offerRows) {
+      const minor = Number(p.amount_minor_from);
+      const currency = txt(p.currency)?.toUpperCase() ?? null;
+      if (!Number.isSafeInteger(minor) || minor < 0) {
+        reasons.push(`AUTHORIZED_OFFER pricing row '${p.id}': amount_minor_from '${p.amount_minor_from}' is not a non-negative integer minor amount — tier not created`);
+        unresolved.push("INVALID_PRICE");
+        continue;
+      }
+      if (!currency || !(SUPPORTED_CURRENCIES as readonly string[]).includes(currency)) {
+        reasons.push(`AUTHORIZED_OFFER pricing row '${p.id}': currency '${p.currency ?? "(missing)"}' is not supported — tier not created`);
+        unresolved.push("ADMISSION_CURRENCY");
+        continue;
+      }
+      tierDrafts.push({ name: "Authorized offer", price_minor: minor, currency });
+    }
+    const offerCurrencies = new Set(tierDrafts.map((t) => t.currency));
+    if (offerCurrencies.size > 1) {
+      reasons.push(`authorized offers carry conflicting currencies (${[...offerCurrencies].join(", ")}) — resolve before publication`);
+      unresolved.push("CURRENCY_CONFLICT");
+    }
+    if (offerRows.length > 0 && tierDrafts.length > 0) {
+      // staged AUTHORIZED_OFFER pricing carries no quantity column: the
+      // tier is created at ZERO inventory (visible, honest) until the
+      // authorized quantity is recorded — never the fabricated 200
+      reasons.push("NEEDS_AUTHORIZED_CAPACITY: the AUTHORIZED_OFFER records a price but no authorized quantity — tier created at zero inventory until capacity is recorded");
+      unresolved.push("AUTHORIZED_CAPACITY");
+    }
+    if (tierDrafts.length === 0) {
+      reasons.push("NEEDS_AUTHORIZED_PRICING: only SOURCE_OBSERVED pricing exists — an authorized offer must be recorded before publish");
+      unresolved.push("ADMISSION_TIERS");
+    }
     const observed = pricingRows
       .filter((p) => p.kind === "SOURCE_OBSERVED")
       .map((p) => ({ currency: p.currency, from_minor: p.amount_minor_from, to_minor: p.amount_minor_to, observed_at: p.observed_at }));
-    const reasons: string[] = [];
-    if (tiers.length === 0) {
-      reasons.push("NEEDS_AUTHORIZED_PRICING: only SOURCE_OBSERVED pricing exists — an authorized offer must be recorded before publish");
-    }
+    const eventCurrency = offerCurrencies.size === 1 ? [...offerCurrencies][0] : "";
+    if (!eventCurrency && tierDrafts.length > 0) unresolved.push("ADMISSION_CURRENCY");
+    const admissionKind = tierDrafts.length > 0 ? "PAID" : "UNKNOWN";
+    if (admissionKind === "UNKNOWN") unresolved.push("ADMISSION_KIND");
 
     const createdEvent = insertDraftEvent({
       title,
-      category: txt(series?.category)?.toLowerCase() ?? "music",
-      city: txt(ed.city) ?? (market === "ZW" ? "Harare" : "Johannesburg"),
+      category,
+      city,
       country,
       market,
-      venue: txt(venue?.name) ?? "TBA",
-      startsAt: toIsoInstant(localDate.slice(0, 10), txt(ed.time_local), txt(ed.tz)),
-      organizer: txt(org?.name) ?? txt(series?.organizer) ?? "Organizer",
-      currency: txt(ed.currency) ?? CURRENCY_BY_MARKET[market],
+      venue: venueName,
+      startsAt: when.startsAt,
+      datePrecision: when.precision,
+      organizer: txt(org?.name) ?? txt(series?.organizer) ?? organizerNameForEdition(series),
+      currency: eventCurrency,
       cover: "/brand/cat-music.png",
       description: txt(ed.notes) ?? "",
       timezoneIana: txt(ed.tz),
-      admissionKind: tiers.length > 0 ? "PAID" : "UNKNOWN",
+      admissionKind,
       seriesExternalId: txt(series?.external_id),
-      tiers,
+      tiers: tierDrafts.map((t) => ({ name: t.name, price_minor: t.price_minor, remaining: 0, per_order_limit: 4 })),
     });
     insertDraftMeta({
       eventId: createdEvent.id,
       sourceKind: "CATALOG_EDITION",
       sourceRef: externalId,
       sourceRun: txt(ed.first_seen_run),
-      sourceRow: { edition_id: editionId, external_id: externalId, content_hash: contentHash, readiness: ed.readiness, local_date: localDate },
+      sourceRow: { edition_id: editionId, external_id: externalId, content_hash: contentHash, readiness: ed.readiness, local_date: localDate, unresolved, tier_issues: reasons },
       organizerOrgId: org?.id ?? null,
-      organizerName: txt(org?.name) ?? "Organizer",
+      organizerName: txt(org?.name) ?? organizerNameForEdition(series),
       submitterEmail: null,
       seriesExternalId: txt(series?.external_id),
       venueExternalId: txt(venue?.external_id),
       observedPricing: observed,
       venueContext: venue ? { id: venue.id, name: venue.name, city: venue.city, country: venue.country, capacity: venue.capacity } : null,
+      unresolved,
       actor,
     });
-    ensureOwnership(createdEvent.id, null, txt(org?.name) ?? "Organizer", org?.id ?? null);
+    ensureOwnership(createdEvent.id, null, txt(org?.name) ?? organizerNameForEdition(series), org?.id ?? "");
     recordExternalLink(createdEvent.id, sourceSystem, externalId, contentHash, txt(venue?.source_url));
     outcomes.push({ source_row: editionId, title, disposition: "DRAFT_CREATED", reasons, draft_id: createdEvent.id, slug: createdEvent.slug });
-    if (reasons.length > 0) flagged++;
+    if (reasons.length > 0 || unresolved.length > 0) flagged++;
     created++;
   }
 
   return { ok: true, source: { kind: "CATALOG_EDITION", ref: input.runId ?? `${editionIds.length} edition(s)` }, outcomes, created, skipped, flagged, invalid };
+}
+
+function organizerNameForEdition(series: any): string {
+  const n = txt(series?.organizer);
+  if (n) return n;
+  if (series?.organizer_org_id) {
+    const org = db.query("SELECT name FROM crm_organizations WHERE id = ?").get(series.organizer_org_id) as { name: string } | undefined;
+    if (org?.name) return org.name;
+  }
+  return "Organizer";
 }
 
 /* ================================================================== */
@@ -743,7 +1300,7 @@ export function listDrafts(filter: { state?: string; sourceKind?: string; q?: st
   const rows = db
     .query(
       `SELECT m.*, e.slug, e.title, e.category, e.city, e.country, e.market, e.venue, e.starts_at, e.organizer,
-              e.currency, e.publication_status, e.admission_kind, e.timezone_iana, e.series_external_id
+              e.currency, e.publication_status, e.admission_kind, e.timezone_iana, e.series_external_id, e.date_precision
        FROM event_draft_meta m JOIN events e ON e.id = m.event_id
        ORDER BY m.updated_at DESC`,
     )
@@ -770,6 +1327,7 @@ export function listDrafts(filter: { state?: string; sourceKind?: string; q?: st
         admission_kind: r.admission_kind,
         timezone_iana: r.timezone_iana,
         series_external_id: r.series_external_id,
+        date_precision: r.date_precision,
         draft_state: r.draft_state,
         source_kind: r.source_kind,
         source_ref: r.source_ref,
@@ -777,6 +1335,9 @@ export function listDrafts(filter: { state?: string; sourceKind?: string; q?: st
         organizer_org_id: r.organizer_org_id,
         organizer_name: r.organizer_name,
         submitter_email: r.submitter_email,
+        unresolved: r.unresolved_json ? JSON.parse(r.unresolved_json) : [],
+        market_approved: (WAVE1_PUBLICATION_MARKETS as readonly string[]).includes(r.market)
+          || (() => { const a = latestAuthorization("market", r.market); return !!(a && authorizationValid(a, r.market).ok); })(),
         decided_by: r.decided_by,
         decided_at: r.decided_at,
         published_by: r.published_by,
@@ -798,7 +1359,7 @@ export function draftDetail(idOrSlug: string): any {
     .query(
       `SELECT e.*, m.draft_state, m.source_kind, m.source_ref, m.source_run, m.source_row_json, m.organizer_org_id,
               m.organizer_name, m.submitter_email, m.series_external_id AS draft_series_external_id, m.venue_external_id,
-              m.observed_pricing_json, m.venue_context_json, m.decided_by, m.decided_at, m.decision_notes,
+              m.observed_pricing_json, m.venue_context_json, m.unresolved_json, m.decided_by, m.decided_at, m.decision_notes,
               m.published_by, m.published_at, m.created_by, m.created_at AS draft_created_at
        FROM events e LEFT JOIN event_draft_meta m ON m.event_id = e.id
        WHERE e.id = ? OR e.slug = ?`,
@@ -815,6 +1376,8 @@ export function draftDetail(idOrSlug: string): any {
     e.source_kind === "SUBMISSION"
       ? (db.query("SELECT id, reference, path, status, submitter_email, submitter_org, linked_org_id FROM public_submissions WHERE reference = ?").get(e.source_ref) as any)
       : null;
+  const gate = verifyPublicationAuthorization(e.id);
+  const unresolved = e.unresolved_json ? JSON.parse(e.unresolved_json) : [];
   return {
     event: {
       id: e.id, slug: e.slug, title: e.title, category: e.category, city: e.city, country: e.country, market: e.market,
@@ -830,6 +1393,7 @@ export function draftDetail(idOrSlug: string): any {
       series_external_id: e.draft_series_external_id, venue_external_id: e.venue_external_id,
       observed_pricing: e.observed_pricing_json ? JSON.parse(e.observed_pricing_json) : null,
       venue_context: e.venue_context_json ? JSON.parse(e.venue_context_json) : null,
+      unresolved,
       decided_by: e.decided_by, decided_at: e.decided_at, decision_notes: e.decision_notes,
       published_by: e.published_by, published_at: e.published_at, created_by: e.created_by, created_at: e.draft_created_at,
     },
@@ -838,6 +1402,16 @@ export function draftDetail(idOrSlug: string): any {
     external_refs: refs,
     publication_audit: audit,
     submission,
+    publication_gate: {
+      ok: gate.ok,
+      code: gate.code ?? null,
+      message: gate.message ?? null,
+      market_approved: gate.market_approved,
+      authorization: gate.authorization ?? null,
+      checked: gate.checked,
+      unresolved,
+      publishable: gate.ok && unresolved.length === 0,
+    },
   };
 }
 
@@ -849,8 +1423,8 @@ const DECIDABLE: DraftState[] = ["DRAFT_CREATED", "UNDER_REVIEW", "CHANGES_REQUE
 
 export function decideDraft(idOrSlug: string, decision: string, actor: Principal, notes?: string): { ok: boolean; code?: string; message?: string; draft?: any } {
   const row = db
-    .query(`SELECT m.event_id, m.draft_state FROM event_draft_meta m JOIN events e ON e.id = m.event_id WHERE m.event_id = ? OR e.slug = ?`)
-    .get(idOrSlug, idOrSlug) as { event_id: string; draft_state: DraftState } | undefined;
+    .query(`SELECT m.event_id, m.draft_state, m.unresolved_json FROM event_draft_meta m JOIN events e ON e.id = m.event_id WHERE m.event_id = ? OR e.slug = ?`)
+    .get(idOrSlug, idOrSlug) as { event_id: string; draft_state: DraftState; unresolved_json: string | null } | undefined;
   if (!row) return { ok: false, code: "NOT_FOUND", message: `no draft '${idOrSlug}'` };
   const target = DECISION_TARGET[decision];
   if (!target) return { ok: false, code: "BAD_DECISION", message: "decision must be approve, request_changes or reject" };
@@ -863,6 +1437,13 @@ export function decideDraft(idOrSlug: string, decision: string, actor: Principal
     const tierCount = (db.query("SELECT COUNT(*) AS c FROM tiers WHERE event_id = ?").get(row.event_id) as { c: number }).c;
     if (tierCount === 0 && e?.admission_kind !== "FREE_REGISTRATION") {
       return { ok: false, code: "NEEDS_ADMISSION_TIERS", message: "a paid draft cannot be approved without admission tiers — add authorized pricing first" };
+    }
+    // R4-LR01 correction 6: approval VERIFIES the independently recorded
+    // authorization evidence — it never creates it. The gate is re-verified
+    // at publish (a revocation between approve and publish still blocks).
+    const gate = verifyPublicationAuthorization(row.event_id);
+    if (!gate.ok) {
+      return { ok: false, code: gate.code ?? "AUTHORIZATION_REQUIRED", message: gate.message };
     }
   }
   const attribution = `${actor.email} (${actor.role})`;
@@ -882,29 +1463,44 @@ export async function publishDraft(idOrSlug: string, actor: Principal): Promise<
     return { ok: false, code: "FORBIDDEN", message: `publishing an event draft requires the admin role (you are '${actor.role}')` };
   }
   const row = db
-    .query(`SELECT m.event_id, m.draft_state, m.organizer_org_id FROM event_draft_meta m JOIN events e ON e.id = m.event_id WHERE m.event_id = ? OR e.slug = ?`)
-    .get(idOrSlug, idOrSlug) as { event_id: string; draft_state: DraftState; organizer_org_id: string | null } | undefined;
+    .query(`SELECT m.event_id, m.draft_state, m.unresolved_json FROM event_draft_meta m JOIN events e ON e.id = m.event_id WHERE m.event_id = ? OR e.slug = ?`)
+    .get(idOrSlug, idOrSlug) as { event_id: string; draft_state: DraftState; unresolved_json: string | null } | undefined;
   if (!row) return { ok: false, code: "NOT_FOUND", message: `no draft '${idOrSlug}'` };
   if (row.draft_state !== "APPROVED") {
     return { ok: false, code: "NOT_APPROVED", message: `draft is '${row.draft_state}' — only an APPROVED draft can publish` };
   }
   const e = db.query("SELECT * FROM events WHERE id = ?").get(row.event_id) as any;
-  const tierCount = (db.query("SELECT COUNT(*) AS c FROM tiers WHERE event_id = ?").get(row.event_id) as { c: number }).c;
-  if (tierCount === 0 && e?.admission_kind !== "FREE_REGISTRATION") {
+  const tiers = db.query("SELECT remaining FROM tiers WHERE event_id = ?").all(row.event_id) as { remaining: number }[];
+  if (tiers.length === 0 && e?.admission_kind !== "FREE_REGISTRATION") {
     return { ok: false, code: "NEEDS_ADMISSION_TIERS", message: "no admission tiers — record an authorized offer before publishing" };
+  }
+  // R4-LR01 correction 4: zero authorized capacity blocks release
+  if (e?.admission_kind !== "FREE_REGISTRATION" && tiers.length > 0 && tiers.every((t) => (t.remaining ?? 0) <= 0)) {
+    return { ok: false, code: "NEEDS_AUTHORIZED_CAPACITY", message: "every admission tier carries zero authorized quantity — record the authorized capacity before publishing (quantity is never invented)" };
+  }
+  // R4-LR01 correction 1: material unresolved fields block release
+  const unresolved: string[] = row.unresolved_json ? JSON.parse(row.unresolved_json) : [];
+  if (unresolved.length > 0) {
+    return { ok: false, code: "UNRESOLVED_FIELDS", message: `the draft still has unresolved fields that block publication: ${unresolved.join(", ")} — supply the real values; they are never substituted` };
+  }
+  // R4-LR01 correction 6: VERIFY the independently recorded authorization
+  // evidence (revocation-aware, scope- and expiry-checked). The release
+  // operation WRITES NO authorization row — evidence exists before release
+  // or release is refused.
+  const gate = verifyPublicationAuthorization(row.event_id);
+  if (!gate.ok) {
+    return { ok: false, code: gate.code ?? "AUTHORIZATION_REQUIRED", message: gate.message };
   }
   const attribution = `${actor.email} (${actor.role})`;
   const stamp = now();
+  const evidence = gate.authorization!;
   const tx = db.transaction(() => {
-    // the authorization gate row BEFORE the axis flips (schema.ts contract)
-    db.run(
-      `INSERT INTO event_authorizations (id, subject_type, subject_id, org_id, decision, decided_by, decided_at, basis, notes)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-      [rid("auth"), "event", row.event_id, row.organizer_org_id, "GRANTED", attribution, stamp, "approved event draft published by admin", null],
-    );
     db.run(`UPDATE events SET publication_status = 'PUBLISHED', published_at = ? WHERE id = ?`, [stamp, row.event_id]);
     db.run(`UPDATE event_draft_meta SET draft_state = 'PUBLISHED', published_by = ?, published_at = ?, updated_at = ? WHERE event_id = ?`, [attribution, stamp, stamp, row.event_id]);
-    appendPublicationAudit(row.event_id, "event_draft.publish", "UNPUBLISHED", "PUBLISHED", attribution, "explicit admin publish of an APPROVED organizer draft");
+    appendPublicationAudit(
+      row.event_id, "event_draft.publish", "UNPUBLISHED", "PUBLISHED", attribution,
+      `explicit admin publish of an APPROVED organizer draft — verified recorded authorization ${evidence.subject_type}:${evidence.subject_id} (basis: ${evidence.basis}, decided ${evidence.decided_at} by ${evidence.decided_by}); no authorization was created by this action`,
+    );
   });
   tx();
   // Amendment 01: the event.published partner event (same as promoter self-service)
@@ -998,6 +1594,51 @@ export const EVENT_DRAFT_ROUTES: EventDraftRoute[] = [
     const result = await publishDraft(params.id, principalOf(user));
     if (!result.ok) return err(result.code ?? "PUBLISH_FAILED", result.message ?? "publish failed", result.code === "NOT_FOUND" ? 404 : 409);
     return json(result);
+  }),
+
+  /* ---- the independent authorization-evidence ledger (R4-LR01) ---- */
+
+  route("GET", "/api/catalog/event-authorizations", ({ url }) => {
+    const subjectType = url.searchParams.get("subject_type") ?? undefined;
+    const subjectId = url.searchParams.get("subject_id") ?? undefined;
+    const rows = subjectType && subjectId
+      ? (db
+          .query(
+            `SELECT id, subject_type, subject_id, org_id, decision, decided_by, decided_at, basis, rights_scope, expires_at, notes
+             FROM event_authorizations WHERE subject_type = ? AND subject_id = ? ORDER BY decided_at DESC, rowid DESC`,
+          )
+          .all(subjectType, subjectId) as any[])
+      : (db
+          .query(
+            `SELECT id, subject_type, subject_id, org_id, decision, decided_by, decided_at, basis, rights_scope, expires_at, notes
+             FROM event_authorizations ORDER BY decided_at DESC, rowid DESC LIMIT 200`,
+          )
+          .all() as any[]);
+    return json({ authorizations: rows, wave1_publication_markets: WAVE1_PUBLICATION_MARKETS });
+  }),
+
+  route("POST", "/api/catalog/event-authorizations", ({ body, user }) => {
+    if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+    // the evidence ledger is admin-only: recording the organizer's
+    // ticket-selling authorization is a distinct, separately-attributed act
+    // from reviewing or releasing a draft
+    if (user.role !== "admin") {
+      return err("FORBIDDEN", `recording an authorization decision requires the admin role (you are '${user.role}')`, 403);
+    }
+    const result = recordAuthorization(
+      {
+        subject_type: String(body?.subject_type ?? ""),
+        subject_id: String(body?.subject_id ?? ""),
+        decision: String(body?.decision ?? ""),
+        basis: typeof body?.basis === "string" ? body.basis : "",
+        rights_scope: body?.rights_scope ? String(body.rights_scope) : null,
+        expires_at: body?.expires_at ? String(body.expires_at) : null,
+        notes: body?.notes ? String(body.notes) : null,
+      },
+      principalOf(user),
+    );
+    if (!result.ok) return err(result.code ?? "RECORD_FAILED", result.message ?? "recording failed", 400);
+    return json(result, 201);
   }),
 ];
 

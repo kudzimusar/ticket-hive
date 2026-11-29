@@ -218,6 +218,11 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/catalog/event-drafts/from-editions": "staff",
   "POST /api/catalog/event-drafts/:id/decision": "staff",
   "POST /api/catalog/event-drafts/:id/publish": "admin",
+  // R4-LR01 correction 6: the independent authorization-evidence ledger.
+  // Reads are staff; RECORDING a decision (the evidence approval and
+  // release later verify) is admin-only and separately attributed.
+  "GET /api/catalog/event-authorizations": "staff",
+  "POST /api/catalog/event-authorizations": "admin",
   // TH-CATALOG-INGEST-UX-01: the public-submissions REVIEW surface. Reads
   // (queue, detail, audit, attachment download) are staff; transitions are
   // staff with the release-control targets (VERIFIED, APPROVED_FOR_PUBLICATION)

@@ -183,9 +183,11 @@ export function classifyEventRow(row: {
       status: row.status ?? null,
       timezone_iana: row.timezone_iana ?? null,
       undated: (row.date_precision === "UNKNOWN" || !row.starts_at) && !row.starts_at,
-      completion_verified: row.completion_verified === null || row.completion_verified === undefined
-        ? true
-        : row.completion_verified === 1,
+      // R4-LR01 correction 8 (R3 carryover): NULL completion evidence is
+      // UNVERIFIED, not verified — fail-closed. A past event without a
+      // recorded completion goes to the review queue, never straight into
+      // the public finished archive.
+      completion_verified: row.completion_verified === 1,
     },
     nowMs,
   );

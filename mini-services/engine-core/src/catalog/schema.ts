@@ -286,6 +286,11 @@ const TABLES: CatalogTableDef[] = [
       ["decided_by", "TEXT"],
       ["decided_at", "TEXT"],
       ["basis", "TEXT"],
+      // R4-LR01 correction 6: the recorded evidence carries its own rights
+      // scope (market list or ALL) and optional expiry, so approval/release
+      // can VERIFY scope + expiry + revocation without inventing anything
+      ["rights_scope", "TEXT"],
+      ["expires_at", "TEXT"],
       ["notes", "TEXT"],
     ],
   },

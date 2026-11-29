@@ -38,6 +38,27 @@ import {
 } from "@/lib/catalog-client";
 import { reviewList } from "@/lib/submission-client";
 
+/** Human labels for the unresolved-field axis (R4-LR01 correction 1):
+ * missing worksheet values stay VISIBLE and block publication — they are
+ * never silently substituted. */
+const UNRESOLVED_LABEL: Record<string, string> = {
+  START_TIME: "start time",
+  TIMEZONE: "timezone",
+  CITY: "city",
+  VENUE: "venue",
+  CATEGORY: "category",
+  ADMISSION_KIND: "admission kind",
+  ADMISSION_TIERS: "admission tiers",
+  ADMISSION_CURRENCY: "admission currency",
+  CURRENCY_CONFLICT: "conflicting tier currencies",
+  AUTHORIZED_CAPACITY: "authorized capacity",
+  INVALID_QUANTITY: "invalid tier quantity",
+  QUANTITY_OVERFLOW: "tier quantity above the maximum",
+  INVALID_PRICE: "invalid tier price",
+};
+
+const unresolvedLabel = (u: string) => UNRESOLVED_LABEL[u] ?? u.toLowerCase().replace(/_/g, " ");
+
 type Panel = "convert" | "drafts" | "approved" | "published" | "closed";
 
 const PANELS: { id: Panel; label: string; icon: React.ReactNode }[] = [
@@ -65,6 +86,7 @@ const DISPOSITION_TONE: Record<string, string> = {
   MARKET_UNSUPPORTED: "text-th-warn",
   RESEARCH_ONLY_BLOCKED: "text-th-warn",
   AUTHORIZATION_REQUIRED: "text-th-warn",
+  ORGANIZER_NOT_LINKED: "text-th-warn",
   NO_CONFIRMED_DATE: "text-th-warn",
 };
 
@@ -143,6 +165,18 @@ export function EventDraftsSection() {
       setError(e instanceof Error ? e.message : "publish failed");
     } finally { setBusy(false); }
   }, [selected, role, token, openDetail, load]);
+
+  const recordAuth = useCallback(async (input: {
+    subject_type: string; subject_id: string; decision: string; basis: string; rights_scope?: string | null;
+  }) => {
+    setBusy(true); setError(null);
+    try {
+      await catalogClient.recordEventAuthorization(input, { role, token });
+      await openDetail(selected!);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "recording the authorization failed");
+    } finally { setBusy(false); }
+  }, [selected, role, token, openDetail]);
 
   const filtered = useMemo(() => {
     if (!drafts) return null;
@@ -283,14 +317,20 @@ export function EventDraftsSection() {
                     <span className="shrink-0 rounded-full bg-th-sunken px-2 py-0.5 text-[10px] font-semibold text-th-muted">{prettifyEnum(d.draft_state)}</span>
                   </div>
                   <p className="mt-1 truncate text-xs text-th-muted">
-                    {asText(d.city)} · {asText(d.venue)} · {d.starts_at.slice(0, 10)}
+                    {d.city ? `${d.city} · ` : ""}{d.venue ? `${d.venue} · ` : ""}{d.starts_at.slice(0, 10)}
                   </p>
-                  <p className="mt-1 flex items-center gap-1.5 text-[10px] text-th-faint">
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-th-faint">
                     <span className="font-mono">{d.source_kind === "SUBMISSION" ? d.source_ref : "registry"}</span>
                     <span aria-hidden>·</span>
                     <span>{d.tier_count} tier{d.tier_count === 1 ? "" : "s"}</span>
                     <span aria-hidden>·</span>
                     <span>{d.publication_status === "PUBLISHED" ? "published" : "unpublished"}</span>
+                    {d.unresolved.length > 0 ? (
+                      <span className="rounded-full bg-th-warn/15 px-1.5 py-0.5 font-semibold text-th-warn">{d.unresolved.length} unresolved</span>
+                    ) : null}
+                    {!d.market_approved && d.publication_status !== "PUBLISHED" ? (
+                      <span className="rounded-full bg-th-warn/15 px-1.5 py-0.5 font-semibold text-th-warn">market not approved</span>
+                    ) : null}
                   </p>
                 </button>
               ))
@@ -307,6 +347,7 @@ export function EventDraftsSection() {
                 setNote={setNote}
                 onDecide={(d) => void decide(d)}
                 onPublish={() => void publish()}
+                onRecordAuth={(input) => void recordAuth(input)}
               />
             ) : selected ? (
               <div className="flex h-40 items-center justify-center rounded-xl border border-th-line bg-th-surface">
@@ -325,7 +366,7 @@ export function EventDraftsSection() {
 }
 
 function DraftDetailCard({
-  detail, role, busy, note, setNote, onDecide, onPublish,
+  detail, role, busy, note, setNote, onDecide, onPublish, onRecordAuth,
 }: {
   detail: EventDraftDetail;
   role: "staff" | "admin";
@@ -334,9 +375,12 @@ function DraftDetailCard({
   setNote: (v: string) => void;
   onDecide: (d: "approve" | "request_changes" | "reject") => void;
   onPublish: () => void;
+  onRecordAuth: (input: { subject_type: string; subject_id: string; decision: string; basis: string; rights_scope?: string | null }) => void;
 }) {
-  const { event, draft, tiers, owner, publication_audit, submission } = detail;
+  const { event, draft, tiers, owner, publication_audit, submission, publication_gate } = detail;
   const decidable = ["DRAFT_CREATED", "UNDER_REVIEW", "CHANGES_REQUESTED"].includes(draft.state);
+  const [authBasis, setAuthBasis] = useState("");
+  const [authScope, setAuthScope] = useState("");
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-th-line bg-th-surface p-4">
@@ -359,9 +403,10 @@ function DraftDetailCard({
           <div><dt className="text-th-faint">Source</dt><dd className="font-mono text-th-ink">{draft.source_kind === "SUBMISSION" ? `submission ${draft.source_ref}` : `edition ${draft.source_ref}`}</dd></div>
           <div><dt className="text-th-faint">Organizer</dt><dd className="text-th-ink">{asText(draft.organizer_name)}</dd></div>
           <div><dt className="text-th-faint">Owner</dt><dd className="text-th-ink">{owner ? asText(owner.owner_name) : "—"}</dd></div>
-          <div><dt className="text-th-faint">Category</dt><dd className="text-th-ink">{asText(event.category)}</dd></div>
-          <div><dt className="text-th-faint">Admission</dt><dd className="text-th-ink">{event.admission_kind ? prettifyEnum(event.admission_kind) : "—"}</dd></div>
-          <div><dt className="text-th-faint">Market</dt><dd className="text-th-ink">{asText(event.market)}</dd></div>
+          <div><dt className="text-th-faint">Category</dt><dd className="text-th-ink">{event.category ? asText(event.category) : <span className="text-th-warn">unresolved</span>}</dd></div>
+          <div><dt className="text-th-faint">Admission</dt><dd className="text-th-ink">{event.admission_kind && event.admission_kind !== "UNKNOWN" ? prettifyEnum(event.admission_kind) : <span className="text-th-warn">unresolved</span>}</dd></div>
+          <div><dt className="text-th-faint">Market</dt><dd className="text-th-ink">{asText(event.market)}{publication_gate && !publication_gate.market_approved ? <span className="ml-1 text-th-warn">(not yet approved for publication)</span> : null}</dd></div>
+          <div><dt className="text-th-faint">Date precision</dt><dd className="text-th-ink">{event.date_precision === "FULL" ? "FULL — time + zone verified" : <span className="text-th-warn">{asText(event.date_precision) || "DAY — time/zone unresolved"}</span>}</dd></div>
           {submission ? (
             <div className="col-span-2 sm:col-span-3"><dt className="text-th-faint">Submission</dt><dd className="font-mono text-th-ink">{submission.reference} · {submission.status} · {asText(submission.submitter_email)}</dd></div>
           ) : null}
@@ -369,6 +414,17 @@ function DraftDetailCard({
             <div className="col-span-2 sm:col-span-3"><dt className="text-th-faint">Worksheet row</dt><dd className="font-mono text-th-ink">{String((draft.source_row as Record<string, unknown>).origin)}</dd></div>
           ) : null}
         </dl>
+
+        {draft.unresolved.length > 0 ? (
+          <div role="alert" className="mt-3 rounded-lg border border-th-warn/50 bg-th-warn/5 px-3 py-2 text-xs text-th-warn">
+            <AlertTriangle className="mr-1 inline h-3.5 w-3.5" aria-hidden />
+            <span className="font-semibold">Unresolved — blocks publication:</span>{" "}
+            {draft.unresolved.map(unresolvedLabel).join(" · ")}
+            <span className="mt-1 block text-th-muted">
+              Missing information is never substituted with defaults. Ask the organizer for the real values; publication stays closed until every field resolves.
+            </span>
+          </div>
+        ) : null}
       </div>
 
       <div className="rounded-xl border border-th-line bg-th-surface p-4">
@@ -436,13 +492,84 @@ function DraftDetailCard({
         </div>
       ) : null}
 
+      {(decidable || draft.state === "APPROVED") && publication_gate ? (
+        <div className="rounded-xl border border-th-line bg-th-surface p-4">
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-th-ink">
+            <ShieldCheck className="h-4 w-4 text-th-faint" aria-hidden /> Publication gate — recorded authorization evidence
+          </h4>
+          <p className="mt-1 text-xs text-th-muted">
+            Approval and release <span className="font-semibold">verify</span> an independently recorded organizer ticket-selling authorization — they never create one. A worksheet “yes” is an attestation, not proof.
+          </p>
+          {publication_gate.ok ? (
+            <p className="mt-2 rounded-lg border border-th-ok/40 bg-th-ok/5 px-3 py-2 text-xs text-th-ok">
+              <BadgeCheck className="mr-1 inline h-3.5 w-3.5" aria-hidden />
+              Verified: {publication_gate.authorization?.subject_type} · {publication_gate.authorization?.subject_id} — basis “{publication_gate.authorization?.basis}”, decided {fmtStamp(publication_gate.authorization?.decided_at ?? "")} by {publication_gate.authorization?.decided_by}
+              {publication_gate.authorization?.rights_scope ? ` · scope ${publication_gate.authorization.rights_scope}` : ""}
+            </p>
+          ) : (
+            <div className="mt-2 space-y-1.5">
+              <p className="rounded-lg border border-th-warn/50 bg-th-warn/5 px-3 py-2 text-xs text-th-warn">
+                <AlertTriangle className="mr-1 inline h-3.5 w-3.5" aria-hidden />
+                {publication_gate.code === "MARKET_NOT_APPROVED"
+                  ? `Market ${event.market} is outside the authorized Wave 1 publication markets — a separate market approval must be recorded before release.`
+                  : "No valid recorded authorization yet — approval and publication are both refused until the organizer's ticket-selling right is recorded with its evidence basis."}
+              </p>
+              <ul className="space-y-0.5">
+                {publication_gate.checked.map((c, i) => (
+                  <li key={i} className="text-[11px] text-th-faint">
+                    <span className="font-mono">{c.subject_type}:{c.subject_id}</span> → {c.outcome}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {role === "admin" && !publication_gate.ok && publication_gate.code !== "MARKET_NOT_APPROVED" && draft.organizer_org_id ? (
+            <div className="mt-3 rounded-lg border border-th-line bg-th-sunken p-3">
+              <p className="text-[11px] font-semibold text-th-ink">Record the organizer authorization (admin, separately attributed)</p>
+              <label className="sr-only" htmlFor="auth-basis">Evidence basis</label>
+              <input
+                id="auth-basis"
+                value={authBasis}
+                onChange={(e) => setAuthBasis(e.target.value)}
+                placeholder="Evidence basis (required) — e.g. signed LOI / agreement reference"
+                className="mt-2 h-10 w-full rounded-lg border border-th-line bg-th-surface px-3 text-xs text-th-ink placeholder:text-th-faint"
+              />
+              <label className="sr-only" htmlFor="auth-scope">Rights scope</label>
+              <input
+                id="auth-scope"
+                value={authScope}
+                onChange={(e) => setAuthScope(e.target.value)}
+                placeholder="Rights scope (optional) — market list e.g. ZW,ZA or ALL"
+                className="mt-2 h-10 w-full rounded-lg border border-th-line bg-th-surface px-3 text-xs text-th-ink placeholder:text-th-faint"
+              />
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  onClick={() => onRecordAuth({ subject_type: "organization", subject_id: draft.organizer_org_id!, decision: "GRANTED", basis: authBasis.trim(), rights_scope: authScope.trim() || null })}
+                  disabled={busy || !authBasis.trim()}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-th-ok/90 px-3 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Record GRANTED
+                </button>
+                <button
+                  onClick={() => onRecordAuth({ subject_type: "organization", subject_id: draft.organizer_org_id!, decision: "REVOKED", basis: authBasis.trim() || "rights withdrawal" })}
+                  disabled={busy}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-th-danger/50 px-3 text-xs font-semibold text-th-danger disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" aria-hidden /> Record REVOKED
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {draft.state === "APPROVED" ? (
         <div className="rounded-xl border border-th-gold-fill/60 bg-th-surface p-4">
           <h4 className="flex items-center gap-1.5 text-sm font-semibold text-th-ink">
             <Rocket className="h-4 w-4 text-th-gold" aria-hidden /> Publish gate
           </h4>
           <p className="mt-1 text-xs text-th-muted">
-            Publishing flips the publication axis to PUBLISHED — the event appears on the public site immediately. This is the release-control action.
+            Publishing flips the publication axis to PUBLISHED — the event appears on the public site immediately. The engine re-verifies the recorded authorization, the unresolved fields and the authorized capacity at this moment; publishing writes no authorization of its own.
           </p>
           {role === "admin" ? (
             <button onClick={onPublish} disabled={busy} className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-th-gold-fill px-4 text-xs font-semibold text-th-ink disabled:opacity-50">
