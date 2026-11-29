@@ -7,9 +7,14 @@
  * computed from the live engine catalog. Truth layer: nothing renders a
  * count, badge or eyebrow it did not derive from real /api/events rows
  * (empty genres show honest empty states, never fictional inventory).
+ *
+ * R3 (TH-DISCOVERY-RELEVANCE-MAP-01): lifecycle-aware cards — the full-width
+ * red FINISHED ribbon, the View Past Event action, the text-led identity
+ * card for rights-uncleared events and the shared upcoming/finished
+ * formatting. One anatomy, every surface (directive §5.1).
  */
-import { ArrowRight, Church, MapPin, Mic, Music, Tent, Theater, Ticket, TrendingUp, Trophy, Zap } from "lucide-react";
-import { fmtMinorRetail, type EventSummary } from "@/lib/engine";
+import { ArrowRight, CalendarCheck, Church, History, MapPin, Mic, Music, Tent, Theater, Ticket, TrendingUp, Trophy, Zap } from "lucide-react";
+import { fmtMinorRetail, inFinishedArchive, inUpcomingFeed, type EventSummary } from "@/lib/engine";
 import { FAMILIES, eventMatchesGenre, type Family, type TaxonomyEntry } from "@/lib/taxonomy";
 
 /* ---------------- engine category vocabulary (display-only aliasing) ------- */
@@ -99,8 +104,12 @@ export function StatusEyebrow({ e }: { e: EventSummary }) {
  * just bookable inventory), so profile surfaces must separate the two: any
  * event whose starts_at is before now is history — never counted, sorted or
  * badged as "upcoming". Quiet by design: same pill anatomy as the status
- * eyebrow, muted tone, no marketing claim. */
-export function isPastEvent(e: Pick<EventSummary, "starts_at">): boolean {
+ * eyebrow, muted tone, no marketing claim.
+ * R3: isPastEvent now defers to the server-authoritative lifecycle field
+ * (with the legacy date check as a belt-and-braces fallback for cached
+ * pre-R3 payloads). */
+export function isPastEvent(e: Pick<EventSummary, "starts_at" | "lifecycle">): boolean {
+  if (e.lifecycle) return inFinishedArchive(e);
   return new Date(e.starts_at).getTime() < Date.now();
 }
 
@@ -110,6 +119,87 @@ export function PastBadge() {
     <span className="inline-flex shrink-0 items-center rounded-full border border-th-line bg-th-surface px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-muted">
       Past
     </span>
+  );
+}
+
+/* ---------------- R3 §5.1: the FINISHED ribbon ------------------------------ */
+/* The Owner's exact visual requirement: FULL-WIDTH horizontal ribbon across
+ * the upper area of the event poster, red #B4232D, white bold uppercase
+ * type, 32–44px responsive height, high contrast, no diagonal, no corner
+ * badge, no animation. The poster remains recognizable beneath it. */
+export function FinishedRibbon() {
+  return (
+    <div
+      aria-label="This event has finished"
+      className="absolute inset-x-0 top-0 z-20 flex h-8 items-center justify-center bg-[#B4232D] sm:h-10"
+    >
+      <span className="font-outfit text-sm font-bold uppercase tracking-[0.22em] text-white sm:text-base">
+        Finished
+      </span>
+    </div>
+  );
+}
+
+/* ---------------- R3 §8.5: the text-led identity card ----------------------- */
+/* The honest fallback for events without approved artwork: an elegant
+ * typographic treatment built from confirmed facts — NEVER another artist's
+ * concert image or an unrelated generic category photograph (directive §8,
+ * acceptance T17). */
+export function TextLedCard({ title, categoryLabel, city, compact }: { title: string; categoryLabel: string; city: string; compact?: boolean }) {
+  return (
+    <div
+      className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#100C07] p-4 text-center"
+      aria-label={`${title} — typographic event card (official artwork pending rights clearance)`}
+    >
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,rgba(246,196,83,0.14),transparent_60%)]" aria-hidden />
+      <div className="absolute inset-0 opacity-[0.07]" aria-hidden
+        style={{ backgroundImage: "repeating-linear-gradient(135deg, #F6C453 0, #F6C453 1px, transparent 1px, transparent 14px)" }} />
+      <p className="relative text-[9px] font-bold uppercase tracking-[0.24em] text-th-eyebrow">{categoryLabel}</p>
+      <p className={`relative mt-1.5 font-outfit font-semibold leading-tight text-th-ink ${compact ? "text-base" : "text-lg sm:text-xl"}`}>
+        {title}
+      </p>
+      <p className="relative mt-1 text-[10px] uppercase tracking-[0.18em] text-th-muted">{city}</p>
+    </div>
+  );
+}
+
+/** The event-card media area: approved official art when the rights allow
+ * it (media_mode OFFICIAL_ASSET), the typographic identity card otherwise. */
+export function EventCardMedia({ e, aspect = "aspect-[16/9]" }: { e: EventSummary; aspect?: string }) {
+  const cat = CATEGORY_META[e.category] ?? { label: e.category, icon: null };
+  const finished = inFinishedArchive(e);
+  const official = e.media_mode === "OFFICIAL_ASSET" && !!e.cover;
+  return (
+    <div className={`th-photo relative ${aspect} overflow-hidden bg-th-deep`}>
+      {official ? (
+        <img
+          src={e.cover}
+          alt={`${e.title} — official event artwork`}
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+      ) : (
+        <TextLedCard title={e.title} categoryLabel={cat.label} city={e.city} />
+      )}
+      {finished ? <FinishedRibbon /> : (
+        <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#100C07]/80 to-transparent" aria-hidden />
+      )}
+      {!finished && (
+        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-soft">
+            {cat.icon} {cat.label}
+          </span>
+          <span className="rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2 py-1 text-[10px] font-bold tracking-widest text-th-ink">
+            {e.country}
+          </span>
+        </div>
+      )}
+      {!finished && (
+        <div className="absolute bottom-2.5 left-2.5">
+          <StatusEyebrow e={e} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -126,6 +216,7 @@ export function EventCard({
 }) {
   const cat = CATEGORY_META[e.category] ?? { label: e.category, icon: null };
   const dp = dayParts(e.starts_at);
+  const finished = inFinishedArchive(e);
   return (
     <button
       onClick={() => onOpen(e.slug)}
@@ -134,28 +225,7 @@ export function EventCard({
         transition-all duration-300 focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none
         ${wide ? "w-[280px] sm:w-[320px]" : ""}`}
     >
-      <div className="th-photo relative aspect-[16/9] overflow-hidden bg-th-deep">
-        {e.cover ? (
-          <img
-            src={e.cover}
-            alt={`${e.title} — ${cat.label} event in ${e.city}`}
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-          />
-        ) : null}
-        <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#100C07]/80 to-transparent" aria-hidden />
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-soft">
-            {cat.icon} {cat.label}
-          </span>
-          <span className="rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2 py-1 text-[10px] font-bold tracking-widest text-th-ink">
-            {e.country}
-          </span>
-        </div>
-        <div className="absolute bottom-2.5 left-2.5">
-          <StatusEyebrow e={e} />
-        </div>
-      </div>
+      <EventCardMedia e={e} />
 
       <div className="p-4">
         <div className="flex items-start gap-3">
@@ -173,17 +243,35 @@ export function EventCard({
         </div>
 
         <div className="mt-3 flex items-end justify-between gap-2">
-          <div>
-            <p className="text-[9px] uppercase tracking-[0.14em] text-th-faint">All-in from</p>
-            <p className="font-outfit text-lg font-semibold text-th-ink tabular-nums">
-              {fmtMinorRetail(e.from_price?.total_minor ?? null, e.currency)}
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-th-pill px-3 py-1.5 text-xs font-semibold text-th-ink">
-            <Ticket className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden sm:inline">Find tickets</span>
-            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
-          </span>
+          {finished ? (
+            /* §5.1: no purchase CTA on finished events — View Past Event */
+            <>
+              <div>
+                <p className="text-[9px] uppercase tracking-[0.14em] text-th-faint">Concluded</p>
+                <p className="font-outfit text-sm font-semibold text-th-ink">
+                  {dp.wd} {dp.mon} {dp.day}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full border border-th-line bg-th-sunken px-3 py-1.5 text-xs font-semibold text-th-muted">
+                <History className="h-3.5 w-3.5" aria-hidden />
+                View past event
+              </span>
+            </>
+          ) : (
+            <>
+              <div>
+                <p className="text-[9px] uppercase tracking-[0.14em] text-th-faint">All-in from</p>
+                <p className="font-outfit text-lg font-semibold text-th-ink tabular-nums">
+                  {fmtMinorRetail(e.from_price?.total_minor ?? null, e.currency)}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-th-pill px-3 py-1.5 text-xs font-semibold text-th-ink">
+                <Ticket className="h-3.5 w-3.5" aria-hidden />
+                <span className="hidden sm:inline">Find tickets</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
+              </span>
+            </>
+          )}
         </div>
       </div>
     </button>
@@ -270,7 +358,8 @@ export function ArtistCard({
   onOpen: () => void;
   kindLabel?: string;
 }) {
-  const cover = stat.events.find((e) => e.cover)?.cover;
+  const catLabel = stat.genre?.name ?? stat.events[0]?.category ?? "Events";
+  const officialCover = stat.events.find((e) => e.media_mode === "OFFICIAL_ASSET" && e.cover)?.cover;
   return (
     <button
       onClick={onOpen}
@@ -279,9 +368,13 @@ export function ArtistCard({
         focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
     >
       <div className="th-photo relative h-28 overflow-hidden bg-th-deep">
-        {cover ? (
-          <img src={cover} alt="" aria-hidden loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-        ) : null}
+        {officialCover ? (
+          <img src={officialCover} alt="" aria-hidden loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        ) : (
+          /* R3 §8: no approved artwork → the typographic identity treatment,
+           * never a generic category photograph under a real artist name. */
+          <TextLedCard title={stat.name} categoryLabel={kindLabel ?? catLabel} city={stat.cities[0] ?? ""} compact />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#100C07]/80 to-transparent" aria-hidden />
         {stat.genre && (
           <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full border border-th-line bg-th-deep/85 backdrop-blur px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-th-soft">

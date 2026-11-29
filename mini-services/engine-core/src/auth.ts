@@ -191,6 +191,18 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "GET /api/catalog/rights": "staff",
   "GET /api/catalog/demo/candidates": "staff",
   "GET /api/catalog/demo/candidates/:id": "staff",
+  // R3 (TH-DISCOVERY-RELEVANCE-MAP-01): the media registry + expanded-
+  // catalogue research reads. Staff floor (default-deny admin otherwise).
+  "GET /api/catalog/media-assets": "staff",
+  "GET /api/catalog/talent": "staff",
+  "GET /api/catalog/talent/:id": "staff",
+  "GET /api/catalog/show-dates": "staff",
+  "GET /api/catalog/appearances": "staff",
+  "GET /api/catalog/genre-expansion": "staff",
+  "GET /api/catalog/approach-demos": "staff",
+  "GET /api/catalog/risk-log": "staff",
+  "GET /api/catalog/audience-evidence": "staff",
+  "GET /api/catalog/prospect-pipeline": "staff",
   "POST /api/catalog/imports/preview": "admin",
   "POST /api/catalog/imports/:id/accept": "admin",
   "POST /api/catalog/imports/:id/reconcile": "admin",

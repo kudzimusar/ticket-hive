@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { motion } from "framer-motion";
 import {
   ArrowLeft, ArrowRight, Banknote, Bell, CalendarDays, CalendarPlus, CheckCircle2, ChevronLeft, Clock,
-  Heart, Hourglass, Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
+  Heart, History, Hourglass, Loader2, Lock, MapPin, QrCode, RefreshCcw, ShieldCheck, Ticket,
   Timer, Users, Wallet, XCircle, Zap,
 } from "lucide-react";
 
@@ -22,8 +22,9 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { SeatMap } from "@/components/fan/seat-map";
 import {
-  EngineError, engineFetch, fmtDate, fmtMinor, fmtMinorRetail, fmtTime, LINE_LABELS,
-  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type QueueStatus, type SeatMapResponse, type Tier,
+  EngineError, engineFetch, fetchSeries, fmtDate, fmtMinor, fmtMinorRetail, fmtTime, LINE_LABELS,
+  type EventDetail, type EventSummary, type OrderView, type PriceQuote, type QueueStatus, type SeatMapResponse,
+  type SeriesResponse, type Tier,
 } from "@/lib/engine";
 import { fanFetch, getFanSession, type FanSession } from "@/lib/fan-auth";
 
@@ -601,6 +602,22 @@ export function EventScreen({
   // unconditional); the render below decides whether to show it
   const startsIn = useCountdown(event?.starts_at);
 
+  // R3 (TH-DISCOVERY-RELEVANCE-MAP-01 §5.3): the finished-event journey. The
+  // server's lifecycle field decides — a verified completed event renders
+  // the historical page: FINISHED ribbon, no purchase CTAs, no countdown,
+  // previous editions + the next VERIFIED edition (never an invented date).
+  // The date fallback only covers stale pre-R3 cached payloads.
+  const finished = !!event && (event.lifecycle ?? (new Date(event.starts_at).getTime() < Date.now() ? "FINISHED" : undefined)) === "FINISHED";
+  const [series, setSeries] = useState<SeriesResponse | null>(null);
+  useEffect(() => {
+    if (!event?.series_external_id) return;
+    let cancelled = false;
+    fetchSeries(event.series_external_id)
+      .then((s) => { if (!cancelled) setSeries(s); })
+      .catch(() => { /* series linkage absent — the honest "not announced" line renders */ });
+    return () => { cancelled = true; };
+  }, [event?.series_external_id]);
+
   if (!event) {
     return (
       <div className="rounded-2xl border border-th-line bg-th-surface p-10 flex items-center justify-center text-th-faint">
@@ -628,10 +645,24 @@ export function EventScreen({
       </button>
 
       {/* E11 hero band: cover, category badge, city+venue, starts_at with a
-          live countdown while on sale, the honest status eyebrow, all-in from */}
+          live countdown while on sale, the honest status eyebrow, all-in from.
+          R3 §5.1/§5.3: finished events render the FINISHED ribbon over the
+          poster (or the text-led hero when no approved artwork) and NEVER a
+          live countdown. */}
       <div className="rounded-2xl overflow-hidden border border-th-line">
         <div className="th-photo relative aspect-[21/9] max-h-72 bg-th-deep">
-            <img src={event.cover} alt={`${event.title} cover art`} className="h-full w-full object-cover" />
+            {event.media_mode === "OFFICIAL_ASSET" && event.cover ? (
+              <img src={event.cover} alt={`${event.title} official event artwork`} className="h-full w-full object-cover" />
+            ) : (
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#4a3a22_0%,#241B12_75%)]">
+                <div className="absolute inset-0 opacity-[0.08]" aria-hidden style={{ backgroundImage: "repeating-linear-gradient(135deg, #F6C453 0, #F6C453 1px, transparent 1px, transparent 16px)" }} />
+              </div>
+            )}
+          {finished && (
+            <div aria-label="This event has finished" className="absolute inset-x-0 top-0 z-20 flex h-10 items-center justify-center bg-[#B4232D] sm:h-11">
+              <span className="font-outfit text-base font-bold uppercase tracking-[0.22em] text-white sm:text-lg">Finished</span>
+            </div>
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-th-bg via-transparent to-transparent" />
           <div className="absolute bottom-4 left-5 right-5">
             <p className="text-[11px] uppercase tracking-[0.2em] text-th-eyebrow font-mono mb-1.5">
@@ -863,8 +894,84 @@ export function EventScreen({
           )}
         </div>
 
-        {/* sticky purchase panel */}
+        {/* sticky purchase panel — R3 §5.3: a FINISHED event renders the
+            historical card instead: no Buy/Hold/group CTAs, no countdown,
+            "View Past Event" identity, Previous editions, and the next
+            VERIFIED edition or the honest "Next date not announced" line. */}
         <div className="lg:sticky lg:top-24 h-fit">
+          {finished ? (
+            <Card className="border-th-line bg-th-surface">
+              <CardContent className="p-5">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="inline-block h-3 w-10 rounded-sm bg-[#B4232D]" aria-hidden />
+                  <h3 className="font-outfit text-base font-semibold text-th-ink">This event has finished</h3>
+                </div>
+                <p className="text-[11px] leading-relaxed text-th-faint mb-4">
+                  Ticket sales are closed. The verified date, venue and organizer below are the historical record —
+                  follow the series to hear about the next edition when it is announced.
+                </p>
+                <dl className="space-y-2 text-sm mb-4">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-th-faint">Original date</dt>
+                    <dd className="text-right text-th-ink">{fmtDate(event.starts_at)}{event.ends_at ? ` – ${fmtDate(event.ends_at)}` : ""}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-th-faint">Venue</dt>
+                    <dd className="text-right text-th-ink">{event.venue}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-th-faint">Organizer</dt>
+                    <dd className="text-right text-th-ink">{event.organizer}</dd>
+                  </div>
+                </dl>
+
+                <div className="rounded-xl border border-th-line bg-th-sunken p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-th-faint">Next edition</p>
+                  {series?.next_edition ? (
+                    <button
+                      onClick={() => { window.location.href = `/?event=${encodeURIComponent(series.next_edition!.slug)}`; }}
+                      className="mt-1.5 block w-full rounded-lg border border-th-gold-fill/60 bg-th-gold-fill/10 px-3 py-2.5 text-left hover:bg-th-gold-fill/20 transition-colors"
+                    >
+                      <span className="block text-sm font-semibold text-th-ink">{series.next_edition.title}</span>
+                      <span className="mt-0.5 block text-xs text-th-muted">{fmtDate(series.next_edition.starts_at)} — view the announced edition</span>
+                    </button>
+                  ) : (
+                    <p className="mt-1.5 text-sm font-semibold text-th-ink">Next date not announced</p>
+                  )}
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-th-faint">
+                    {series ? "Dates appear here only when an edition is independently verified — never projected from past years." : "This series has no announced future edition yet."}
+                  </p>
+                </div>
+
+                {series && series.previous_editions.length > 0 && (
+                  <div className="mt-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-th-faint mb-1.5">Previous editions</p>
+                    <ul className="space-y-1.5">
+                      {series.previous_editions.map((ed) => (
+                        <li key={ed.slug}>
+                          <button
+                            onClick={() => { window.location.href = `/?event=${encodeURIComponent(ed.slug)}`; }}
+                            className="flex w-full items-center justify-between gap-3 rounded-lg border border-th-line px-3 py-2 text-left hover:bg-th-sunken transition-colors"
+                          >
+                            <span className="min-w-0 truncate text-xs font-semibold text-th-ink">{ed.title}</span>
+                            <span className="shrink-0 text-[11px] tabular-nums text-th-muted">{fmtDate(ed.starts_at)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <Button
+                  variant="outline"
+                  className="w-full mt-4 border-th-line text-th-soft hover:text-th-ink h-11"
+                  onClick={onBack}
+                >
+                  <History className="h-4 w-4 mr-2" aria-hidden /> View past event — back to Discover
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
           <Card className="border-th-line bg-th-surface">
             <CardContent className="p-5">
               <h3 className="font-outfit text-base font-semibold text-th-ink mb-3">All-in price preview</h3>
@@ -1011,6 +1118,7 @@ export function EventScreen({
               </p>
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
     </div>

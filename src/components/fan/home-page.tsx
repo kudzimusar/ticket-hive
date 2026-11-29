@@ -35,13 +35,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight, ChevronLeft, ChevronRight, Clock, Compass, Gift, Loader2, MapPin,
+  ArrowRight, ChevronLeft, ChevronRight, Clock, Compass, Gift, History, Loader2, MapPin,
   Megaphone, Percent, QrCode, ReceiptText, ScanLine, Search, Sparkles, Star,
   Theater, Ticket, TrendingUp, Trophy, Users, Wallet, WifiOff, Zap,
 } from "lucide-react";
 
 import {
-  engineFetch, fmtMinorRetail,
+  engineFetch, fmtMinorRetail, inUpcomingFeed,
   type EventSummary,
 } from "@/lib/engine";
 import { POPULAR_CITIES } from "@/lib/taxonomy";
@@ -87,38 +87,60 @@ function minRemaining(e: EventSummary): number {
 function totalRemaining(e: EventSummary): number {
   return e.tiers.reduce((sum, t) => sum + t.remaining, 0);
 }
+/** R3 (TH-DISCOVERY-RELEVANCE-MAP-01 §4): an event's own calendar day in its
+ * OWN time zone (issue #7: weekend math must not ride the viewer's browser
+ * locale). Falls back to UTC for offset-less legacy strings — never the
+ * viewer's zone. */
+function eventLocalDay(iso: string, tz?: string | null): { ymd: string; dow: number } {
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})\s*$/.test(iso.trim());
+  const zone = tz && hasOffset === false ? tz : undefined;
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", weekday: "short",
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
+    const dows = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return { ymd: `${parts.year}-${parts.month}-${parts.day}`, dow: dows.indexOf(parts.weekday) };
+  } catch {
+    const d = new Date(iso);
+    return { ymd: d.toISOString().slice(0, 10), dow: d.getUTCDay() };
+  }
+}
 /** the nearest Fri–Sun window that actually has events (honest weekend
  * programming: if this weekend is empty, the next one with a show — labeled
- * with its real dates, never a fake "happening now") */
+ * with its real dates, never a fake "happening now"). R3: membership is
+ * computed on each event's event-local calendar day (timezone_iana), not
+ * the viewer's browser locale (issue #7 defect list). */
 function nextWeekendLive(events: EventSummary[]): { label: string; sub: string; events: EventSummary[] } | null {
   if (!events.length) return null;
-  const DAY = 86_400_000;
-  const now = Date.now();
-  // next Friday 00:00 local (or today if today is Fri/Sat/Sun)
-  const d = new Date();
-  const dow = d.getDay(); // 0 Sun … 5 Fri, 6 Sat
-  const daysToFri = (5 - dow + 7) % 7;
-  const friday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + daysToFri);
-  for (let w = 0; w < 26; w++) {
-    const start = friday.getTime() + w * 7 * DAY;
-    const end = start + 3 * DAY; // Fri..Sun
-    const inWindow = events.filter((e) => {
-      const t = new Date(e.starts_at).getTime();
-      return t >= start && t < end;
-    });
-    if (inWindow.length) {
-      const isThisWeek = start <= now + 3 * DAY;
-      const f = new Date(start);
-      const s = new Date(end - DAY);
-      const fmt = (x: Date) => x.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-      return {
-        label: isThisWeek ? "This weekend" : "Weekend of " + fmt(f),
-        sub: `${fmt(f)}–${fmt(s)} · ${inWindow.length} live event${inWindow.length === 1 ? "" : "s"} · first shows on sale`,
-        events: soonest(inWindow),
-      };
-    }
+  // bucket by the event's own local calendar day
+  const byDay = new Map<string, EventSummary[]>();
+  for (const e of events) {
+    const { ymd } = eventLocalDay(e.starts_at, e.timezone_iana);
+    byDay.set(ymd, [...(byDay.get(ymd) ?? []), e]);
+  }
+  const days = [...byDay.keys()].sort();
+  for (const ymd of days) {
+    const dow = eventLocalDay(`${ymd}T12:00:00Z`).dow;
+    if (dow !== 5) continue; // Friday starts the window
+    const sat = days.find((d) => d === addDaysYmd(ymd, 1));
+    const sun = days.find((d) => d === addDaysYmd(ymd, 2));
+    const inWindow = [...(byDay.get(ymd) ?? []), ...(sat ? byDay.get(sat) ?? [] : []), ...(sun ? byDay.get(sun) ?? [] : [])];
+    if (!inWindow.length) continue;
+    const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    const isThisWeek = Date.parse(`${ymd}T00:00:00Z`) <= Date.now() + 3 * 86_400_000;
+    return {
+      label: isThisWeek ? "This weekend" : "Weekend of " + fmt(ymd),
+      sub: `${fmt(ymd)}–${fmt(addDaysYmd(ymd, 2))} · ${inWindow.length} live event${inWindow.length === 1 ? "" : "s"} · first shows on sale`,
+      events: soonest(inWindow),
+    };
   }
   return null;
+}
+function addDaysYmd(ymd: string, n: number): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 /** top cities by catalog count — the honest "popular near you" base */
 function topCities(events: EventSummary[], n: number): string[] {
@@ -135,9 +157,6 @@ function topOrganizers(events: EventSummary[], n: number): string[] {
 /** pure helpers — sorting stays outside the component so memoization is trivially preservable */
 function soonest(events: EventSummary[]): EventSummary[] {
   return [...events].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
-}
-function byInventoryDesc(events: EventSummary[]): EventSummary[] {
-  return [...events].sort((a, b) => totalRemaining(b) - totalRemaining(a));
 }
 function dayParts(iso: string): { day: string; mon: string; wd: string } {
   const d = new Date(iso);
@@ -223,13 +242,19 @@ function EventCard({
           <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_center,#3A2E1E_0%,#241B12_70%)]">
             <span className="font-outfit text-2xl font-bold text-th-faint">{cat.label}</span>
           </div>
-        ) : (
+        ) : e.media_mode === "OFFICIAL_ASSET" && e.cover ? (
           <img
             src={e.cover}
-            alt={`${e.title} — ${cat.label} event in ${e.city}`}
+            alt={`${e.title} — official event artwork`}
             loading="lazy"
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
+        ) : (
+          /* R3 §8.5: text-led identity treatment when no approved artwork */
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#4a3a22_0%,#241B12_75%)]">
+            <div className="absolute inset-0 opacity-[0.08]" aria-hidden
+              style={{ backgroundImage: "repeating-linear-gradient(135deg, #F6C453 0, #F6C453 1px, transparent 1px, transparent 14px)" }} />
+          </div>
         )}
         {/* gradient for badge legibility */}
         <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#100C07]/80 to-transparent" aria-hidden />
@@ -504,72 +529,95 @@ export function HomePage({
     [events],
   );
 
+  /* R3 (TH-DISCOVERY-RELEVANCE-MAP-01 §6): UPCOMING-FIRST. The engine's
+   * /api/events feed is the ranked upcoming list (window order + weights,
+   * server-authoritative); this filter is the defensive belt-and-braces so
+   * even a stale/cached payload can never put a past event into the hero,
+   * rails or upcoming counts (acceptance T01). Past events live ONLY in
+   * the "Previously on TicketsHive" rail below. */
+  const upcoming = useMemo(
+    () => list.filter((e) => (e.lifecycle ? inUpcomingFeed(e) : new Date(e.starts_at).getTime() > Date.now() - 86_400_000)),
+    [list],
+  );
+  /* the dedicated historical rail (directive §6: separate, lower on the
+   * homepage, clearly labelled — never mixed into upcoming counts) */
+  const previously = useMemo(
+    () => list.filter((e) => e.lifecycle === "FINISHED" || (!e.lifecycle && new Date(e.starts_at).getTime() <= Date.now() - 86_400_000)),
+    [list],
+  );
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return list.filter((e) => {
+    return upcoming.filter((e) => {
       if (city && e.city !== city) return false;
       if (category && e.category !== category) return false;
       if (needle && !`${e.title} ${e.city} ${e.venue} ${e.organizer} ${CATEGORY_META[e.category]?.label ?? ""}`.toLowerCase().includes(needle))
         return false;
       return true;
     });
-  }, [list, city, category, q]);
+  }, [upcoming, city, category, q]);
 
   const isFiltered = !!(city || category || q.trim());
 
-  /* editorial picks (from the full catalog, stable across filters) */
-  const heroFeature = useMemo(() => {
-    const curated = list.filter((e) => !e.id.startsWith("evt_gen_"));
-    const pool = curated.length ? curated : list;
-    return byInventoryDesc(pool)[0] ?? null;
-  }, [list]);
+  /* hero picks (R3 §6): the SERVER's ranked order owns the hero — the feed
+   * arrives recommended-ranked (happening-now → 7d → 30d → 90d → later,
+   * weighted inside each window), so the hero feature is simply the top
+   * ranked upcoming event. No inventory-descending curation (the diagnosed
+   * defect), no ID prefixes, no past events. */
+  const heroFeature = useMemo(() => upcoming[0] ?? null, [upcoming]);
 
-  const heroGrid = useMemo(() => {
-    const curated = list.filter((e) => !e.id.startsWith("evt_gen_") && e.id !== heroFeature?.id);
-    const soon = soonest(list.filter((e) => e.id !== heroFeature?.id));
-    return [...curated, ...soon].slice(0, 4);
-  }, [list, heroFeature]);
+  const heroGrid = useMemo(() => upcoming.slice(1, 5), [upcoming]);
 
+  /* R3: "Just announced" orders by the VERIFIED announcement instant
+   * (announced_at) — never the ID-prefix heuristic (issue #7 defect list).
+   * Events without a verified announcement instant keep the ranked order
+   * after the announced ones (no guessed recency). */
   const justAnnounced = useMemo(() => {
-    const curated = list.filter((e) => !e.id.startsWith("evt_gen_"));
-    const soon = soonest(list.filter((e) => e.id.startsWith("evt_gen_")));
-    return [...curated, ...soon].slice(0, 10);
-  }, [list]);
+    const withTs = upcoming.filter((e) => !!e.announced_at);
+    const withoutTs = upcoming.filter((e) => !e.announced_at);
+    const byAnnounced = [...withTs].sort((a, b) => Date.parse(b.announced_at!) - Date.parse(a.announced_at!));
+    return [...byAnnounced, ...withoutTs].slice(0, 10);
+  }, [upcoming]);
 
-  const trending = useMemo(() => {
-    const hot = list.filter((e) => minRemaining(e) < 150);
-    const useHot = hot.length >= 4; // scarcity signals real demand; fall back to soonest otherwise
-    return soonest(useHot ? hot : list).slice(0, useHot ? 10 : 8);
-  }, [list]);
+  /* R3 (§6 / acceptance T09): popularity is NEVER fabricated. The old rail
+   * inferred "trending" from remaining<150 inventory — that is a stock
+   * count, not demand. The honest replacement: "On sale now" — events
+   * inside the next 30 days, soonest first, with honest availability. When
+   * real deduplicated demand evidence lands (demand ledger), a genuine
+   * Popular rail can replace this without touching the contract. */
+  const onSaleNow = useMemo(() => {
+    const in30 = upcoming.filter((e) => daysUntil(e.starts_at) <= 30);
+    return soonest(in30.length >= 4 ? in30 : upcoming).slice(0, 10);
+  }, [upcoming]);
 
   /* v3 — the honest TM-equivalents, all derived from the live catalog */
   const trendingSearches = useMemo(() => {
-    const orgs = topOrganizers(list, 5).map((o) => ({ kind: "organizer" as const, value: o }));
-    const cities = topCities(list, 3).map((c) => ({ kind: "city" as const, value: c }));
+    const orgs = topOrganizers(upcoming, 5).map((o) => ({ kind: "organizer" as const, value: o }));
+    const cities = topCities(upcoming, 3).map((c) => ({ kind: "city" as const, value: c }));
     return [...orgs, ...cities];
-  }, [list]);
+  }, [upcoming]);
 
   const weekend = useMemo(() => {
     /* the hero spotlight already owns the feature event — the weekend rail
      * dedupes it (VLM re-audit 2026-11-25: hero ↔ first-card duplication) */
-    const w = nextWeekendLive(list.filter((e) => e.id !== heroFeature?.id));
+    const w = nextWeekendLive(upcoming.filter((e) => e.id !== heroFeature?.id));
     return w && w.events.length > 0 ? w : null;
   }, [list, heroFeature]);
 
   /* R3 (E8) — the honest rails, all derived from the live catalog */
   /** popular artists: top organizers by live event count, genre-badged via
    * taxonomy keyword match (kit.organizerStats) → artist pages */
-  const popularArtists = useMemo(() => organizerStats(list, 10), [list]);
+  const popularArtists = useMemo(() => organizerStats(upcoming, 10), [upcoming]);
 
   /** sports teams: the organizers actually running sports fixtures */
   const sportsTeams = useMemo(
-    () => organizerStats(list.filter((e) => e.category === "sports"), 8),
+    () => organizerStats(upcoming.filter((e) => e.category === "sports"), 8),
     [list],
   );
 
   /** arts & comedy: the theatre/comedy circuit as its own rail */
   const artsEvents = useMemo(
-    () => soonest(list.filter((e) => e.category === "arts" || e.category === "comedy")).slice(0, 12),
+    () => soonest(upcoming.filter((e) => e.category === "arts" || e.category === "comedy")).slice(0, 12),
     [list],
   );
 
@@ -577,7 +625,7 @@ export function HomePage({
   const familyEvents = useMemo(
     () =>
       soonest(
-        list.filter(
+        upcoming.filter(
           (e) =>
             e.category === "festivals" ||
             (e.category === "arts" && /kid|family|children|fair|circus|magic|school/i.test(`${e.title} ${e.organizer}`)),
@@ -588,7 +636,7 @@ export function HomePage({
 
   /** popular city tiles with REAL live counts (E8) → city views */
   const cityTileStats = useMemo(
-    () => POPULAR_CITIES.map((c) => ({ ...c, count: list.filter((e) => e.city === c.name).length })),
+    () => POPULAR_CITIES.map((c) => ({ ...c, count: upcoming.filter((e) => e.city === c.name).length })),
     [list],
   );
 
@@ -597,13 +645,13 @@ export function HomePage({
     // ties) — only cities with a real row (>= 2 events: a single-card "Popular
     // in …" section reads as unfinished, VLM re-audit 2026-11-25)
     return topCities(list, 3)
-      .map((c) => ({ city: c, events: soonest(list.filter((e) => e.city === c)).slice(0, 10) }))
+      .map((c) => ({ city: c, events: soonest(upcoming.filter((e) => e.city === c)).slice(0, 10) }))
       .filter((r) => r.events.length >= 2);
   }, [list]);
 
   const guides = useMemo(() => {
-    const count = (id: string) => list.filter((e) => e.category === id).length;
-    const firstCover = (id: string) => list.find((e) => e.category === id)?.cover;
+    const count = (id: string) => upcoming.filter((e) => e.category === id).length;
+    const firstCover = (id: string) => upcoming.find((e) => e.media_mode === "OFFICIAL_ASSET" && e.category === id)?.cover;
     return [
       {
         id: "faith",
@@ -766,14 +814,19 @@ export function HomePage({
                   hover:shadow-lg transition-shadow duration-300 min-h-[280px] sm:min-h-[340px] flex flex-col
                   focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
               >
-                {!lowData ? (
+                {!lowData && heroFeature.media_mode === "OFFICIAL_ASSET" && heroFeature.cover ? (
                   <img
                     src={heroFeature.cover}
-                    alt={`${heroFeature.title} — headline event`}
+                    alt={`${heroFeature.title} — official event artwork`}
                     className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
                   />
                 ) : (
-                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#4a3a22_0%,#241B12_75%)]" />
+                  /* R3 §8.5: no approved artwork → the honest typographic hero
+                   * (confirmed facts only — never a generic stock photograph) */
+                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#4a3a22_0%,#241B12_75%)]">
+                    <div className="absolute inset-0 opacity-[0.08]" aria-hidden
+                      style={{ backgroundImage: "repeating-linear-gradient(135deg, #F6C453 0, #F6C453 1px, transparent 1px, transparent 16px)" }} />
+                  </div>
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-[#100C07] via-[#100C07]/35 to-transparent" aria-hidden />
                 {/* status pills sit in the flow at the top — never floating
@@ -827,15 +880,18 @@ export function HomePage({
                       transition-shadow duration-300 min-h-[130px] sm:min-h-[164px] min-w-0 flex flex-col
                       focus-visible:ring-2 focus-visible:ring-th-gold-fill focus-visible:outline-none"
                   >
-                    {!lowData ? (
+                    {!lowData && e.media_mode === "OFFICIAL_ASSET" && e.cover ? (
                       <img
                         src={e.cover}
-                        alt={`${e.title} — ${CATEGORY_META[e.category]?.label ?? e.category} in ${e.city}`}
+                        alt={`${e.title} — official event artwork`}
                         loading="lazy"
                         className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     ) : (
-                      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#3A2E1E,#241B12)]" />
+                      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#3A2E1E,#241B12)]">
+                        <div className="absolute inset-0 opacity-[0.08]" aria-hidden
+                          style={{ backgroundImage: "repeating-linear-gradient(135deg, #F6C453 0, #F6C453 1px, transparent 1px, transparent 12px)" }} />
+                      </div>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#100C07] via-[#100C07]/55 to-transparent" aria-hidden />
                     {/* R3/E8: real status eyebrow on every stacked tile; the
@@ -886,7 +942,7 @@ export function HomePage({
           </button>
           {CATEGORY_ORDER.map((id) => {
             const meta = CATEGORY_META[id];
-            const n = list.filter((e) => e.category === id).length;
+            const n = upcoming.filter((e) => e.category === id).length;
             const active = category === id;
             /* zero-count categories stay hidden (the empty chip is noise —
              * VLM re-audit 2026-11-25) unless the user actively filtered to
@@ -973,18 +1029,19 @@ export function HomePage({
         </section>
       )}
 
-      {/* ============ trending ============ */}
-      {!isFiltered && trending.length > 0 && (
-        <section aria-label="Trending events" className="mt-8">
+      {/* ============ on sale now (R3: replaces the fabricated "trending"
+           * rail — remaining stock is not demand; acceptance T09) ============ */}
+      {!isFiltered && onSaleNow.length > 0 && (
+        <section aria-label="Events on sale now" className="mt-8">
           <SectionHeader
-            icon={<TrendingUp className="h-5 w-5 text-th-faint" aria-hidden />}
-            title={`Trending in ${cityLabel}`}
-            sub="Live inventory, honest scarcity"
+            icon={<Ticket className="h-5 w-5 text-th-faint" aria-hidden />}
+            title={`On sale now${cityLabel ? ` in ${cityLabel}` : ""}`}
+            sub="Confirmed dates inside 30 days — honest availability, no invented demand signals"
             onSeeAll={() => seeAll({})}
             seeAllLabel="events"
           />
-          <Carousel label="Trending events">
-            {trending.map((e) => (
+          <Carousel label="Events on sale now">
+            {onSaleNow.map((e) => (
               <div key={e.id} className="snap-start shrink-0">
                 <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
               </div>
@@ -1000,7 +1057,7 @@ export function HomePage({
           <SectionHeader
             icon={<Trophy className="h-5 w-5 text-th-faint" aria-hidden />}
             title="Sports teams &amp; fixtures"
-            sub={`${list.filter((e) => e.category === "sports").length} fixtures on sale — the teams playing them`}
+            sub={`${upcoming.filter((e) => e.category === "sports").length} fixtures on sale — the teams playing them`}
           />
           <Carousel label="Sports teams">
             {sportsTeams.map((stat) => (
@@ -1060,7 +1117,7 @@ export function HomePage({
             <SectionHeader
               icon={<MapPin className="h-5 w-5 text-th-faint" aria-hidden />}
               title={`Popular in ${row.city}`}
-              sub={`${list.filter((e) => e.city === row.city).length} events on sale — the city's full calendar`}
+              sub={`${upcoming.filter((e) => e.city === row.city).length} events on sale — the city's full calendar`}
               onSeeAll={() => seeAll({ city: row.city })}
               seeAllLabel={row.city}
             />
@@ -1195,6 +1252,34 @@ export function HomePage({
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* ============ R3 §6: Previously on TicketsHive — the dedicated
+       * historical rail. Separate from the upcoming hero and counts, lower
+       * on the homepage, clearly labelled, with the Browse Finished Events
+       * link into the archive. Never mixed into the primary feed. ============ */}
+      {!isFiltered && previously.length > 0 && (
+        <section aria-label="Previously on TicketsHive" className="mt-9">
+          <SectionHeader
+            icon={<History className="h-5 w-5 text-th-faint" aria-hidden />}
+            title="Previously on TicketsHive"
+            sub={`${previously.length} finished event${previously.length === 1 ? "" : "s"} — the archive keeps verified dates, venues and editions`}
+            onSeeAll={navigate ? () => navigate("finished") : undefined}
+            seeAllLabel="Browse Finished Events"
+          />
+          <Carousel label="Previously on TicketsHive">
+            {[...previously].sort((a, b) => Date.parse(b.ends_at ?? b.starts_at) - Date.parse(a.ends_at ?? a.starts_at)).slice(0, 10).map((e) => (
+              <div key={e.id} className="snap-start shrink-0">
+                <EventCard e={e} onOpen={openEvent} lowData={lowData} wide />
+              </div>
+            ))}
+          </Carousel>
+          {!navigate && (
+            <p className="mt-2 text-[11px] text-th-faint">
+              The full finished-events archive is available from the navigation once the view is wired.
+            </p>
+          )}
         </section>
       )}
 

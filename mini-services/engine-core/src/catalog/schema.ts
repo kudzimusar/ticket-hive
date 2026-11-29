@@ -325,6 +325,159 @@ const TABLES: CatalogTableDef[] = [
       ["updated_at", "TEXT"],
     ],
   },
+  /* ---- R3 expansion tables (TH-DISCOVERY-RELEVANCE-MAP-01-R3 §3.3) ----
+   * Seven research tables for the expanded 2027 workbook's new tabs, same
+   * conventions as the core registry (additive, presence-guarded, external_id
+   * verbatim, research-only — none of these can reach commerce). Talent
+   * identities are kept SEPARATE from organizer identities (directive §9
+   * integration rule 9); appearances link talent ↔ event/edition without
+   * implying a contract exists. */
+  {
+    name: "catalog_talent",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // TAL-… verbatim or derived (ID_DERIVED stamp)
+      ["name", "TEXT"],
+      ["talent_kind", "TEXT"], // COMEDIAN | MUSICIAN | GOSPEL_ARTIST | …
+      ["country", "TEXT"],
+      ["base_city", "TEXT"],
+      ["market_scope", "TEXT CHECK (market_scope IN ('OPERATIONAL','RESEARCH_ONLY')) DEFAULT 'RESEARCH_ONLY'"],
+      ["genre", "TEXT"],
+      ["management_org_id", "TEXT"], // crm_organizations link, when evidenced
+      ["website", "TEXT"],
+      ["evidence_class", "TEXT"],
+      ["notes", "TEXT"],
+      ["extras_json", "TEXT"], // unmapped source columns preserved verbatim
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+    tableConstraints: ["UNIQUE (source_system, external_id)"],
+  },
+  {
+    name: "catalog_show_dates_research",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // SDR-…
+      ["event_id", "TEXT"], // EVT-…
+      ["talent_id", "TEXT"], // TAL-…
+      ["date_local", "TEXT"],
+      ["date_precision", "TEXT CHECK (date_precision IN ('FULL','DAY','MONTH','YEAR','UNKNOWN'))"],
+      ["status", "TEXT"], // CONFIRMED | TENTATIVE | HISTORICAL | CANCELLED | RUMOURED
+      ["venue_hint", "TEXT"],
+      ["city", "TEXT"],
+      ["country", "TEXT"],
+      ["source_ref", "TEXT"],
+      ["source_url", "TEXT"],
+      ["evidence_class", "TEXT"],
+      ["notes", "TEXT"],
+      ["extras_json", "TEXT"],
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+  },
+  {
+    name: "catalog_talent_appearances",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // TAP-…
+      ["talent_id", "TEXT"],
+      ["event_id", "TEXT"],
+      ["edition_id", "TEXT"],
+      ["role", "TEXT"], // HEADLINER | SUPPORT | GUEST | HOST | PERFORMER | SPEAKER
+      ["source_ref", "TEXT"],
+      ["evidence_class", "TEXT"],
+      ["notes", "TEXT"],
+      ["extras_json", "TEXT"],
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+  },
+  {
+    name: "catalog_genre_expansion",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // GEX-…
+      ["proposed_genre", "TEXT"],
+      ["parent_category", "TEXT"],
+      ["keywords", "TEXT"],
+      ["rationale", "TEXT"],
+      ["status", "TEXT"], // PROPOSED | APPROVED | REJECTED (staff decision only)
+      ["source_ref", "TEXT"],
+      ["extras_json", "TEXT"],
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+  },
+  {
+    name: "catalog_approach_demos",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // APD-…
+      ["event_id", "TEXT"],
+      ["org_id", "TEXT"],
+      ["talent_id", "TEXT"],
+      ["candidate_title", "TEXT"],
+      ["priority", "TEXT"], // P1 | P2 | P3
+      ["demo_scope", "TEXT CHECK (demo_scope IN ('PRIVATE_PREVIEW_ONLY'))"],
+      ["market_gate", "TEXT"],
+      ["asset_requirements", "TEXT"],
+      ["authorization_status", "TEXT"],
+      ["source_ref", "TEXT"],
+      ["notes", "TEXT"],
+      ["extras_json", "TEXT"],
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+  },
+  {
+    name: "catalog_research_risk_log",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // RRL-…
+      ["risk_area", "TEXT"],
+      ["subject_ref", "TEXT"],
+      ["severity", "TEXT"], // HIGH | MEDIUM | LOW
+      ["status", "TEXT"], // OPEN | MITIGATED | ACCEPTED | ESCALATED
+      ["opened_at", "TEXT"],
+      ["opened_at_precision", "TEXT"],
+      ["mitigation", "TEXT"],
+      ["owner", "TEXT"],
+      ["source_ref", "TEXT"],
+      ["notes", "TEXT"],
+      ["extras_json", "TEXT"],
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+  },
+  {
+    name: "catalog_audience_evidence",
+    columns: [
+      ["id", "TEXT PRIMARY KEY"],
+      ["source_system", "TEXT"],
+      ["external_id", "TEXT"], // AUE-…
+      ["event_id", "TEXT"],
+      ["talent_id", "TEXT"],
+      ["org_id", "TEXT"],
+      ["kind", "TEXT"], // ATTENDANCE_REPORTED | VENUE_CAPACITY | …
+      ["value_observed", "TEXT"], // preserved verbatim — the legacy `95` token lands here untouched
+      ["unit", "TEXT"],
+      ["observed_at", "TEXT"],
+      ["observed_at_precision", "TEXT"],
+      ["source_ref", "TEXT"],
+      ["source_url", "TEXT"],
+      ["evidence_class", "TEXT"],
+      ["notes", "TEXT"],
+      ["extras_json", "TEXT"],
+      ["content_hash", "TEXT"],
+      ["first_seen_run", "TEXT"],
+    ],
+  },
 ];
 
 const INDEXES: string[] = [
@@ -351,6 +504,14 @@ const INDEXES: string[] = [
   // external identity lookups (both directions)
   "CREATE INDEX IF NOT EXISTS idx_extrefs_entity ON external_refs (entity_type, entity_id)",
   "CREATE INDEX IF NOT EXISTS idx_extrefs_source ON external_refs (source_system, external_id)",
+  // R3 expansion lookups (directive §3.3)
+  "CREATE INDEX IF NOT EXISTS idx_talent_external ON catalog_talent (source_system, external_id)",
+  "CREATE INDEX IF NOT EXISTS idx_showdates_event ON catalog_show_dates_research (event_id)",
+  "CREATE INDEX IF NOT EXISTS idx_showdates_talent ON catalog_show_dates_research (talent_id)",
+  "CREATE INDEX IF NOT EXISTS idx_appearances_talent ON catalog_talent_appearances (talent_id)",
+  "CREATE INDEX IF NOT EXISTS idx_appearances_event ON catalog_talent_appearances (event_id)",
+  "CREATE INDEX IF NOT EXISTS idx_approach_org ON catalog_approach_demos (org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_audience_event ON catalog_audience_evidence (event_id)",
 ];
 
 /** The registry's table names, exported for the ingestion API (Agent D) and

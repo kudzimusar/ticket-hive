@@ -63,11 +63,16 @@ export interface RawRow {
   cells: Record<string, string>;
 }
 
-/** Registry entity a tab maps to (documentation tabs → UNKNOWN). */
+/** Registry entity a tab maps to (documentation tabs → UNKNOWN).
+ * R3 expansion (directive §3.3): the eight additional tabs of the expanded
+ * 2027 workbook get first-class entity types — never silently dropped. */
 export type EntityType =
   | "ORGANIZATION" | "CONTACT" | "OUTREACH" | "SERIES" | "EDITION"
   | "PRICING" | "VENUE" | "OCR" | "SOURCE" | "RESEARCH"
-  | "DEMO_CANDIDATE" | "ENGINE_STAGING" | "UNKNOWN";
+  | "DEMO_CANDIDATE" | "ENGINE_STAGING"
+  | "TALENT" | "SHOW_DATE_RESEARCH" | "TALENT_APPEARANCE" | "GENRE_EXPANSION"
+  | "APPROACH_DEMO" | "RISK_LOG" | "AUDIENCE_EVIDENCE"
+  | "UNKNOWN";
 
 /** Date observability of a date-bearing field (schema.ts vocabulary). */
 export type DatePrecision = "FULL" | "DAY" | "MONTH" | "YEAR" | "UNKNOWN";
@@ -137,8 +142,11 @@ const MARKET_MATRIX: Record<string, "OPERATIONAL" | "RESEARCH_ONLY"> = {
 };
 
 /* Suffix 1..12: MASTER_V2 source rows use short mnemonic ids (SRC-R,
- * SRC-ZITF) after prefix normalization — see intake-profiles.ts. */
-const EXTERNAL_ID_SHAPE = /^(EVT|ORG|EDT|PRC|VEN|CON|OUT|DEM|STG|OCR|SRC|RSQ)-[A-Za-z0-9]{1,12}$/;
+ * SRC-ZITF) after prefix normalization — see intake-profiles.ts.
+ * R3 expansion prefixes (directive §3.3): talent, show-date research,
+ * appearances, genre expansion, approach demos, risk log, audience
+ * evidence. */
+const EXTERNAL_ID_SHAPE = /^(EVT|ORG|EDT|PRC|VEN|CON|OUT|DEM|STG|OCR|SRC|RSQ|TAL|SDR|TAP|GEX|APD|RRL|AUE)-[A-Za-z0-9]{1,12}$/;
 
 const TAB_ENTITY: Record<string, EntityType> = {
   "Master events": "SERIES",
@@ -153,18 +161,33 @@ const TAB_ENTITY: Record<string, EntityType> = {
   "OCR intake": "OCR",
   "Sources": "SOURCE",
   "Research queue": "RESEARCH",
+  // R3 expansion tabs (directive §3.3 — the expanded 2027 workbook)
+  "Talent directory": "TALENT",
+  "Show dates research": "SHOW_DATE_RESEARCH",
+  "Talent appearances": "TALENT_APPEARANCE",
+  "Genre expansion": "GENRE_EXPANSION",
+  "Approach and demos": "APPROACH_DEMO",
+  "Research & risk log": "RISK_LOG",
+  "Audience evidence": "AUDIENCE_EVIDENCE",
 };
 const TAB_ID_PREFIX: Record<string, string> = {
   "Master events": "EVT", "Organizations": "ORG", "Editions": "EDT",
   "Pricing": "PRC", "Venues": "VEN", "Contacts": "CON", "Outreach": "OUT",
   "Demo catalogue": "DEM", "Engine staging": "STG", "OCR intake": "OCR",
   "Sources": "SRC", "Research queue": "RSQ",
+  // R3 expansion (deterministic prefixes; IDs derive when the sheet carries none)
+  "Talent directory": "TAL", "Show dates research": "SDR",
+  "Talent appearances": "TAP", "Genre expansion": "GEX",
+  "Approach and demos": "APD", "Research & risk log": "RRL",
+  "Audience evidence": "AUE",
 };
 /** Documentation tabs: fixed logical columns (never domain rows, §4.1/§4.14/§4.15). */
 const DOC_TAB_COLUMNS: Record<string, string[]> = {
   "Read me": ["key", "value", "notes"],
   "Repo mapping": ["workbook_tab", "target_entity", "proposed_table", "proposed_api_route", "owner_agent", "notes"],
   "Dictionary": ["term", "allowed_values", "definition", "notes"],
+  // R3: the expanded workbook's guide tab is documentation — passthrough rows
+  "EXPANSION GUIDE": ["section", "guidance", "notes"],
 };
 
 /* MASTER_V2 convergence (LR03 §4): the real workbook's own classification
@@ -203,6 +226,19 @@ const SOURCE_TYPES = ["OFFICIAL_SITE", "NEWS", "SOCIAL", "PUBLIC_DIRECTORY", "PR
 const SOURCE_RELIABILITIES = ["HIGH", "MEDIUM", "LOW"];
 const RESEARCH_STATUSES = ["OPEN", "IN_PROGRESS", "BLOCKED", "DONE"];
 
+/* R3 expansion vocabularies (directive §3.3/§9). These describe OBSERVED
+ * research facts; nothing here authorizes contact or commerce. Talent kinds
+ * separate performer identities from organizer identities (directive §9,
+ * integration rule 9). */
+const TALENT_KINDS = ["COMEDIAN", "MUSICIAN", "GOSPEL_ARTIST", "CHOIR", "DANCE", "ACTOR", "POET", "DANCEHALL", "SUNGURA", "HIP_HOP", "AMAPIANO", "JAZZ", "MBIRA", "AFRO_JAZZ", "WORSHIP_LEADER", "PREACHER", "HOST", "DJ", "OTHER"];
+const APPEARANCE_ROLES = ["HEADLINER", "SUPPORT", "GUEST", "HOST", "PERFORMER", "SPEAKER"];
+const SHOW_DATE_STATUSES = ["CONFIRMED", "TENTATIVE", "HISTORICAL", "CANCELLED", "RUMOURED"];
+const RISK_SEVERITIES = ["HIGH", "MEDIUM", "LOW"];
+const RISK_STATUSES = ["OPEN", "MITIGATED", "ACCEPTED", "ESCALATED"];
+const AUDIENCE_EVIDENCE_KINDS = ["ATTENDANCE_REPORTED", "VENUE_CAPACITY", "SOCIAL_FOLLOWING", "TICKET_SALES_REPORTED", "PRESS_REPORT", "STREAMING_STATS"];
+const APPROACH_PRIORITIES = ["P1", "P2", "P3"];
+const GENRE_PROPOSAL_STATUSES = ["PROPOSED", "APPROVED", "REJECTED"]; // staff decisions only
+
 /** Reason codes that hard-quarantine a row (contract quarantine conditions). */
 const INVALID_REASONS = new Set([
   "ID_MISSING", "MALFORMED_EXTERNAL_ID",
@@ -228,6 +264,9 @@ const ADVISORY_REASONS = new Set([
   "DOCUMENTATION_ROW", "UNKNOWN_TAB", "NO_RIGHTS_RECORDED", "EXPONENT_MISMATCH",
   /* source-profile adapter stamps (intake-profiles.ts) */
   "SOURCE_PROFILE_MASTER_V2", "VOCAB_MAPPED", "ID_DERIVED", "ID_NORMALIZED", "EVIDENCE_MAPPED",
+  /* R3 expansion advisories (directive §3.2/§3.3) */
+  "LEGACY_PLACEHOLDER_SUSPECT", // the `95` blank-cell token: preserved, never a date/contact
+  "SOURCE_PROFILE_MASTER_V2_EXPANDED",
 ]);
 
 /* ================================================================== */
@@ -990,6 +1029,221 @@ function docPayload(tab: string, cells: Cells): Record<string, unknown> {
   return out;
 }
 
+/* ================================================================== */
+/* R3 expansion payloads (directive §3.3 — the eight new tabs)          */
+/* ================================================================== */
+
+/* Design note: the expanded workbook binary was NOT delivered to this work
+ * package (BLOCKED — see the reconciliation report), so these payloads map
+ * the documented entity semantics with ALIAS-TOLERANT column lookup and
+ * preserve every unmapped column verbatim in the payload's `extras` (never
+ * dropped, never guessed). Once the Owner supplies the workbook, only the
+ * alias tables need adjusting — the pipeline, ids, dedup and registry
+ * persistence are already exercised by the synthetic expansion fixture
+ * (fixtures/catalog-fixture-expansion-r3.xlsx). */
+
+/** first present alias among candidates (case/spacing-tolerant) */
+function pickAlias(cells: Cells, aliases: string[]): string | null {
+  const keys = Object.keys(cells);
+  for (const a of aliases) {
+    const hit = keys.find((k) => k.toLowerCase().replace(/[\s_-]+/g, "") === a.toLowerCase().replace(/[\s_-]+/g, ""));
+    if (hit !== undefined) {
+      const v = cells[hit];
+      if (v !== undefined && v.trim() !== "") return v.trim();
+    }
+  }
+  return null;
+}
+
+/** The legacy blank-cell placeholder token documented for the Research &
+ * risk log (directive §3.2): the value `95` appears where the source meant
+ * an empty cell. It must NEVER become a date or contact detail, and genuine
+ * numerical values must survive. Advisory-stamped, value preserved as-is. */
+function placeholderSuspect(raw: string | null): boolean {
+  return raw !== null && raw.trim() === "95";
+}
+
+function extrasOf(cells: Cells, mapped: string[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  const mappedNorm = new Set(mapped.map((m) => m.toLowerCase().replace(/[\s_-]+/g, "")));
+  for (const [k, v] of Object.entries(cells)) {
+    if (mappedNorm.has(k.toLowerCase().replace(/[\s_-]+/g, ""))) continue;
+    out[k] = v.trim() === "" ? null : v.trim();
+  }
+  return out;
+}
+
+function talentPayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const country = normCountry(pickAlias(cells, ["country", "country_iso2", "country_code"]));
+  const kindRaw = pickAlias(cells, ["talent_kind", "kind", "category", "discipline"]);
+  const kind = kindRaw !== null ? kindRaw.toUpperCase().replace(/[\s-]+/g, "_") : null;
+  if (kind !== null && !TALENT_KINDS.includes(kind)) reasons.push("TALENT_KIND_OUT_OF_ENUM");
+  const name = pickAlias(cells, ["name", "talent_name", "artist_name", "performer_name"]);
+  if (name === null) reasons.push("TALENT_NAME_MISSING");
+  return {
+    external_id: externalId,
+    name,
+    talent_kind: kind !== null && TALENT_KINDS.includes(kind) ? kind : null,
+    country,
+    base_city: pickAlias(cells, ["city", "base_city", "base_location"]),
+    market_scope: marketCheck(country, null, reasons),
+    genre: pickAlias(cells, ["genre", "music_genre"]),
+    management_org_id: pickAlias(cells, ["management_org_id", "org_id", "management"]),
+    website: urlCheck(pickAlias(cells, ["website", "official_website", "official_url"]), reasons),
+    source_id: pickAlias(cells, ["source_id"]),
+    evidence_class: enumVal(cells, "evidence_class", EVIDENCE_CLASSES, "EVIDENCE_CLASS_OUT_OF_ENUM", reasons),
+    notes: pickAlias(cells, ["notes", "research_notes"]),
+    extras: extrasOf(cells, ["country", "country_iso2", "country_code", "talent_kind", "kind", "category", "discipline", "name", "talent_name", "artist_name", "performer_name", "city", "base_city", "base_location", "genre", "music_genre", "management_org_id", "org_id", "management", "website", "official_website", "official_url", "source_id", "evidence_class", "notes", "research_notes", "external_id", "talent_id"]),
+  };
+}
+
+function showDateResearchPayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const date = parseDateCell(pickAlias(cells, ["date", "show_date", "event_date", "date_local"]));
+  flagDateIssues(date, reasons);
+  const statusRaw = pickAlias(cells, ["status", "date_status", "confidence"]);
+  const status = statusRaw !== null ? statusRaw.toUpperCase().replace(/[\s-]+/g, "_") : null;
+  if (status !== null && !SHOW_DATE_STATUSES.includes(status)) reasons.push("SHOW_DATE_STATUS_OUT_OF_ENUM");
+  // The legacy `95` placeholder: never a date, never contact info (§3.2).
+  for (const col of ["date", "show_date", "event_date", "date_local", "announced_on", "source_url", "contact"]) {
+    const v = pickAlias(cells, [col]);
+    if (placeholderSuspect(v)) reasons.push("LEGACY_PLACEHOLDER_SUSPECT");
+  }
+  return {
+    external_id: externalId,
+    event_id: pickAlias(cells, ["event_id"]),
+    talent_id: pickAlias(cells, ["talent_id"]),
+    date_local: date.value,
+    date_precision: date.precision,
+    status: status !== null && SHOW_DATE_STATUSES.includes(status) ? status : null,
+    venue_hint: pickAlias(cells, ["venue", "venue_hint", "venue_name"]),
+    city: pickAlias(cells, ["city"]),
+    country: normCountry(pickAlias(cells, ["country", "country_iso2"])),
+    source_id: pickAlias(cells, ["source_id"]),
+    source_url: urlCheck(pickAlias(cells, ["source_url", "url"]), reasons),
+    evidence_class: enumVal(cells, "evidence_class", EVIDENCE_CLASSES, "EVIDENCE_CLASS_OUT_OF_ENUM", reasons),
+    notes: pickAlias(cells, ["notes", "research_notes"]),
+    extras: extrasOf(cells, ["date", "show_date", "event_date", "date_local", "status", "date_status", "confidence", "event_id", "talent_id", "venue", "venue_hint", "venue_name", "city", "country", "country_iso2", "source_id", "source_url", "url", "evidence_class", "notes", "research_notes", "external_id", "show_date_id", "announced_on", "contact"]),
+  };
+}
+
+function talentAppearancePayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const roleRaw = pickAlias(cells, ["role", "appearance_role", "billing"]);
+  const role = roleRaw !== null ? roleRaw.toUpperCase().replace(/[\s-]+/g, "_") : null;
+  if (role !== null && !APPEARANCE_ROLES.includes(role)) reasons.push("APPEARANCE_ROLE_OUT_OF_ENUM");
+  const talentId = pickAlias(cells, ["talent_id"]);
+  const eventId = pickAlias(cells, ["event_id"]);
+  if (talentId === null && eventId === null) reasons.push("APPEARANCE_MISSING_LINK");
+  return {
+    external_id: externalId,
+    talent_id: talentId,
+    event_id: eventId,
+    edition_id: (() => { const v = pickAlias(cells, ["edition_id"]); if (v) { const n = normalizeEd(v); return n; } return null; })(),
+    role: role !== null && APPEARANCE_ROLES.includes(role) ? role : null,
+    source_id: pickAlias(cells, ["source_id"]),
+    evidence_class: enumVal(cells, "evidence_class", EVIDENCE_CLASSES, "EVIDENCE_CLASS_OUT_OF_ENUM", reasons),
+    notes: pickAlias(cells, ["notes", "research_notes"]),
+    extras: extrasOf(cells, ["role", "appearance_role", "billing", "talent_id", "event_id", "edition_id", "source_id", "evidence_class", "notes", "research_notes", "external_id", "appearance_id"]),
+  };
+}
+
+function genreExpansionPayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const statusRaw = pickAlias(cells, ["status", "proposal_status"]);
+  const status = statusRaw !== null ? statusRaw.toUpperCase().replace(/[\s-]+/g, "_") : "PROPOSED";
+  if (!GENRE_PROPOSAL_STATUSES.includes(status)) reasons.push("GENRE_STATUS_OUT_OF_ENUM");
+  return {
+    external_id: externalId,
+    proposed_genre: pickAlias(cells, ["genre", "proposed_genre", "name", "subcategory"]),
+    parent_category: pickAlias(cells, ["parent", "parent_category", "family", "category"]),
+    keywords: pickAlias(cells, ["keywords", "match_keywords"]),
+    rationale: pickAlias(cells, ["rationale", "notes", "why"]),
+    status: GENRE_PROPOSAL_STATUSES.includes(status) ? status : null,
+    source_id: pickAlias(cells, ["source_id"]),
+    extras: extrasOf(cells, ["genre", "proposed_genre", "name", "subcategory", "parent", "parent_category", "family", "category", "keywords", "match_keywords", "rationale", "notes", "why", "status", "proposal_status", "source_id", "external_id", "genre_id"]),
+  };
+}
+
+function approachDemoPayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const priority = (() => { const v = pickAlias(cells, ["priority"]); if (v === null) return null; const m = { p1: "P1", p2: "P2", p3: "P3", high: "P1", medium: "P2", low: "P3" } as Record<string, string>; return m[v.toLowerCase()] ?? null; })();
+  if (pickAlias(cells, ["priority"]) !== null && priority === null) reasons.push("PRIORITY_OUT_OF_ENUM");
+  // §9.3: all unsourced demo figures are ILLUSTRATIVE; scope stays private.
+  return {
+    external_id: externalId,
+    event_id: pickAlias(cells, ["event_id"]),
+    org_id: pickAlias(cells, ["org_id"]),
+    talent_id: pickAlias(cells, ["talent_id"]),
+    candidate_title: pickAlias(cells, ["title", "candidate_title", "name"]),
+    priority,
+    demo_scope: "PRIVATE_PREVIEW_ONLY",
+    market_gate: pickAlias(cells, ["market_gate"]),
+    asset_requirements: pickAlias(cells, ["assets", "asset_requirements", "branding"]),
+    authorization_status: pickAlias(cells, ["authorization", "authorization_status"]),
+    source_id: pickAlias(cells, ["source_id"]),
+    notes: pickAlias(cells, ["notes", "research_notes"]),
+    extras: extrasOf(cells, ["event_id", "org_id", "talent_id", "title", "candidate_title", "name", "priority", "market_gate", "assets", "asset_requirements", "branding", "authorization", "authorization_status", "source_id", "notes", "research_notes", "external_id", "approach_id"]),
+  };
+}
+
+function riskLogPayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const severityRaw = pickAlias(cells, ["severity", "risk_severity"]);
+  const severity = severityRaw !== null ? severityRaw.toUpperCase() : null;
+  if (severity !== null && !RISK_SEVERITIES.includes(severity)) reasons.push("RISK_SEVERITY_OUT_OF_ENUM");
+  const statusRaw = pickAlias(cells, ["status"]);
+  const status = statusRaw !== null ? statusRaw.toUpperCase().replace(/[\s-]+/g, "_") : null;
+  if (status !== null && !RISK_STATUSES.includes(status)) reasons.push("RISK_STATUS_OUT_OF_ENUM");
+  // Legacy `95` placeholder detection (directive §3.2): the value must not
+  // silently become a date, a contact or a count. Preserved verbatim below.
+  for (const v of Object.values(cells)) if (placeholderSuspect(v ?? null)) reasons.push("LEGACY_PLACEHOLDER_SUSPECT");
+  const openedAt = parseDateCell(pickAlias(cells, ["opened_at", "logged_at", "date"]));
+  flagDateIssues(openedAt, reasons);
+  return {
+    external_id: externalId,
+    risk_area: pickAlias(cells, ["risk", "risk_area", "issue", "topic"]),
+    subject_ref: pickAlias(cells, ["subject", "subject_ref", "ref", "target_ref"]),
+    severity: severity !== null && RISK_SEVERITIES.includes(severity) ? severity : null,
+    status: status !== null && RISK_STATUSES.includes(status) ? status : null,
+    opened_at: openedAt.value,
+    opened_at_precision: openedAt.precision,
+    mitigation: pickAlias(cells, ["mitigation", "action", "next_action"]),
+    owner: pickAlias(cells, ["owner"]),
+    source_id: pickAlias(cells, ["source_id"]),
+    notes: pickAlias(cells, ["notes", "description"]),
+    extras: extrasOf(cells, ["risk", "risk_area", "issue", "topic", "subject", "subject_ref", "ref", "target_ref", "severity", "risk_severity", "status", "opened_at", "logged_at", "date", "mitigation", "action", "next_action", "owner", "source_id", "notes", "description", "external_id", "risk_id"]),
+  };
+}
+
+function audienceEvidencePayload(cells: Cells, reasons: Reasons, externalId: string | null): Record<string, unknown> {
+  const kindRaw = pickAlias(cells, ["kind", "evidence_kind", "type", "metric"]);
+  const kind = kindRaw !== null ? kindRaw.toUpperCase().replace(/[\s-]+/g, "_") : null;
+  if (kind !== null && !AUDIENCE_EVIDENCE_KINDS.includes(kind)) reasons.push("AUDIENCE_EVIDENCE_KIND_OUT_OF_ENUM");
+  const observedAt = parseDateCell(pickAlias(cells, ["observed_at", "date", "as_of"]));
+  flagDateIssues(observedAt, reasons);
+  return {
+    external_id: externalId,
+    event_id: pickAlias(cells, ["event_id"]),
+    talent_id: pickAlias(cells, ["talent_id"]),
+    org_id: pickAlias(cells, ["org_id"]),
+    kind: kind !== null && AUDIENCE_EVIDENCE_KINDS.includes(kind) ? kind : null,
+    value_observed: pickAlias(cells, ["value", "observed_value", "figure"]),
+    unit: pickAlias(cells, ["unit", "scale"]),
+    observed_at: observedAt.value,
+    observed_at_precision: observedAt.precision,
+    source_id: pickAlias(cells, ["source_id"]),
+    source_url: urlCheck(pickAlias(cells, ["source_url", "url"]), reasons),
+    evidence_class: enumVal(cells, "evidence_class", EVIDENCE_CLASSES, "EVIDENCE_CLASS_OUT_OF_ENUM", reasons),
+    notes: pickAlias(cells, ["notes", "research_notes"]),
+    extras: extrasOf(cells, ["kind", "evidence_kind", "type", "metric", "event_id", "talent_id", "org_id", "value", "observed_value", "figure", "unit", "scale", "observed_at", "date", "as_of", "source_id", "source_url", "url", "evidence_class", "notes", "research_notes", "external_id", "evidence_id"]),
+  };
+}
+
+/** ED-/EDT- normalization reused by the appearance payload (intake-profiles
+ * keeps the canonical copy; this is the intake-side tolerant form). */
+function normalizeEd(raw: string): string {
+  const v = raw.trim();
+  if (v.startsWith("EDT-")) return v;
+  if (v.startsWith("ED-")) return "EDT-" + v.slice(3);
+  return v.startsWith("EDT-") ? v : `EDT-${v}`;
+}
+
 function buildPayload(
   tab: string, cells: Cells, reasons: Reasons, externalId: string | null,
 ): Record<string, unknown> {
@@ -1006,6 +1260,14 @@ function buildPayload(
     case "OCR intake": return ocrPayload(cells, reasons, externalId);
     case "Sources": return sourcePayload(cells, reasons, externalId);
     case "Research queue": return researchPayload(cells, reasons, externalId);
+    // R3 expansion tabs (directive §3.3)
+    case "Talent directory": return talentPayload(cells, reasons, externalId);
+    case "Show dates research": return showDateResearchPayload(cells, reasons, externalId);
+    case "Talent appearances": return talentAppearancePayload(cells, reasons, externalId);
+    case "Genre expansion": return genreExpansionPayload(cells, reasons, externalId);
+    case "Approach and demos": return approachDemoPayload(cells, reasons, externalId);
+    case "Research & risk log": return riskLogPayload(cells, reasons, externalId);
+    case "Audience evidence": return audienceEvidencePayload(cells, reasons, externalId);
     default:
       if (DOC_TAB_COLUMNS[tab]) return docPayload(tab, cells);
       reasons.push("UNKNOWN_TAB");
@@ -1047,6 +1309,7 @@ export function normalizeRow(raw: RawRow): NormalizedRow {
   // content hashes or the raw_json contract keys.
   const profileStamp = raw.cells[PROFILE_KEY];
   if (profileStamp === "MASTER_V2") reasons.push("SOURCE_PROFILE_MASTER_V2");
+  if (profileStamp === "MASTER_V2_EXPANDED") reasons.push("SOURCE_PROFILE_MASTER_V2_EXPANDED");
   const flagStamp = raw.cells[FLAGS_KEY];
   if (flagStamp) for (const f of flagStamp.split(",")) if (f) reasons.push(f);
   const entityType: EntityType = TAB_ENTITY[raw.tab] ?? "UNKNOWN";

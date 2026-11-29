@@ -20,6 +20,12 @@ import { noteRequestSocket, requestSocket } from "./client-ip";
 // publication-visibility predicate (directive §7.2) — every public event
 // consumer below asserts it server-side.
 import { PUBLIC_EVENT_SQL, commerceEventVisible, backfillEventsPublication } from "./catalog/publication";
+// R3 discovery modules (TH-DISCOVERY-RELEVANCE-MAP-01): lifecycle, ranking,
+// map contracts and the fail-closed media resolver — server-authoritative.
+import { classifyEventRow, classifyLifecycle, finishedSortKey, LIFECYCLE_LABELS, PUBLIC_LIFECYCLES, type PublicLifecycle } from "./discovery/lifecycle";
+import { rankUpcoming, dataCompletenessOf, DEFAULT_RANK_WEIGHTS } from "./discovery/ranking";
+import { buildMapPayload, type MapMode } from "./discovery/geo";
+import { resolvePublicPresentation, ASSET_RIGHTS_STATUSES } from "./discovery/media";
 import { seed, seedIfEmpty } from "./seed";
 import { authenticate, checkRole, DEMO_TOKENS_ENABLED, TH_ENV } from "./auth";
 import { quote, railsForMarket, fromPriceMinor, formatMinor, type RailId } from "./pricing";
@@ -167,17 +173,66 @@ function publicEvent(row: any) {
     .all(row.id) as { id: string; name: string; price_minor: number; remaining: number; zone_id: string; per_order_limit: number }[];
   const cheapest = tiers[0];
   const from = cheapest ? fromPriceMinor(row.market, cheapest.price_minor) : null;
+  /* R3 discovery axis (TH-DISCOVERY-RELEVANCE-MAP-01): lifecycle + admission
+   * + geo + verified-end ride every public payload so every surface agrees.
+   * The classification is server-authoritative (never the viewer locale). */
+  const lc = classifyEventRow(row, Date.now());
+  /* Media rights (§8): the public cover is chosen by the fail-closed
+   * resolver — an event with no APPROVED asset renders TEXT_ONLY (cover
+   * nulled here; the client draws the typographic card). The raw row.cover
+   * (synthetic demo art) is NOT served for rights-uncleared real events. */
+  const media = publicMediaFor(row);
   return {
     id: row.id, slug: row.slug, title: row.title, category: row.category, city: row.city,
     country: row.country, market: row.market, venue: row.venue, starts_at: row.starts_at,
-    organizer: row.organizer, cover: row.cover, description: row.description, currency: row.currency,
+    organizer: row.organizer, cover: media.cover, description: row.description, currency: row.currency,
     transfer_enabled: !!row.transfer_enabled, status: row.status,
+    // R3 fields (additive; nulls stay null — unknown stays unknown)
+    lifecycle: lc.lifecycle,
+    ends_at: row.ends_at ?? null,
+    admission_kind: row.admission_kind ?? "UNKNOWN",
+    date_precision: row.date_precision ?? null,
+    series_external_id: row.series_external_id ?? null,
+    /** verified announcement instant — powers the honest "Just announced"
+     * order (never ID prefixes); null = not stated */
+    announced_at: row.announced_at ?? null,
+    geo: typeof row.latitude === "number" && typeof row.longitude === "number"
+      ? { latitude: row.latitude, longitude: row.longitude, precision: row.geo_precision ?? "UNKNOWN" }
+      : null,
+    media_mode: media.mode,
     tiers: tiers.map((t) => ({
       id: t.id, name: t.name, zone_id: t.zone_id, price_minor: t.price_minor,
       remaining: t.remaining, per_order_limit: t.per_order_limit,
     })),
     from_price: from ? { total_minor: from.total, rail: from.rail, ccy: row.currency } : null,
   };
+}
+
+/**
+ * R3 media gate (§8.4 fail-closed): resolve the public presentation for an
+ * events row through the media registry. Rules:
+ *  - an OFFICIAL_APPROVED, review-APPROVED, unexpired asset wins → its path;
+ *  - anything else (no rows, uncleared, rejected, AI concept) → TEXT_ONLY.
+ * EXEMPTION (documented): DRILL/sandbox fixtures keep their synthetic art —
+ * they are TicketHive-owned demo events, not real external promoters, and
+ * the drill rig asserts their covers. Real (non-DRILL) events with a
+ * series_external_id (registry-staged real events) NEVER inherit synthetic
+ * category art (acceptance T17).
+ */
+function publicMediaFor(row: any): { mode: "OFFICIAL_ASSET" | "TEXT_ONLY"; cover: string | null } {
+  if (row.status === "DRILL") return { mode: "OFFICIAL_ASSET", cover: row.cover ?? null };
+  const assets = db
+    .query("SELECT * FROM event_media_assets WHERE event_id = ?")
+    .all(row.id) as any[];
+  const pres = resolvePublicPresentation(row.id, assets as any, Date.now(), row.market ?? null);
+  if (pres.mode === "OFFICIAL_ASSET" && pres.file_path) {
+    return { mode: "OFFICIAL_ASSET", cover: pres.file_path };
+  }
+  // Real registry-staged event: generic category art is NOT authentic media.
+  if (row.series_external_id) return { mode: "TEXT_ONLY", cover: null };
+  // Legacy seed events without series linkage (synthetic TicketHive-owned
+  // fixtures predating the registry): keep their original art.
+  return { mode: "TEXT_ONLY", cover: row.cover ?? null };
 }
 
 /* ---------------- background jobs ---------------- */
@@ -318,18 +373,236 @@ route("GET", "/api/auth/whoami", ({ user }) => {
 
 /* -- public discovery -- */
 
+/* R3 (TH-DISCOVERY-RELEVANCE-MAP-01 §6): ONE shared discovery query with
+ * server-authoritative lifecycle classification and the shared ranking
+ * service. `lifecycle=upcoming` (default) NEVER contains past events (T01);
+ * `lifecycle=finished` returns the verified archive; `lifecycle=all` is the
+ * full classified set for profile/map surfaces. Sorts: recommended (the
+ * ranked default), soonest, newest (verified announcement instant). */
+function classifiedEvents(filter: { city?: string | null; category?: string | null; q?: string | null } = {}) {
+  const rows = db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL}`).all() as any[];
+  const nowMs = Date.now();
+  let out = rows;
+  if (filter.city) out = out.filter((r) => r.city === filter.city);
+  if (filter.category) out = out.filter((r) => (CATEGORY_ALIAS_SERVER[r.category] ?? r.category) === (CATEGORY_ALIAS_SERVER[filter.category!] ?? filter.category));
+  if (filter.q) {
+    const needle = filter.q.toLowerCase();
+    out = out.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(needle));
+  }
+  return out.map((row) => ({ row, lc: classifyEventRow(row, nowMs), nowMs }));
+}
+
+/* server-side alias of the discovery kit's category normalization so
+ * category filters agree with the UI vocabulary (gospel→faith, festival→festivals). */
+const CATEGORY_ALIAS_SERVER: Record<string, string> = { gospel: "faith", festival: "festivals" };
+
 route("GET", "/api/events", ({ url }) => {
   const city = url.searchParams.get("city");
   const category = url.searchParams.get("category");
   const q = url.searchParams.get("q")?.toLowerCase();
-  // task 2-a: PUBLIC_EVENT_SQL replaces the bare status!='DRILL' filter —
-  // public discovery lists ONLY explicitly published, non-DRILL events
-  // (publication_status NULL fails closed; directive §7.2).
-  let rows = db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL} ORDER BY starts_at`).all() as any[];
-  if (city) rows = rows.filter((r) => r.city === city);
-  if (category) rows = rows.filter((r) => r.category === category);
-  if (q) rows = rows.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(q));
-  return json({ events: rows.map(publicEvent), count: rows.length });
+  const lifecycleParam = (url.searchParams.get("lifecycle") ?? "upcoming").toLowerCase();
+  const sort = (url.searchParams.get("sort") ?? "recommended").toLowerCase();
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 100)));
+  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
+
+  const classified = classifiedEvents({ city, category, q });
+  let selected = classified;
+  if (lifecycleParam === "upcoming") selected = classified.filter((c) => c.lc.inUpcomingFeed);
+  else if (lifecycleParam === "finished") selected = classified.filter((c) => c.lc.inFinishedArchive);
+  // "all": no filter — every classified row (profile surfaces)
+
+  let ordered = selected;
+  if (lifecycleParam === "finished") {
+    // §5.2: most recently concluded first
+    ordered = [...selected].sort((a, b) => finishedSortKey(b.row) - finishedSortKey(a.row));
+  } else if (lifecycleParam === "upcoming") {
+    if (sort === "soonest") {
+      ordered = [...selected].sort((a, b) => Date.parse(a.row.starts_at) - Date.parse(b.row.starts_at));
+    } else if (sort === "newest") {
+      ordered = [...selected].sort((a, b) => (Date.parse(b.row.announced_at ?? b.row.starts_at) || 0) - (Date.parse(a.row.announced_at ?? a.row.starts_at) || 0));
+    } else {
+      // recommended: the ONE shared ranking service (windows + weights)
+      const rankable = selected.map((c) => {
+        const tiers = db.query("SELECT remaining FROM tiers WHERE event_id = ?").all(c.row.id) as { remaining: number }[];
+        const totalRemaining = tiers.reduce((s, t) => s + t.remaining, 0);
+        return {
+          id: c.row.id,
+          starts_at: c.row.starts_at,
+          ends_at: c.row.ends_at ?? null,
+          status: c.row.status,
+          timezone_iana: c.row.timezone_iana ?? null,
+          admission_kind: c.row.admission_kind ?? "UNKNOWN",
+          totalRemaining,
+          fromPriceMinor: null,
+          demand: null, // no fabricated popularity — measured signals land via the demand ledger when authorized
+          announcedAt: c.row.announced_at ?? null,
+          dataCompleteness: dataCompletenessOf(c.row),
+          row: c.row,
+        };
+      });
+      const ranked = rankUpcoming(rankable, Date.now());
+      ordered = ranked.map((r) => ({ row: (r.event as any).row, lc: null as any, nowMs: Date.now() }));
+    }
+  } else {
+    ordered = [...selected].sort((a, b) => Date.parse(a.row.starts_at ?? "9999") - Date.parse(b.row.starts_at ?? "9999"));
+  }
+
+  const total = ordered.length;
+  const page = ordered.slice(offset, offset + limit);
+  const counts = {
+    total_classified: classified.length,
+    upcoming: classified.filter((c) => c.lc.inUpcomingFeed).length,
+    finished: classified.filter((c) => c.lc.inFinishedArchive).length,
+    needs_completion_review: classified.filter((c) => c.lc.needsCompletionReview).length,
+    cancelled: classified.filter((c) => c.lc.lifecycle === "CANCELLED").length,
+    date_not_announced: classified.filter((c) => c.lc.lifecycle === "DATE_NOT_ANNOUNCED").length,
+    sold_out: classified.filter((c) => c.lc.lifecycle === "SOLD_OUT").length,
+  };
+  return json({
+    events: page.map((c) => publicEvent(c.row)),
+    count: page.length,
+    total,
+    offset,
+    limit,
+    lifecycle: lifecycleParam,
+    counts,
+  });
+});
+
+/* -- R3 §5.2: the FINISHED directory (facets: year, country, city, genre,
+ * organizer; default sort = most recently concluded first) -- */
+route("GET", "/api/events/finished", ({ url }) => {
+  const year = url.searchParams.get("year");
+  const country = url.searchParams.get("country");
+  const city = url.searchParams.get("city");
+  const genre = url.searchParams.get("genre");
+  const organizer = url.searchParams.get("organizer");
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 60)));
+
+  const classified = classifiedEvents({});
+  const finished = classified
+    .filter((c) => c.lc.inFinishedArchive)
+    .filter((c) => (year ? (c.row.starts_at ?? "").startsWith(String(year)) : true))
+    .filter((c) => (country ? c.row.country === country : true))
+    .filter((c) => (city ? c.row.city === city : true))
+    .filter((c) => (genre ? (CATEGORY_ALIAS_SERVER[c.row.category] ?? c.row.category) === genre : true))
+    .filter((c) => (organizer ? c.row.organizer === organizer : true))
+    .sort((a, b) => finishedSortKey(b.row) - finishedSortKey(a.row));
+
+  const facet = (key: string) => {
+    const m = new Map<string, number>();
+    for (const c of classified.filter((x) => x.lc.inFinishedArchive)) {
+      const v = key === "year" ? (c.row.starts_at ?? "").slice(0, 4) : key === "genre" ? (CATEGORY_ALIAS_SERVER[c.row.category] ?? c.row.category) : c.row[key];
+      if (v) m.set(v, (m.get(v) ?? 0) + 1);
+    }
+    return [...m.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
+  };
+
+  const page = finished.slice(0, limit);
+  return json({
+    events: page.map((c) => publicEvent(c.row)),
+    count: page.length,
+    total: finished.length,
+    facets: {
+      year: facet("year"),
+      country: facet("country"),
+      city: facet("city"),
+      genre: facet("genre"),
+      organizer: facet("organizer"),
+    },
+  });
+});
+
+/* -- R3 §5.3: series editions — previous editions + the next VERIFIED
+ * edition (never an invented future date, T07) -- */
+route("GET", "/api/discovery/series/:extid", ({ params }) => {
+  const externalId = params.extid;
+  const rows = db.query("SELECT * FROM events WHERE series_external_id = ?").all(externalId) as any[];
+  if (rows.length === 0) return err("NOT_FOUND", "series not found on the live catalog", 404);
+  const nowMs = Date.now();
+  const visible = rows.filter((r) => commerceEventVisible(r) || publicEventVisibleLocal(r));
+  const classified = visible.map((row) => ({ row, lc: classifyEventRow(row, nowMs) }));
+  const editions = classified
+    .sort((a, b) => Date.parse(a.row.starts_at ?? "9999") - Date.parse(b.row.starts_at ?? "9999"))
+    .map((c) => ({
+      slug: c.row.slug,
+      title: c.row.title,
+      starts_at: c.row.starts_at,
+      ends_at: c.row.ends_at ?? null,
+      lifecycle: c.lc.lifecycle,
+      city: c.row.city,
+      venue: c.row.venue,
+    }));
+  const next = classified
+    .filter((c) => c.lc.inUpcomingFeed)
+    .sort((a, b) => Date.parse(a.row.starts_at) - Date.parse(b.row.starts_at))[0];
+  const registrySeries = db.query("SELECT external_id, name, market_scope FROM event_series WHERE external_id = ?").get(externalId) as any;
+  return json({
+    series_external_id: externalId,
+    name: registrySeries?.name ?? visible[0]?.title ?? externalId,
+    market_scope: registrySeries?.market_scope ?? null,
+    editions,
+    previous_editions: editions.filter((e) => e.lifecycle === "FINISHED"),
+    next_edition: next
+      ? { slug: next.row.slug, title: next.row.title, starts_at: next.row.starts_at, lifecycle: next.lc.lifecycle }
+      : null,
+    next_date_status: next ? "ANNOUNCED" : "NOT_ANNOUNCED",
+  });
+});
+
+function publicEventVisibleLocal(row: any): boolean {
+  return row.publication_status === "PUBLISHED" && row.status !== "DRILL";
+}
+
+/* -- R3 §7: the geographic event map (modes: upcoming | finished | all;
+ * exact parity accounting; the provider seam stays client-side) -- */
+route("GET", "/api/discovery/map", ({ url }) => {
+  const modeParam = (url.searchParams.get("mode") ?? "upcoming").toLowerCase();
+  const mode: MapMode = modeParam === "finished" ? "FINISHED" : modeParam === "all" ? "ALL" : "UPCOMING";
+  const city = url.searchParams.get("city");
+  const category = url.searchParams.get("category");
+  const q = url.searchParams.get("q")?.toLowerCase();
+
+  const rows = db.query(`SELECT * FROM events WHERE ${PUBLIC_EVENT_SQL}`).all() as any[];
+  let filtered = rows;
+  if (city) filtered = filtered.filter((r) => r.city === city);
+  if (category) filtered = filtered.filter((r) => (CATEGORY_ALIAS_SERVER[r.category] ?? r.category) === (CATEGORY_ALIAS_SERVER[category] ?? category));
+  if (q) {
+    const needle = q.toLowerCase();
+    filtered = filtered.filter((r) => `${r.title} ${r.city} ${r.venue} ${r.organizer}`.toLowerCase().includes(needle));
+  }
+  const geoInput = filtered.map((r) => ({
+    id: r.id,
+    slug: r.slug,
+    title: r.title,
+    city: r.city,
+    country: r.country,
+    venue: r.venue,
+    latitude: typeof r.latitude === "number" ? r.latitude : null,
+    longitude: typeof r.longitude === "number" ? r.longitude : null,
+    geo_precision: r.geo_precision ?? null,
+    starts_at: r.starts_at,
+    ends_at: r.ends_at ?? null,
+    status: r.status,
+    timezone_iana: r.timezone_iana ?? null,
+    category: CATEGORY_ALIAS_SERVER[r.category] ?? r.category,
+    organizer: r.organizer,
+    admission_kind: r.admission_kind ?? null,
+    fromPriceMinor: null,
+    currency: r.currency,
+  }));
+  const payload = buildMapPayload(geoInput as any, mode, Date.now());
+  return json(payload);
+});
+
+/* -- R3 §8.4: the media registry (STAFF-ONLY — rights documentation never
+ * leaks publicly, acceptance T23; the central RBAC guard enforces the
+ * staff floor via auth.ts REQUIRED_ROLE, default-deny admin) -- */
+route("GET", "/api/catalog/media-assets", () => {
+  const rows = db.query("SELECT * FROM event_media_assets ORDER BY rights_status, asset_id").all() as any[];
+  const byStatus: Record<string, number> = {};
+  for (const r of rows) byStatus[r.rights_status] = (byStatus[r.rights_status] ?? 0) + 1;
+  return json({ assets: rows, total: rows.length, by_status: byStatus, statuses: ASSET_RIGHTS_STATUSES });
 });
 
 route("GET", "/api/events/:slug", ({ params }) => {

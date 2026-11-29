@@ -1125,6 +1125,209 @@ export const CATALOG_ROUTES: CatalogRoute[] = [
     if (!ep) return err("NOT_FOUND", `demo candidate ${params.id} not found`, 404);
     return json(buildDemoCandidateDetail(m, ep));
   }),
+
+  /* ---- R3 expansion reads (TH-DISCOVERY-RELEVANCE-MAP-01 §3.3/§9) ----
+   * Direct registry-table reads over the seven new research tables. Staff
+   * floor via auth.ts; nothing here reaches commerce or public surfaces. */
+
+  route("GET", "/api/catalog/talent", ({ url }) => {
+    const kind = url.searchParams.get("kind");
+    const q = url.searchParams.get("query")?.toLowerCase();
+    let rows = db.query("SELECT * FROM catalog_talent ORDER BY name").all() as any[];
+    if (kind) rows = rows.filter((r) => r.talent_kind === kind);
+    if (q) rows = rows.filter((r) => `${r.name ?? ""} ${r.genre ?? ""}`.toLowerCase().includes(q));
+    return json({
+      talent: rows.map((r) => ({
+        id: r.id, external_id: r.external_id, name: r.name, talent_kind: r.talent_kind,
+        country: r.country, base_city: r.base_city, market_scope: r.market_scope, genre: r.genre,
+        website: r.website, evidence_class: r.evidence_class, notes: r.notes,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  route("GET", "/api/catalog/talent/:id", ({ params }) => {
+    const r = db.query("SELECT * FROM catalog_talent WHERE external_id = ? OR id = ?").get(params.id, params.id) as any;
+    if (!r) return err("NOT_FOUND", `talent ${params.id} not found`, 404);
+    const appearances = db.query("SELECT * FROM catalog_talent_appearances WHERE talent_id = ?").all(r.external_id) as any[];
+    const showDates = db.query("SELECT * FROM catalog_show_dates_research WHERE talent_id = ?").all(r.external_id) as any[];
+    return json({
+      id: r.id, external_id: r.external_id, name: r.name, talent_kind: r.talent_kind,
+      country: r.country, base_city: r.base_city, market_scope: r.market_scope, genre: r.genre,
+      management_org_id: r.management_org_id, website: r.website, evidence_class: r.evidence_class,
+      notes: r.notes, extras: parseJson(r.extras_json) ?? {},
+      appearances: appearances.map((a) => ({ external_id: a.external_id, event_id: a.event_id, edition_id: a.edition_id, role: a.role })),
+      researched_show_dates: showDates.map((s) => ({ external_id: s.external_id, date_local: s.date_local, status: s.status, city: s.city })),
+    });
+  }),
+
+  route("GET", "/api/catalog/show-dates", ({ url }) => {
+    const eventId = url.searchParams.get("event_id");
+    const talentId = url.searchParams.get("talent_id");
+    const status = url.searchParams.get("status");
+    let rows = db.query("SELECT * FROM catalog_show_dates_research ORDER BY date_local").all() as any[];
+    if (eventId) rows = rows.filter((r) => r.event_id === eventId);
+    if (talentId) rows = rows.filter((r) => r.talent_id === talentId);
+    if (status) rows = rows.filter((r) => r.status === status);
+    return json({
+      show_dates: rows.map((r) => ({
+        external_id: r.external_id, event_id: r.event_id, talent_id: r.talent_id,
+        date_local: r.date_local, date_precision: r.date_precision, status: r.status,
+        venue_hint: r.venue_hint, city: r.city, country: r.country,
+        source_url: r.source_url, evidence_class: r.evidence_class, notes: r.notes,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  route("GET", "/api/catalog/appearances", ({ url }) => {
+    const talentId = url.searchParams.get("talent_id");
+    const eventId = url.searchParams.get("event_id");
+    let rows = db.query("SELECT * FROM catalog_talent_appearances").all() as any[];
+    if (talentId) rows = rows.filter((r) => r.talent_id === talentId);
+    if (eventId) rows = rows.filter((r) => r.event_id === eventId);
+    return json({
+      appearances: rows.map((r) => ({
+        external_id: r.external_id, talent_id: r.talent_id, event_id: r.event_id,
+        edition_id: r.edition_id, role: r.role, evidence_class: r.evidence_class, notes: r.notes,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  route("GET", "/api/catalog/genre-expansion", () => {
+    const rows = db.query("SELECT * FROM catalog_genre_expansion").all() as any[];
+    return json({
+      proposals: rows.map((r) => ({
+        external_id: r.external_id, proposed_genre: r.proposed_genre, parent_category: r.parent_category,
+        keywords: r.keywords, rationale: r.rationale, status: r.status,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  route("GET", "/api/catalog/approach-demos", ({ url }) => {
+    const priority = url.searchParams.get("priority");
+    let rows = db.query("SELECT * FROM catalog_approach_demos").all() as any[];
+    if (priority) rows = rows.filter((r) => r.priority === priority);
+    const order = { P1: 0, P2: 1, P3: 2 } as Record<string, number>;
+    rows.sort((a, b) => (order[a.priority ?? "P3"] ?? 3) - (order[b.priority ?? "P3"] ?? 3));
+    return json({
+      candidates: rows.map((r) => ({
+        external_id: r.external_id, event_id: r.event_id, org_id: r.org_id, talent_id: r.talent_id,
+        candidate_title: r.candidate_title, priority: r.priority, demo_scope: r.demo_scope,
+        asset_requirements: r.asset_requirements, authorization_status: r.authorization_status, notes: r.notes,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  route("GET", "/api/catalog/risk-log", ({ url }) => {
+    const severity = url.searchParams.get("severity");
+    let rows = db.query("SELECT * FROM catalog_research_risk_log").all() as any[];
+    if (severity) rows = rows.filter((r) => r.severity === severity);
+    const order = { HIGH: 0, MEDIUM: 1, LOW: 2 } as Record<string, number>;
+    rows.sort((a, b) => (order[a.severity ?? "LOW"] ?? 3) - (order[b.severity ?? "LOW"] ?? 3));
+    return json({
+      risks: rows.map((r) => ({
+        external_id: r.external_id, risk_area: r.risk_area, subject_ref: r.subject_ref,
+        severity: r.severity, status: r.status, opened_at: r.opened_at,
+        mitigation: r.mitigation, owner: r.owner, notes: r.notes,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  route("GET", "/api/catalog/audience-evidence", ({ url }) => {
+    const eventId = url.searchParams.get("event_id");
+    let rows = db.query("SELECT * FROM catalog_audience_evidence").all() as any[];
+    if (eventId) rows = rows.filter((r) => r.event_id === eventId);
+    return json({
+      evidence: rows.map((r) => ({
+        external_id: r.external_id, event_id: r.event_id, talent_id: r.talent_id, org_id: r.org_id,
+        kind: r.kind, value_observed: r.value_observed, unit: r.unit, observed_at: r.observed_at,
+        source_url: r.source_url, evidence_class: r.evidence_class, notes: r.notes,
+      })),
+      total: rows.length,
+    });
+  }),
+
+  /* ---- R3 §9.1: the client-acquisition pipeline (evidence-derived, staff
+   * floor). The §9.1 status is COMPUTED from what the data evidences —
+   * lead_stage, recorded outreach and organizer authorizations — with NO
+   * automatic promotion: CONTACTED requires a logged outreach row, and
+   * SIGNED_CLIENT requires a recorded GRANTED authorization. Prospects are
+   * never clients by assertion (acceptance T20's research side). ---- */
+  route("GET", "/api/catalog/prospect-pipeline", ({ url }) => {
+    const market = url.searchParams.get("market");
+    const orgs = db.query("SELECT * FROM crm_organizations ORDER BY name").all() as any[];
+    const outreachByOrg = new Map<string, any[]>();
+    for (const r of db.query("SELECT * FROM crm_outreach ORDER BY occurred_at").all() as any[]) {
+      outreachByOrg.set(r.org_id, [...(outreachByOrg.get(r.org_id) ?? []), r]);
+    }
+    const authzByOrg = new Map<string, any[]>();
+    for (const r of db.query("SELECT * FROM event_authorizations").all() as any[]) {
+      if (r.org_id) authzByOrg.set(r.org_id, [...(authzByOrg.get(r.org_id) ?? []), r]);
+    }
+    const seriesByOrgExt = new Map<string, number>();
+    for (const r of db.query("SELECT organizer_org_id FROM event_series").all() as any[]) {
+      if (r.organizer_org_id) seriesByOrgExt.set(r.organizer_org_id, (seriesByOrgExt.get(r.organizer_org_id) ?? 0) + 1);
+    }
+
+    const PIPELINE_STATUSES = [
+      "RESEARCHED_PROSPECT", "VERIFIED_PUBLIC_IDENTITY", "CONTACTED", "QUALIFIED",
+      "AUTHORIZATION_PENDING", "SIGNED_CLIENT",
+    ] as const;
+
+    const pipeline = orgs
+      .filter((o) => (market ? o.country === market : true))
+      .map((o) => {
+        const outreach = outreachByOrg.get(o.id) ?? [];
+        const authz = authzByOrg.get(o.id) ?? [];
+        const contacted = outreach.some((r) => ["CONTACTED", "RESPONDED", "BOUNCED"].includes(r.status ?? ""));
+        const responded = outreach.some((r) => r.status === "RESPONDED");
+        const granted = authz.some((a) => a.decision === "GRANTED");
+        const pendingAuthz = authz.some((a) => a.decision === "PENDING");
+        let status: (typeof PIPELINE_STATUSES)[number];
+        if (granted) status = "SIGNED_CLIENT";
+        else if (pendingAuthz || (contacted && (o.lead_stage ?? "").toUpperCase() === "QUALIFIED")) status = "AUTHORIZATION_PENDING";
+        else if (responded || (o.lead_stage ?? "").toUpperCase() === "QUALIFIED") status = "QUALIFIED";
+        else if (contacted) status = "CONTACTED";
+        else if ((o.verified ?? 0) === 1 || (o.lead_stage ?? "") !== "" ) status = "VERIFIED_PUBLIC_IDENTITY";
+        else status = "RESEARCHED_PROSPECT";
+        return {
+          org_id: o.id,
+          external_id: o.external_id,
+          name: o.name,
+          sector: o.sector,
+          country: o.country,
+          city: o.city,
+          priority: o.priority,
+          series_count: seriesByOrgExt.get(o.id) ?? 0,
+          pipeline_status: status,
+          evidence: {
+            verified_identity: (o.verified ?? 0) === 1,
+            outreach_records: outreach.length,
+            last_outreach_status: outreach[outreach.length - 1]?.status ?? null,
+            authorization_records: authz.length,
+            authorization_decisions: authz.map((a) => a.decision),
+          },
+        };
+      });
+
+    const byStatus: Record<string, number> = {};
+    for (const p of pipeline) byStatus[p.pipeline_status] = (byStatus[p.pipeline_status] ?? 0) + 1;
+    return json({
+      pipeline,
+      total: pipeline.length,
+      by_status: byStatus,
+      statuses: PIPELINE_STATUSES,
+      rules: {
+        promotion: "evidence-only — CONTACTED requires a logged outreach row; SIGNED_CLIENT requires a recorded GRANTED authorization. No status is ever promoted automatically.",
+        outreach_sent: false,
+      },
+    });
+  }),
 ];
 
 /** Tiny registration helper so route entries read like index.ts's route(). */

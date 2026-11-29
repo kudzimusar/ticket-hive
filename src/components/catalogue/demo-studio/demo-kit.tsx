@@ -235,7 +235,7 @@ export function DemoDisclosure({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-th-gold">
-        Private demo — no partnership or sale represented
+        Unofficial TicketsHive demonstration — no partnership implied
       </p>
     );
   }
@@ -247,8 +247,8 @@ export function DemoDisclosure({ compact = false }: { compact?: boolean }) {
       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-th-gold" aria-hidden />
       <div className="min-w-0">
         <p className="text-sm font-semibold text-th-gold">
-          PRIVATE DEMO — TicketHive demonstration preview. No official partnership, event
-          listing, or ticket sale is represented.
+          Unofficial TicketsHive demonstration — no partnership implied. PRIVATE DEMO — no
+          official partnership, event listing, or ticket sale is represented.
         </p>
         <p className="mt-0.5 text-xs text-th-muted">
           Read-only research record scoped PRIVATE_PREVIEW_ONLY. No inventory exists, no

@@ -124,6 +124,14 @@ const ENTITY_TYPE_LABEL: Record<string, string> = {
   RESEARCH: "catalog_research",
   DEMO_CANDIDATE: "catalog_demo_candidate",
   ENGINE_STAGING: "catalog_staging",
+  // R3 expansion entities (directive §3.3) — dedicated registry tables
+  TALENT: "catalog_talent",
+  SHOW_DATE_RESEARCH: "catalog_show_dates_research",
+  TALENT_APPEARANCE: "catalog_talent_appearances",
+  GENRE_EXPANSION: "catalog_genre_expansion",
+  APPROACH_DEMO: "catalog_approach_demos",
+  RISK_LOG: "catalog_research_risk_log",
+  AUDIENCE_EVIDENCE: "catalog_audience_evidence",
   UNKNOWN: "catalog_documentation",
 };
 
@@ -477,6 +485,9 @@ export function runPreviewPipeline(input: PreviewInput): PreviewResult {
 const ACCEPT_PHASES: EntityType[] = [
   "SOURCE", "ORGANIZATION", "VENUE", "SERIES", "EDITION", "PRICING",
   "CONTACT", "OUTREACH", "OCR", "RESEARCH", "DEMO_CANDIDATE", "ENGINE_STAGING",
+  // R3 expansion entities (directive §3.3) — dedicated registry tables
+  "TALENT", "SHOW_DATE_RESEARCH", "TALENT_APPEARANCE", "GENRE_EXPANSION",
+  "APPROACH_DEMO", "RISK_LOG", "AUDIENCE_EVIDENCE",
 ];
 
 /** Domain tables that carry (source_system, external_id) columns and can be
@@ -488,6 +499,15 @@ const DOMAIN_TABLE: Partial<Record<EntityType, string>> = {
   VENUE: "venues_catalog",
   SERIES: "event_series",
   EDITION: "event_editions_staged",
+  // R3 expansion entities: dedicated tables with external_id columns —
+  // direct (source_system, external_id) dedup (directive §3.2 rule 3/4).
+  TALENT: "catalog_talent",
+  SHOW_DATE_RESEARCH: "catalog_show_dates_research",
+  TALENT_APPEARANCE: "catalog_talent_appearances",
+  GENRE_EXPANSION: "catalog_genre_expansion",
+  APPROACH_DEMO: "catalog_approach_demos",
+  RISK_LOG: "catalog_research_risk_log",
+  AUDIENCE_EVIDENCE: "catalog_audience_evidence",
 };
 
 /** external_refs entity_type per entity type (lineage + linkage-only dedup). */
@@ -504,6 +524,14 @@ const REF_ENTITY: Record<string, string> = {
   RESEARCH: "research_queue",
   DEMO_CANDIDATE: "demo_candidate",
   ENGINE_STAGING: "staging_item",
+  // R3 expansion entities (external_refs lineage for the dedicated tables)
+  TALENT: "catalog_talent",
+  SHOW_DATE_RESEARCH: "catalog_show_dates_research",
+  TALENT_APPEARANCE: "catalog_talent_appearances",
+  GENRE_EXPANSION: "catalog_genre_expansion",
+  APPROACH_DEMO: "catalog_approach_demos",
+  RISK_LOG: "catalog_research_risk_log",
+  AUDIENCE_EVIDENCE: "catalog_audience_evidence",
 };
 
 export interface AcceptOutcome {
@@ -837,6 +865,142 @@ function insertDomainEntity(
         ],
       );
       writeExternalRef("crm_outreach", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    /* ---- R3 expansion entities (directive §3.3) ---- Each lands in its
+     * dedicated research table; external_refs carries lineage + dedup.
+     * extras_json preserves every unmapped source column verbatim — the
+     * legacy `95` placeholder included (never reinterpreted). */
+    case "TALENT": {
+      const id = `ctal_${rid()}`;
+      const mgmtExternal = nullIfBlank(payload.management_org_id);
+      const mgmtId = mgmtExternal ? orgIdByExternal(mgmtExternal) : null;
+      db.run(
+        `INSERT INTO catalog_talent
+           (id, source_system, external_id, name, talent_kind, country, base_city, market_scope,
+            genre, management_org_id, website, evidence_class, notes, extras_json, content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.name), nullIfBlank(payload.talent_kind),
+          nullIfBlank(payload.country), nullIfBlank(payload.base_city), toSchemaMarket(payload.market_scope),
+          nullIfBlank(payload.genre), mgmtId, nullIfBlank(payload.website), nullIfBlank(payload.evidence_class),
+          nullIfBlank(payload.notes), payload.extras ? JSON.stringify(payload.extras) : null,
+          row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_talent", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    case "SHOW_DATE_RESEARCH": {
+      const id = `csdr_${rid()}`;
+      db.run(
+        `INSERT INTO catalog_show_dates_research
+           (id, source_system, external_id, event_id, talent_id, date_local, date_precision, status,
+            venue_hint, city, country, source_ref, source_url, evidence_class, notes, extras_json,
+            content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.event_id), nullIfBlank(payload.talent_id),
+          nullIfBlank(payload.date_local), nullIfBlank(payload.date_precision), nullIfBlank(payload.status),
+          nullIfBlank(payload.venue_hint), nullIfBlank(payload.city), nullIfBlank(payload.country),
+          nullIfBlank(payload.source_id), nullIfBlank(payload.source_url), nullIfBlank(payload.evidence_class),
+          nullIfBlank(payload.notes), payload.extras ? JSON.stringify(payload.extras) : null,
+          row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_show_dates_research", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    case "TALENT_APPEARANCE": {
+      const id = `ctap_${rid()}`;
+      db.run(
+        `INSERT INTO catalog_talent_appearances
+           (id, source_system, external_id, talent_id, event_id, edition_id, role, source_ref,
+            evidence_class, notes, extras_json, content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.talent_id), nullIfBlank(payload.event_id),
+          nullIfBlank(payload.edition_id), nullIfBlank(payload.role), nullIfBlank(payload.source_id),
+          nullIfBlank(payload.evidence_class), nullIfBlank(payload.notes),
+          payload.extras ? JSON.stringify(payload.extras) : null, row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_talent_appearances", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    case "GENRE_EXPANSION": {
+      const id = `cgex_${rid()}`;
+      db.run(
+        `INSERT INTO catalog_genre_expansion
+           (id, source_system, external_id, proposed_genre, parent_category, keywords, rationale,
+            status, source_ref, extras_json, content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.proposed_genre), nullIfBlank(payload.parent_category),
+          nullIfBlank(payload.keywords), nullIfBlank(payload.rationale), nullIfBlank(payload.status),
+          nullIfBlank(payload.source_id), payload.extras ? JSON.stringify(payload.extras) : null,
+          row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_genre_expansion", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    case "APPROACH_DEMO": {
+      const id = `capd_${rid()}`;
+      db.run(
+        `INSERT INTO catalog_approach_demos
+           (id, source_system, external_id, event_id, org_id, talent_id, candidate_title, priority,
+            demo_scope, market_gate, asset_requirements, authorization_status, source_ref, notes,
+            extras_json, content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.event_id), nullIfBlank(payload.org_id),
+          nullIfBlank(payload.talent_id), nullIfBlank(payload.candidate_title), nullIfBlank(payload.priority),
+          nullIfBlank(payload.demo_scope) ?? "PRIVATE_PREVIEW_ONLY", nullIfBlank(payload.market_gate),
+          nullIfBlank(payload.asset_requirements), nullIfBlank(payload.authorization_status),
+          nullIfBlank(payload.source_id), nullIfBlank(payload.notes),
+          payload.extras ? JSON.stringify(payload.extras) : null, row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_approach_demos", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    case "RISK_LOG": {
+      const id = `crrl_${rid()}`;
+      db.run(
+        `INSERT INTO catalog_research_risk_log
+           (id, source_system, external_id, risk_area, subject_ref, severity, status, opened_at,
+            opened_at_precision, mitigation, owner, source_ref, notes, extras_json, content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.risk_area), nullIfBlank(payload.subject_ref),
+          nullIfBlank(payload.severity), nullIfBlank(payload.status), nullIfBlank(payload.opened_at),
+          nullIfBlank(payload.opened_at_precision), nullIfBlank(payload.mitigation), nullIfBlank(payload.owner),
+          nullIfBlank(payload.source_id), nullIfBlank(payload.notes),
+          payload.extras ? JSON.stringify(payload.extras) : null, row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_research_risk_log", id, run, externalId, row.content_hash, url);
+      return id;
+    }
+    case "AUDIENCE_EVIDENCE": {
+      const id = `caue_${rid()}`;
+      db.run(
+        `INSERT INTO catalog_audience_evidence
+           (id, source_system, external_id, event_id, talent_id, org_id, kind, value_observed, unit,
+            observed_at, observed_at_precision, source_ref, source_url, evidence_class, notes,
+            extras_json, content_hash, first_seen_run)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          id, run.source_system, externalId, nullIfBlank(payload.event_id), nullIfBlank(payload.talent_id),
+          nullIfBlank(payload.org_id), nullIfBlank(payload.kind), nullIfBlank(payload.value_observed),
+          nullIfBlank(payload.unit), nullIfBlank(payload.observed_at), nullIfBlank(payload.observed_at_precision),
+          nullIfBlank(payload.source_id), nullIfBlank(payload.source_url), nullIfBlank(payload.evidence_class),
+          nullIfBlank(payload.notes), payload.extras ? JSON.stringify(payload.extras) : null,
+          row.content_hash, run.id,
+        ],
+      );
+      writeExternalRef("catalog_audience_evidence", id, run, externalId, row.content_hash, url);
       return id;
     }
     default: {

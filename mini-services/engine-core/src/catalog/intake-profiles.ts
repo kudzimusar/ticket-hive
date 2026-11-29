@@ -45,7 +45,7 @@
  */
 import type { RawRow } from "./intake";
 
-export type SourceProfile = "SYNTHETIC_R2" | "MASTER_V2";
+export type SourceProfile = "SYNTHETIC_R2" | "MASTER_V2" | "MASTER_V2_EXPANDED";
 
 /** Reserved cell keys the adapter stamps (consumed + stripped in
  * normalizeRow; they never reach payloads or content hashes). */
@@ -56,19 +56,39 @@ export const FLAGS_KEY = "__th_flags";
 /* Detection                                                           */
 /* ------------------------------------------------------------------ */
 
+/** The eight additional tabs of the expanded 2027 workbook (directive §3.3). */
+export const EXPANSION_TABS: readonly string[] = [
+  "Talent directory",
+  "Show dates research",
+  "Talent appearances",
+  "Genre expansion",
+  "Approach and demos",
+  "Research & risk log",
+  "EXPANSION GUIDE",
+  "Audience evidence",
+];
+
 /**
  * Detect the source profile from the parsed rows. The R2 fixture's
  * Master-events rows carry the contract's own `external_id` + `name`
- * columns; the real workbook's carry `event_name` + `event_id`.
+ * columns; the real workbook's carry `event_name` + `event_id`. The
+ * EXPANDED 2027 workbook additionally carries any of the eight new tabs —
+ * it is a VERSIONED EXPANSION of MASTER_V2 (same core tabs and ids), never
+ * an independent database (directive §3.2 rule 1).
  */
 export function detectSourceProfile(rows: RawRow[]): SourceProfile {
+  let sawMasterTab = false;
+  for (const r of rows) {
+    if (EXPANSION_TABS.includes(r.tab)) return "MASTER_V2_EXPANDED";
+    if (r.tab === "Master events") sawMasterTab = true;
+  }
   for (const r of rows) {
     if (r.tab === "Master events") {
       if ("event_name" in r.cells && "event_id" in r.cells) return "MASTER_V2";
       return "SYNTHETIC_R2";
     }
   }
-  return "SYNTHETIC_R2";
+  return sawMasterTab ? "MASTER_V2" : "SYNTHETIC_R2";
 }
 
 /* ------------------------------------------------------------------ */
@@ -412,18 +432,71 @@ function adaptReadMe(a: Adapted): void {
 }
 
 /* ------------------------------------------------------------------ */
+/* R3 expansion-tab adaptation (directive §3.3)                        */
+/* ------------------------------------------------------------------ */
+
+/* The expanded workbook's new tabs carry no guaranteed explicit ID column,
+ * so stable deterministic keys are DERIVED per tab from the row index
+ * (documented ID_DERIVED stamps, exactly like the core tabs' Contacts/
+ * Outreach/Research queue treatment). When a tab DOES carry its own id
+ * column it is normalized to the tab's prefix and preferred verbatim. */
+const EXPANSION_ID_PREFIX: Record<string, string> = {
+  "Talent directory": "TAL",
+  "Show dates research": "SDR",
+  "Talent appearances": "TAP",
+  "Genre expansion": "GEX",
+  "Approach and demos": "APD",
+  "Research & risk log": "RRL",
+  "Audience evidence": "AUE",
+};
+
+const EXPANSION_ID_COLUMNS: Record<string, string[]> = {
+  "Talent directory": ["talent_id", "id"],
+  "Show dates research": ["show_date_id", "research_id", "id"],
+  "Talent appearances": ["appearance_id", "id"],
+  "Genre expansion": ["genre_id", "id"],
+  "Approach and demos": ["approach_id", "id"],
+  "Research & risk log": ["risk_id", "id"],
+  "Audience evidence": ["evidence_id", "id"],
+};
+
+function adaptExpansionTab(a: Adapted, tab: string, rowIndex: number): void {
+  const c = a.cells;
+  const prefix = EXPANSION_ID_PREFIX[tab];
+  if (!prefix) return; // EXPANSION GUIDE: documentation passthrough
+  // prefer an explicit workbook id when present (normalized to the prefix)
+  let explicit: string | null = null;
+  for (const col of EXPANSION_ID_COLUMNS[tab] ?? []) {
+    const v = (c[col] ?? "").trim();
+    if (v !== "") { explicit = v; break; }
+  }
+  if (explicit !== null) {
+    const norm = explicit.startsWith(prefix + "-") ? explicit : `${prefix}-${explicit.replace(/^[A-Za-z]+-/, "")}`;
+    c.external_id = norm;
+    if (norm !== explicit) a.flags.add("ID_NORMALIZED");
+  } else {
+    // deterministic derived key — stable across re-imports of the same file
+    c.external_id = `${prefix}-${String(rowIndex).padStart(3, "0")}`;
+    a.flags.add("ID_DERIVED");
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Entry point                                                         */
 /* ------------------------------------------------------------------ */
 
 /**
  * Adapt parsed rows for their detected profile. SYNTHETIC_R2 rows pass
  * through untouched (the fixture already speaks the contract). MASTER_V2
- * rows are rewritten per the mapping tables above and stamped with the
- * profile + advisory flags. PURE: no IO, no clock, no DB.
+ * and MASTER_V2_EXPANDED rows are rewritten per the mapping tables above
+ * and stamped with the profile + advisory flags. PURE: no IO, no clock,
+ * no DB. The expanded profile maps the SAME core-tab translations (it is a
+ * versioned expansion of the master workbook) plus the eight new tabs'
+ * derived ids — collision with an existing core id is impossible by prefix.
  */
 export function adaptRowsForProfile(rows: RawRow[]): { rows: RawRow[]; profile: SourceProfile } {
   const profile = detectSourceProfile(rows);
-  if (profile !== "MASTER_V2") return { rows, profile };
+  if (profile === "SYNTHETIC_R2") return { rows, profile };
 
   /* Pre-index Engine staging by event (for demo-status derivation). */
   const stagingByEvent = new Map<string, { state: string; missing: string }>();
@@ -456,10 +529,14 @@ export function adaptRowsForProfile(rows: RawRow[]): { rows: RawRow[]; profile: 
       case "Research queue": adaptResearchQueue(a, r.rowIndex); break;
       case "Read me": adaptReadMe(a); break;
       case "Dictionary": adaptDictionary(a); break;
-      default: break; /* Repo mapping: documentation rows, passthrough */
+      default:
+        // R3 expansion tabs (directive §3.3): derived ids, no core-field
+        // mutation — the intake payloads read aliases themselves.
+        if (EXPANSION_ID_PREFIX[r.tab]) adaptExpansionTab(a, r.tab, r.rowIndex);
+        break; /* unknown/doc tabs: passthrough */
     }
     const cells = a.cells;
-    cells[PROFILE_KEY] = "MASTER_V2";
+    cells[PROFILE_KEY] = profile;
     if (a.flags.size > 0) cells[FLAGS_KEY] = [...a.flags].join(",");
     return { ...r, cells };
   });

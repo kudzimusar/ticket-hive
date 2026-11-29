@@ -77,6 +77,9 @@ import { SearchResultsView } from "@/components/discovery/search-results-view";
 import { ArtistPage } from "@/components/discovery/artist-page";
 import { VenuePage } from "@/components/discovery/venue-page";
 import { HelpView } from "@/components/discovery/help-view";
+// R3 (TH-DISCOVERY-RELEVANCE-MAP-01): the FINISHED archive + the geographic map
+import { FinishedView } from "@/components/discovery/finished-view";
+import { EventMapView } from "@/components/discovery/event-map-view";
 import { AccountView } from "@/components/fan/account-view";
 import { MyAccountView } from "@/components/fan/my-account-view";
 import { GiftCardsView } from "@/components/commerce/gift-cards-view";
@@ -96,7 +99,7 @@ type BohMode = "none" | "signin" | "workspace";
 
 const VIEW_IDS: readonly ViewId[] = [
   "home", "category", "genre", "city", "cities", "search", "artist", "venue",
-  "event", "account", "myaccount", "passes", "resale", "giftcards", "vip",
+  "event", "finished", "map", "account", "myaccount", "passes", "resale", "giftcards", "vip",
   "deals", "sell", "help", "developer", "submit", "portal",
 ] as const;
 
@@ -459,6 +462,12 @@ export function AppShell({
         return <ArtistPage params={params} navigate={navigate} />;
       case "venue":
         return <VenuePage params={params} navigate={navigate} />;
+      case "finished":
+        // R3 §5.2: the FINISHED archive — a lifecycle category, not a genre
+        return <FinishedView params={params} navigate={navigate} />;
+      case "map":
+        // R3 §7: the geographic event map (upcoming/finished/all modes)
+        return <EventMapView params={params} navigate={navigate} />;
       case "event":
         return (
           <div className="py-10 text-center">

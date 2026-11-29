@@ -335,6 +335,104 @@ async function main() {
   }
   log(`phase 4: storefront staging complete (created ${created}, already-present ${kept})`);
 
+  /* ---- phase 4b (R3): discovery axis + media registry on staged events --
+   * TH-DISCOVERY-RELEVANCE-MAP-01: the promoter API predates the R3 columns,
+   * so the staging pass converges them directly (same self-healing pattern
+   * as the phase-4 UPDATE above):
+   *  - series_external_id: stable EVT-* link (finished archive ↔ editions);
+   *  - admission_kind from the manifest's researched admission model;
+   *  - timezone_iana by market (ZW → Africa/Harare, ZA → Africa/Johannesburg);
+   *  - ends_at ONLY where the registry edition carries a verified end date
+   *    (joined by series external id + start date) — never invented;
+   *  - geo_precision APPROX_CITY (city-level marker, no fabricated pin);
+   *  - completion_verified = 1 for OBSERVED past editions (the workbook's
+   *    date_status 'Past date listed' is the completion evidence);
+   *  - announced_at = the staging instant (honest first-publication time).
+   * The media registry (§8.4) then records the fail-closed presentation:
+   * TEXT_ONLY for every real event (no third-party permission exists), plus
+   * OFFICIAL_UNCLEARED markers where official websites were identified. */
+  {
+    // registry editions with verified end dates, keyed by series EVT-id
+    const endsBySeries = new Map<string, string>();
+    for (const r of db.query(
+      `SELECT external_id, normalized_json FROM catalog_import_rows
+        WHERE source_tab = 'Editions' AND entity_type = 'EDITION'
+          AND disposition IN ('ACCEPTED','LINKED')`
+    ).all() as any[]) {
+      try {
+        const nj = JSON.parse(r.normalized_json);
+        const start = nj.date_local, end = nj.end_date_local, ev = nj.event_id;
+        if (ev && start && end) endsBySeries.set(`${ev}|${start}`, end);
+      } catch { /* skip malformed */ }
+    }
+    // official websites per series (for OFFICIAL_UNCLEARED markers)
+    const siteBySeries = new Map<string, string>();
+    for (const r of db.query(
+      `SELECT external_id, raw_json FROM catalog_import_rows
+        WHERE source_tab = 'Master events' AND disposition IN ('ACCEPTED','LINKED')`
+    ).all() as any[]) {
+      try {
+        const raw = JSON.parse(r.raw_json);
+        const site = (raw.event_website ?? "").trim();
+        if (site) siteBySeries.set(r.external_id, site);
+      } catch { /* skip malformed */ }
+    }
+    const admissionMap: Record<string, string> = {
+      "Paid": "PAID", "Mixed": "MIXED", "Unknown": "UNKNOWN",
+      "Free": "FREE_ENTRY", "Registration": "FREE_REGISTRATION", "Donation": "DONATION",
+    };
+    let converged = 0, mediaText = 0, mediaUncleared = 0;
+    for (const m of MANIFEST) {
+      const row = db.query("SELECT id, starts_at, slug FROM events WHERE series_external_id = ? OR title = ?").get(m.evt, m.title) as any;
+      if (!row) continue;
+      const tz = m.market === "ZA" ? "Africa/Johannesburg" : "Africa/Harare";
+      const endDate = endsBySeries.get(`${m.evt}|${m.starts_at.slice(0, 10)}`) ?? null;
+      const isPast = m.starts_at < new Date().toISOString();
+      const completion = isPast && m.dateKind === "observed" ? 1 : null;
+      db.run(
+        `UPDATE events SET series_external_id = ?, admission_kind = ?, timezone_iana = ?,
+            date_precision = 'FULL', geo_precision = 'APPROX_CITY',
+            ends_at = COALESCE(?, NULL), completion_verified = COALESCE(?, completion_verified),
+            announced_at = COALESCE(announced_at, ?)
+          WHERE id = ?`,
+        [m.evt, admissionMap[m.admission] ?? "UNKNOWN", tz,
+         endDate ? `${endDate}T23:59:59${m.market === "ZA" ? "+02:00" : "+02:00"}` : null,
+         completion, new Date().toISOString(), row.id],
+      );
+      converged += 1;
+      // media registry: idempotent per (event, asset_type) — restage replaces
+      db.run("DELETE FROM event_media_assets WHERE event_id = ?", [row.id]);
+      db.run(
+        `INSERT INTO event_media_assets
+           (asset_id, event_id, edition_id, series_external_id, organizer_id, talent_id, asset_type,
+            official_source_url, rights_holder, permission_reference, rights_status, approved_use,
+            approved_markets, expires_at, file_path, content_sha256, last_verified_at, alt_text, review_status)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [`med_${row.id}_text`, row.id, null, m.evt, null, null, "POSTER",
+         null, null, null, "TEXT_ONLY", "PUBLIC_EVENT_CARD,FINISHED_ARCHIVE",
+         m.market, null, null, null, new Date().toISOString(),
+         `${m.title} — typographic event identity card (no approved artwork)`, "APPROVED"],
+      );
+      mediaText += 1;
+      const site = siteBySeries.get(m.evt);
+      if (site) {
+        db.run(
+          `INSERT INTO event_media_assets
+             (asset_id, event_id, edition_id, series_external_id, organizer_id, talent_id, asset_type,
+              official_source_url, rights_holder, permission_reference, rights_status, approved_use,
+              approved_markets, expires_at, file_path, content_sha256, last_verified_at, alt_text, review_status)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [`med_${row.id}_uncleared`, row.id, null, m.evt, null, null, "POSTER",
+           site, m.organizer, `official website identified ${new Date().toISOString().slice(0, 10)}; permission not requested`, "OFFICIAL_UNCLEARED", null,
+           null, null, null, null, new Date().toISOString(),
+           `${m.title} — official poster identified at source; rights pending`, "PENDING"],
+        );
+        mediaUncleared += 1;
+      }
+    }
+    log(`phase 4b: R3 discovery axis converged on ${converged} events (registry end dates applied: ${[...endsBySeries.keys()].length ? "joined" : "none"}); media registry: ${mediaText} TEXT_ONLY + ${mediaUncleared} OFFICIAL_UNCLEARED`);
+  }
+
   /* ---- phase 5: seed the corporate client registry from the workbook ---- */
   if (hasRealRegistry) {
     const orgsResp = await api("GET", "/catalog/organizations");

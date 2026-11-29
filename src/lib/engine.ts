@@ -109,6 +109,61 @@ export interface EventSummary {
   status: string;
   tiers: Tier[];
   from_price: { total_minor: number; rail: string; ccy: string } | null;
+  /* ---- R3 discovery axis (TH-DISCOVERY-RELEVANCE-MAP-01) — additive, the
+   * engine classifies server-side; every surface consumes the same value. */
+  lifecycle?: PublicLifecycle;
+  ends_at?: string | null;
+  admission_kind?: AdmissionKind;
+  date_precision?: string | null;
+  series_external_id?: string | null;
+  /** event-local IANA zone (local-date math uses this, never viewer locale) */
+  timezone_iana?: string | null;
+  /** verified announcement instant (the honest "Just announced" order) */
+  announced_at?: string | null;
+  geo?: { latitude: number; longitude: number; precision: string } | null;
+  /** rights-aware presentation: OFFICIAL_ASSET renders cover; TEXT_ONLY
+   * renders the typographic identity card (never a generic image, §8). */
+  media_mode?: "OFFICIAL_ASSET" | "TEXT_ONLY";
+}
+
+/** The public lifecycle vocabulary — mirrors engine discovery/lifecycle.ts. */
+export type PublicLifecycle =
+  | "UPCOMING"
+  | "HAPPENING_NOW"
+  | "FINISHED"
+  | "CANCELLED"
+  | "DATE_NOT_ANNOUNCED"
+  | "SOLD_OUT";
+
+export const LIFECYCLE_LABELS: Record<PublicLifecycle, string> = {
+  UPCOMING: "Upcoming",
+  HAPPENING_NOW: "Happening now",
+  FINISHED: "Finished",
+  CANCELLED: "Cancelled",
+  DATE_NOT_ANNOUNCED: "Date not announced",
+  SOLD_OUT: "Sold out",
+};
+
+export type AdmissionKind =
+  | "PAID" | "FREE_REGISTRATION" | "FREE_ENTRY" | "DONATION" | "MIXED" | "UNKNOWN";
+
+export const ADMISSION_LABELS: Record<AdmissionKind, string> = {
+  PAID: "Paid entry",
+  FREE_REGISTRATION: "Free — registration required",
+  FREE_ENTRY: "Free entry",
+  DONATION: "Donation",
+  MIXED: "Mixed admission",
+  UNKNOWN: "Admission to be confirmed",
+};
+
+/** True when the event belongs to the upcoming-first public feed. */
+export function inUpcomingFeed(e: Pick<EventSummary, "lifecycle">): boolean {
+  return e.lifecycle === "UPCOMING" || e.lifecycle === "HAPPENING_NOW" || e.lifecycle === "SOLD_OUT";
+}
+
+/** True when the event belongs to the FINISHED archive. */
+export function inFinishedArchive(e: Pick<EventSummary, "lifecycle">): boolean {
+  return e.lifecycle === "FINISHED";
 }
 
 export interface VenueMapSection {
@@ -683,3 +738,163 @@ export interface ResaleMetrics {
   avg_ask_vs_face: number;
   seller_payables_minor: number;
 };
+
+/* ================================================================== */
+/* R3 discovery fetchers (TH-DISCOVERY-RELEVANCE-MAP-01) — the shared
+ * client access to the lifecycle-aware events feed, the FINISHED archive,
+ * the series-editions contract and the geographic map payload. */
+
+export interface DiscoveryCounts {
+  total_classified: number;
+  upcoming: number;
+  finished: number;
+  needs_completion_review: number;
+  cancelled: number;
+  date_not_announced: number;
+  sold_out: number;
+}
+
+export interface EventsFeedResponse {
+  events: EventSummary[];
+  count: number;
+  total: number;
+  offset: number;
+  limit: number;
+  lifecycle: string;
+  counts: DiscoveryCounts;
+}
+
+export interface FinishedFacet {
+  value: string;
+  count: number;
+}
+
+export interface FinishedDirectoryResponse {
+  events: EventSummary[];
+  count: number;
+  total: number;
+  facets: {
+    year: FinishedFacet[];
+    country: FinishedFacet[];
+    city: FinishedFacet[];
+    genre: FinishedFacet[];
+    organizer: FinishedFacet[];
+  };
+}
+
+export interface SeriesEditionEntry {
+  slug: string;
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  lifecycle: PublicLifecycle;
+  city: string | null;
+  venue: string | null;
+}
+
+export interface SeriesResponse {
+  series_external_id: string;
+  name: string;
+  market_scope: string | null;
+  editions: SeriesEditionEntry[];
+  previous_editions: SeriesEditionEntry[];
+  next_edition: { slug: string; title: string; starts_at: string; lifecycle: PublicLifecycle } | null;
+  next_date_status: "ANNOUNCED" | "NOT_ANNOUNCED";
+}
+
+export interface MapMarkerClient {
+  key: string;
+  kind: "VENUE" | "APPROX_CITY";
+  latitude: number;
+  longitude: number;
+  label: string;
+  city: string | null;
+  country: string | null;
+  events: {
+    id: string;
+    slug: string;
+    title: string;
+    venue: string | null;
+    city: string | null;
+    country: string | null;
+    starts_at: string | null;
+    lifecycle: PublicLifecycle;
+    category: string | null;
+    organizer: string | null;
+    admission_kind: string | null;
+    from_price_minor: number | null;
+    currency: string | null;
+  }[];
+}
+
+export interface MapPayloadClient {
+  mode: "UPCOMING" | "FINISHED" | "ALL";
+  markers: MapMarkerClient[];
+  unlocated: { event: MapMarkerClient["events"][number]; reason: string }[];
+  list: MapMarkerClient["events"][number][];
+  layers: Record<string, number>;
+  counts: {
+    mode: string;
+    listTotal: number;
+    pinEvents: number;
+    venuePinEvents: number;
+    approxCityPinEvents: number;
+    unlocated: number;
+    markers: number;
+    clusters: number;
+    parity: { listEqualsPinPlusUnlocated: boolean; pinEqualsVenuePlusApprox: boolean };
+  };
+}
+
+export async function fetchEventsFeed(params: {
+  lifecycle?: "upcoming" | "finished" | "all";
+  city?: string;
+  category?: string;
+  q?: string;
+  sort?: "recommended" | "soonest" | "newest";
+  limit?: number;
+  offset?: number;
+} = {}): Promise<EventsFeedResponse> {
+  const usp = new URLSearchParams();
+  if (params.lifecycle) usp.set("lifecycle", params.lifecycle);
+  if (params.city) usp.set("city", params.city);
+  if (params.category) usp.set("category", params.category);
+  if (params.q) usp.set("q", params.q);
+  if (params.sort) usp.set("sort", params.sort);
+  if (params.limit) usp.set("limit", String(params.limit));
+  if (params.offset) usp.set("offset", String(params.offset));
+  const qs = usp.toString();
+  return engineFetch<EventsFeedResponse>(`/api/events${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchFinishedDirectory(params: {
+  year?: string;
+  country?: string;
+  city?: string;
+  genre?: string;
+  organizer?: string;
+} = {}): Promise<FinishedDirectoryResponse> {
+  const usp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) usp.set(k, v);
+  const qs = usp.toString();
+  return engineFetch<FinishedDirectoryResponse>(`/api/events/finished${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchSeries(externalId: string): Promise<SeriesResponse> {
+  return engineFetch<SeriesResponse>(`/api/discovery/series/${encodeURIComponent(externalId)}`);
+}
+
+export async function fetchMapPayload(params: {
+  mode?: "upcoming" | "finished" | "all";
+  city?: string;
+  category?: string;
+  q?: string;
+} = {}): Promise<MapPayloadClient> {
+  const usp = new URLSearchParams();
+  if (params.mode) usp.set("mode", params.mode);
+  if (params.city) usp.set("city", params.city);
+  if (params.category) usp.set("category", params.category);
+  if (params.q) usp.set("q", params.q);
+  const qs = usp.toString();
+  return engineFetch<MapPayloadClient>(`/api/discovery/map${qs ? `?${qs}` : ""}`);
+}

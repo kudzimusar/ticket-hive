@@ -32,7 +32,7 @@ export function VenuePage({ params, navigate }: ViewProps) {
   useEffect(() => {
     if (!name) return;
     let alive = true;
-    engineFetch<{ events: EventSummary[] }>("/api/events")
+    engineFetch<{ events: EventSummary[] }>("/api/events?lifecycle=all&limit=200")
       .then((d) => alive && setEvents(d.events.filter((e) => (e.venue ?? "").toLowerCase() === name.toLowerCase())))
       .catch(() => alive && setEvents([]));
     return () => {

@@ -21,7 +21,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, ChevronLeft, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronLeft, History, Map as MapIcon, X } from "lucide-react";
 
 import {
   CITIES,
@@ -182,6 +182,35 @@ export function MegaMenu({ navigate, currentView, currentParams }: MegaMenuProps
             </button>
           );
         })}
+        {/* R3 (TH-DISCOVERY-RELEVANCE-MAP-01 §5.2/§7): the persistent Finished
+            archive entry (a lifecycle category, not a genre) and the event
+            map — direct views, no dropdown. */}
+        <button
+          type="button"
+          aria-current={currentView === "finished" ? "page" : undefined}
+          onClick={() => go("finished")}
+          className={`flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill ${
+            currentView === "finished"
+              ? "bg-th-pill font-semibold text-th-ink"
+              : "font-medium text-th-soft hover:bg-th-surface hover:text-th-ink"
+          }`}
+        >
+          <History className="h-3.5 w-3.5" aria-hidden />
+          Finished
+        </button>
+        <button
+          type="button"
+          aria-current={currentView === "map" ? "page" : undefined}
+          onClick={() => go("map")}
+          className={`flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill ${
+            currentView === "map"
+              ? "bg-th-pill font-semibold text-th-ink"
+              : "font-medium text-th-soft hover:bg-th-surface hover:text-th-ink"
+          }`}
+        >
+          <MapIcon className="h-3.5 w-3.5" aria-hidden />
+          Map
+        </button>
       </nav>
 
       {open && (

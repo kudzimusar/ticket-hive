@@ -17,6 +17,8 @@ export type ViewId =
   | "artist" // artist/organizer page (params: id)
   | "venue" // venue page (params: id)
   | "event" // event detail (existing EventScreen; params: slug)
+  | "finished" // R3 §5.2: the FINISHED archive (lifecycle category + filters)
+  | "map" // R3 §7: the geographic event map (modes upcoming/finished/all)
   | "account" // sign in / register (R4)
   | "myaccount" // My Account: favorites, alerts, watchlist, reminders (R4)
   | "passes" // My Tickets / My passes (existing)

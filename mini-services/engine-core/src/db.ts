@@ -17,6 +17,7 @@ import { requirePreviewFixture } from "./preview-config";
 // base schema + every additive block above them.
 import { ensureCatalogSchema } from "./catalog/schema";
 import { ensureCatalogPublication } from "./catalog/publication";
+import { MEDIA_ASSETS_DDL } from "./discovery/media";
 
 /* TH-SOURCE-CONVERGENCE-01 (2026-11-27): MR !3 (LR05) and MR !5 (LR03)
  * each introduced hermetic-rig override names for the same knobs. BOTH are
@@ -2060,6 +2061,69 @@ CREATE TABLE IF NOT EXISTS loi_promoters (
  * live engine DB, a fresh empty one, and every `bun --hot` reload. */
 ensureCatalogSchema();
 ensureCatalogPublication();
+
+/* ---- schema v3.1 — discovery R3 (TH-DISCOVERY-RELEVANCE-MAP-01-R3) ----
+ * The lifecycle/geo/media axes on `events` + the media-registry and
+ * series-follow tables. ALL additive and presence-guarded (idempotent on the
+ * live DB, a fresh DB, and every hot reload); every new column stays NULLable
+ * so unknown values REMAIN unknown (directive §3.2/§6: never default an
+ * unknown field to a fake value):
+ *   ends_at             — explicit verified end (multi-day stays active)
+ *   timezone_iana       — event-local zone (classification never uses the
+ *                         viewer's browser locale)
+ *   date_precision      — FULL|DAY|MONTH|YEAR|UNKNOWN (UNKNOWN + NULL start
+ *                         ⇒ DATE_NOT_ANNOUNCED, never an invented date)
+ *   admission_kind      — PAID|FREE_REGISTRATION|FREE_ENTRY|DONATION|MIXED|UNKNOWN
+ *   announced_at        — verified announcement instant (ranking input only)
+ *   cancelled_at        — cancellation instant (CANCELLED stays its own state)
+ *   latitude/longitude/geo_precision — VENUE points only when verified;
+ *                         APPROX_CITY rows carry the city reference point
+ *                         label, never a fabricated precise pin
+ *   completion_verified — historical date + verified completion ⇒ FINISHED;
+ *                         without it rows route to the review queue
+ *   series_external_id  — stable link to the registry EVT-* series so the
+ *                         Finished archive can offer "follow series" and the
+ *                         next verified edition without inventing dates. */
+function ensureDiscoveryColumns(): void {
+  const cols = new Set((db.query("PRAGMA table_info(events)").all() as { name: string }[]).map((c) => c.name));
+  const ADD: [string, string][] = [
+    ["ends_at", "TEXT"],
+    ["timezone_iana", "TEXT"],
+    ["date_precision", "TEXT CHECK (date_precision IN ('FULL','DAY','MONTH','YEAR','UNKNOWN'))"],
+    ["admission_kind", "TEXT CHECK (admission_kind IN ('PAID','FREE_REGISTRATION','FREE_ENTRY','DONATION','MIXED','UNKNOWN'))"],
+    ["announced_at", "TEXT"],
+    ["cancelled_at", "TEXT"],
+    ["latitude", "REAL"],
+    ["longitude", "REAL"],
+    ["geo_precision", "TEXT CHECK (geo_precision IN ('VENUE','APPROX_CITY','UNKNOWN'))"],
+    ["completion_verified", "INTEGER"],
+    ["series_external_id", "TEXT"],
+  ];
+  const added: string[] = [];
+  for (const [name, ddl] of ADD) {
+    if (cols.has(name)) continue;
+    db.exec(`ALTER TABLE events ADD COLUMN ${name} ${ddl}`);
+    added.push(name);
+  }
+  /* The §8.4 media manifest — the only path by which an image may render as
+   * an event's public artwork (fail-closed selection in discovery/media.ts). */
+  db.exec(MEDIA_ASSETS_DDL);
+  /* Follow-event-series (directive §5.3 "Follow event series / Notify me
+   * when dates are announced", consent-scoped): fan accounts opt in per
+   * series; nothing is ever contacted automatically. */
+  db.exec(`CREATE TABLE IF NOT EXISTS series_follows (
+    id TEXT PRIMARY KEY,
+    series_external_id TEXT NOT NULL,
+    fan_user_id TEXT NOT NULL,
+    created_at TEXT,
+    UNIQUE (series_external_id, fan_user_id)
+  )`);
+  if (added.length > 0) {
+    console.log(`[migrate] events gained discovery-R3 columns (schema v3.1): ${added.join(", ")}`);
+  }
+}
+ensureDiscoveryColumns();
+
 /** Standing inventory-conservation invariant (S3, extended S7): for every
  * tier, capacity == remaining (saleable) + allocated (live comp/holdback
  * pools) + sold (holds CONSUMED by completed sales) + held (ACTIVE holds)
