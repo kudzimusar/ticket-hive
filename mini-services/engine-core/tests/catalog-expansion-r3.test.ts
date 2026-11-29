@@ -17,15 +17,25 @@
 process.env.ENGINE_DB_PATH = process.env.ENGINE_DB_PATH ?? "/tmp/tht-expansion-r3.db";
 process.env.ENGINE_PORT = process.env.ENGINE_PORT ?? "3032";
 
+/* R4 harness fix (2026-11-29): bun hoists STATIC src imports above the
+ * in-file env assignments, binding db.ts to the DEFAULT dev DB and port
+ * 3021 — locally that collides with a running lane (EADDRINUSE) and T20's
+ * localhost:3032 fetch gets ConnectionRefused. The file therefore never
+ * bound its declared 3032 fixture port; CI never caught it because the
+ * pipelines were quota-blocked (ci_quota_exceeded). Same fix as the R4
+ * battery: env FIRST, ALL src imports dynamic. */
+process.env.ENGINE_DB_PATH = process.env.ENGINE_DB_PATH ?? "/tmp/tht-expansion-r3.db";
+process.env.ENGINE_PORT = process.env.ENGINE_PORT ?? "3032";
+
 import { rmSync, readFileSync } from "node:fs";
+import { test, expect } from "bun:test";
 rmSync(process.env.ENGINE_DB_PATH, { force: true });
 
 await import("../src/index"); // boots schema + seed + fixture bootstrap
 
-import { test, expect } from "bun:test";
-import { runPreviewPipeline, runAcceptPipeline, runReconcilePipeline } from "../src/catalog/store";
-import { detectSourceProfile, EXPANSION_TABS } from "../src/catalog/intake-profiles";
-import { db } from "../src/db";
+const { runPreviewPipeline, runAcceptPipeline, runReconcilePipeline } = await import("../src/catalog/store");
+const { detectSourceProfile, EXPANSION_TABS } = await import("../src/catalog/intake-profiles");
+const { db } = await import("../src/db");
 
 const FIXTURE = new URL("../fixtures/catalog-fixture-expansion-r3.xlsx", import.meta.url).pathname;
 const SOURCE_SYSTEM = "fixture-expansion-r3";

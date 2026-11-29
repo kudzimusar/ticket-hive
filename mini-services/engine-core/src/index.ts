@@ -3155,6 +3155,18 @@ import { CATALOG_ROUTES, ensureFixtureBootstrap } from "./catalog/api";
 for (const r of CATALOG_ROUTES) route(r.method, r.path, r.handler);
 ensureFixtureBootstrap();
 
+/* ---------------- event-draft workflow (TH-WORKSHEET-EVENTS-01-R4) ----------------
+ * The authorized bridge from organizer worksheets to commerce: APPROVED
+ * submissions and authorized registry editions become UNPUBLISHED,
+ * organizer-owned event drafts (events + zones + tiers + event_owners —
+ * the existing commerce model, fail-closed on the publication axis).
+ * Row-level review decisions (staff) and the explicit admin-only publish
+ * gate live in the handlers; RBAC grants are in auth.ts. Research-only
+ * records stay outside commerce by construction (market_scope + event_
+ * authorizations gates inside the conversion). */
+import { EVENT_DRAFT_ROUTES } from "./catalog/event-drafts";
+for (const r of EVENT_DRAFT_ROUTES) route(r.method, r.path, r.handler);
+
 /* ---------------- public stakeholder submissions (TH-CATALOG-INGEST-UX-01) ----------------
  * The five-path submission surface (organizer event · promoter tour ·
  * venue/fixture schedule · partner program · public recommendation) plus

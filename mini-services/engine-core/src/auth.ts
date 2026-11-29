@@ -207,6 +207,17 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/catalog/imports/:id/accept": "admin",
   "POST /api/catalog/imports/:id/reconcile": "admin",
   "POST /api/catalog/outreach": "staff",
+  // TH-WORKSHEET-EVENTS-01-R4: the event-draft workflow — reads and
+  // conversions are staff (the BOH review surface); row-level decisions are
+  // staff; the publish action is admin (the release-control gate, same
+  // posture as APPROVED_FOR_PUBLICATION submission transitions, re-enforced
+  // inside the handler).
+  "GET /api/catalog/event-drafts": "staff",
+  "GET /api/catalog/event-drafts/:id": "staff",
+  "POST /api/catalog/event-drafts/from-submission": "staff",
+  "POST /api/catalog/event-drafts/from-editions": "staff",
+  "POST /api/catalog/event-drafts/:id/decision": "staff",
+  "POST /api/catalog/event-drafts/:id/publish": "admin",
   // TH-CATALOG-INGEST-UX-01: the public-submissions REVIEW surface. Reads
   // (queue, detail, audit, attachment download) are staff; transitions are
   // staff with the release-control targets (VERIFIED, APPROVED_FOR_PUBLICATION)

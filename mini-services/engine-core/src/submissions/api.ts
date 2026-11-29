@@ -197,6 +197,22 @@ interface ParsedRow {
   duplicate_of?: number;
 }
 
+/* TH-WORKSHEET-EVENTS-01-R4: an UNDERSTANDABLE upload interface — when the
+ * bytes are a master-catalogue workbook (the staff research vocabulary:
+ * "Master events"/"Editions"/… tabs) rather than the organizer template,
+ * say so in one clear error instead of drowning the organizer in hundreds
+ * of per-row vocabulary errors. The master catalogue is staff intake
+ * (/api/catalog/imports/preview); the public path wants the template. */
+function looksLikeMasterCatalogue(bytes: Buffer): boolean {
+  try {
+    const wb = XLSX.read(bytes, { type: "buffer", cellDates: false });
+    const names = new Set(wb.SheetNames);
+    return names.has("Master events") || names.has("Editions") || names.has("Engine staging");
+  } catch {
+    return false;
+  }
+}
+
 const normKey = (k: string) =>
   k.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 
@@ -515,6 +531,13 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
       if (!/\.(xlsx|csv)$/i.test(filename)) {
         return err("UNSUPPORTED_TYPE", "uploads must be .xlsx or .csv (download the template for the layout)", 415);
       }
+      if (looksLikeMasterCatalogue(bytes)) {
+        return err(
+          "WRONG_TEMPLATE",
+          "this looks like the TicketHive master prospect catalogue (staff research workbook), not the organizer event template — download the template for the expected Events/Admissions/Venues layout, or ask the TicketHive team to ingest the master catalogue through the staff intake",
+          422,
+        );
+      }
       /* durable per-identity daily window (anti-spam, Section 5) */
       consumeUploadRate(clientIp(req, remoteAddr));
       const parsed = parseSubmissionSpreadsheet(bytes);
@@ -548,6 +571,13 @@ export const SUBMISSION_ROUTES: SubmissionRoute[] = [
       }
       if (!/\.(xlsx|csv)$/i.test(filename)) {
         return err("UNSUPPORTED_TYPE", "uploads must be .xlsx or .csv (download the template for the layout)", 415);
+      }
+      if (looksLikeMasterCatalogue(bytes)) {
+        return err(
+          "WRONG_TEMPLATE",
+          "this looks like the TicketHive master prospect catalogue (staff research workbook), not the organizer event template — download the template for the expected Events/Admissions/Venues layout",
+          422,
+        );
       }
       consumeUploadRate(clientIp(req, remoteAddr));
       const parsed = parseSubmissionSpreadsheet(bytes);

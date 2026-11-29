@@ -569,6 +569,101 @@ export interface ImportPreviewInput {
 }
 
 /* ================================================================== */
+/* Event drafts (TH-WORKSHEET-EVENTS-01-R4)                            */
+/* ================================================================== */
+
+export type DraftState =
+  | "DRAFT_CREATED" | "UNDER_REVIEW" | "CHANGES_REQUESTED"
+  | "APPROVED" | "REJECTED" | "PUBLISHED";
+
+export type DraftSourceKind = "SUBMISSION" | "CATALOG_EDITION";
+
+export type DraftRowDisposition =
+  | "DRAFT_CREATED" | "DUPLICATE_SLUG" | "ALREADY_CONVERTED"
+  | "CONFLICT_CONTENT" | "ROW_INVALID" | "RIGHTS_NOT_CONFIRMED"
+  | "MARKET_UNSUPPORTED" | "RESEARCH_ONLY_BLOCKED"
+  | "AUTHORIZATION_REQUIRED" | "NO_CONFIRMED_DATE";
+
+export interface EventDraftRowOutcome {
+  source_row: string;
+  title: string | null;
+  disposition: DraftRowDisposition;
+  reasons: string[];
+  draft_id?: string;
+  slug?: string;
+  existing_event_id?: string;
+}
+
+export interface EventDraftConversion {
+  ok: boolean;
+  source: { kind: DraftSourceKind; ref: string } | null;
+  outcomes: EventDraftRowOutcome[];
+  created: number;
+  skipped: number;
+  flagged: number;
+  invalid: number;
+}
+
+export interface EventDraftSummary {
+  event_id: string;
+  slug: string;
+  title: string;
+  category: string;
+  city: string;
+  country: string;
+  market: string;
+  venue: string;
+  starts_at: string;
+  organizer: string;
+  currency: string;
+  publication_status: string;
+  admission_kind: string | null;
+  timezone_iana: string | null;
+  series_external_id: string | null;
+  draft_state: DraftState;
+  source_kind: DraftSourceKind;
+  source_ref: string;
+  source_run: string | null;
+  organizer_org_id: string | null;
+  organizer_name: string | null;
+  submitter_email: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  published_by: string | null;
+  published_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  tier_count: number;
+  tiers: { name: string; price_minor: number; remaining: number; per_order_limit: number }[];
+}
+
+export interface EventDraftDetail {
+  event: {
+    id: string; slug: string; title: string; category: string; city: string; country: string;
+    market: string; venue: string; starts_at: string; organizer: string; currency: string;
+    cover: string; description: string; publication_status: string; status: string;
+    admission_kind: string | null; timezone_iana: string | null; date_precision: string | null;
+    series_external_id: string | null;
+  };
+  draft: {
+    state: DraftState; source_kind: DraftSourceKind; source_ref: string; source_run: string | null;
+    source_row: Record<string, unknown> | null;
+    organizer_org_id: string | null; organizer_name: string | null; submitter_email: string | null;
+    series_external_id: string | null; venue_external_id: string | null;
+    observed_pricing: unknown; venue_context: unknown;
+    decided_by: string | null; decided_at: string | null; decision_notes: string | null;
+    published_by: string | null; published_at: string | null;
+    created_by: string | null; created_at: string | null;
+  };
+  tiers: { id: string; name: string; price_minor: number; remaining: number; capacity: number; per_order_limit: number }[];
+  owner: { owner_id: string; owner_name: string; claimed_at: string } | null;
+  external_refs: { source_system: string; external_id: string; content_hash: string; url: string | null }[];
+  publication_audit: { action: string; from_state: string; to_state: string; actor: string; at: string; reason: string }[];
+  submission: { id: string; reference: string; path: string; status: string; submitter_email: string; submitter_org: string | null; linked_org_id: string | null } | null;
+}
+
+/* ================================================================== */
 /* The client                                                          */
 /* ================================================================== */
 
@@ -800,6 +895,75 @@ export const catalogClient = {
     return engineFetch<DemoCandidateDetail>(
       `/api/catalog/demo/candidates/${encodeURIComponent(id)}`,
       opts(o),
+    );
+  },
+
+  /* ---- event drafts (TH-WORKSHEET-EVENTS-01-R4) ---------------------- */
+
+  /** GET /api/catalog/event-drafts?state&source_kind&q → { drafts, counts } */
+  async eventDrafts(
+    params: { state?: string; source_kind?: string; q?: string } = {},
+    o?: CatalogFetchOptions,
+  ): Promise<{ drafts: EventDraftSummary[]; counts: Record<string, number> }> {
+    return engineFetch<{ drafts: EventDraftSummary[]; counts: Record<string, number> }>(
+      `/api/catalog/event-drafts${qs(params)}`,
+      opts(o),
+    );
+  },
+
+  /** GET /api/catalog/event-drafts/:id → EventDraftDetail */
+  async eventDraft(id: string, o?: CatalogFetchOptions): Promise<EventDraftDetail> {
+    return engineFetch<EventDraftDetail>(
+      `/api/catalog/event-drafts/${encodeURIComponent(id)}`,
+      opts(o),
+    );
+  },
+
+  /** POST /api/catalog/event-drafts/from-submission { submission_ref } → EventDraftConversion */
+  async eventDraftsFromSubmission(
+    submissionRef: string,
+    o?: CatalogFetchOptions,
+  ): Promise<EventDraftConversion> {
+    return engineFetch<EventDraftConversion>("/api/catalog/event-drafts/from-submission", {
+      ...opts(o),
+      method: "POST",
+      body: { submission_ref: submissionRef },
+    });
+  },
+
+  /** POST /api/catalog/event-drafts/from-editions { edition_ids? , run_id? } → EventDraftConversion */
+  async eventDraftsFromEditions(
+    input: { edition_ids?: string[]; run_id?: string },
+    o?: CatalogFetchOptions,
+  ): Promise<EventDraftConversion> {
+    return engineFetch<EventDraftConversion>("/api/catalog/event-drafts/from-editions", {
+      ...opts(o),
+      method: "POST",
+      body: input,
+    });
+  },
+
+  /** POST /api/catalog/event-drafts/:id/decision { decision, note? } */
+  async eventDraftDecision(
+    id: string,
+    decision: "approve" | "request_changes" | "reject",
+    note: string | undefined,
+    o?: CatalogFetchOptions,
+  ): Promise<{ ok: boolean; draft: EventDraftDetail }> {
+    return engineFetch<{ ok: boolean; draft: EventDraftDetail }>(
+      `/api/catalog/event-drafts/${encodeURIComponent(id)}/decision`,
+      { ...opts(o), method: "POST", body: { decision, note } },
+    );
+  },
+
+  /** POST /api/catalog/event-drafts/:id/publish (admin — release control) */
+  async eventDraftPublish(
+    id: string,
+    o?: CatalogFetchOptions,
+  ): Promise<{ ok: boolean; event: EventDraftDetail }> {
+    return engineFetch<{ ok: boolean; event: EventDraftDetail }>(
+      `/api/catalog/event-drafts/${encodeURIComponent(id)}/publish`,
+      { ...opts(o), method: "POST", body: {} },
     );
   },
 };
