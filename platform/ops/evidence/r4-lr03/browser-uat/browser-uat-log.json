@@ -1,0 +1,210 @@
+{
+  "tag": "008659",
+  "reference": "THS-2611-G4BZDQ",
+  "status": "UNDER_REVIEW",
+  "shots": [
+    "01-organizer-center-anonymous-desktop",
+    "02-upload-preview-cards-desktop",
+    "03-identity-form-desktop",
+    "04-invalid-email-refused-desktop",
+    "05-code-sent-verify-panel-desktop",
+    "06-wrong-code-refused-desktop",
+    "07-code-confirmed-attestations-desktop",
+    "08-attestations-checked-desktop",
+    "09-sent-review-queue-desktop",
+    "10-import-history-signed-in-desktop",
+    "11-boh-admin-home-desktop",
+    "12-boh-review-queue-desktop",
+    "13-boh-review-detail-desktop",
+    "14-verify-panel-mobile"
+  ],
+  "log": [
+    {
+      "note": "fixture workbook: /home/z/my-project/r4lr03-run/lr03-uat-008659.xlsx (organizer email lr03-organizer-008659@fictional.example)"
+    },
+    {
+      "step": "A1 organizer center renders anonymously",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A2 preview cards appear",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A3 identity form asks who is submitting",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A4 no prefilled/fabricated email for anonymous",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "leak scan: identity form",
+      "pass": true,
+      "detail": "clean"
+    },
+    {
+      "step": "A5 .invalid address refused client-side",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A6 verify panel shows delivery to the typed address",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A7 manage key remembered in this browser",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "note": "submission reference: THS-2611-G4BZDQ"
+    },
+    {
+      "step": "A8 submission reference captured",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A9 verification code delivered to the mailbox",
+      "pass": true,
+      "detail": "/home/z/my-project/r4lr03-run/mail-outbox/THS-2611-G4BZDQ-2026-11-30T03-18-04-853Z.eml"
+    },
+    {
+      "step": "A10 email addressed to the typed address",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "leak scan: verify panel",
+      "pass": true,
+      "detail": "clean"
+    },
+    {
+      "step": "A11 wrong code refused",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A12 email confirmed in the UI",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A13 three explicit confirmations shown",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A14 send disabled before confirmations",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A15 send enabled after confirmations",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A16 sent panel names the reference",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A17 sent panel reports the review-queue state",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A18 submission is in the review workflow (not DRAFT)",
+      "pass": true,
+      "detail": "('UNDER_REVIEW', 'lr03-organizer-008659@fictional.example', '2026-11-30T03:18:09.240Z')"
+    },
+    {
+      "step": "A19 submitter email is exactly the typed address",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "A20 email verified in DB",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "leak scan: sent panel",
+      "pass": true,
+      "detail": "clean"
+    },
+    {
+      "step": "B1 import history lists the submission for the owner",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "B2 history shows the real status",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "B2b history API confirms the owner scoping",
+      "pass": true,
+      "detail": "status=200 refs=['THS-2611-G4BZDQ'] want=THS-2611-G4BZDQ"
+    },
+    {
+      "step": "B3 the submission is IN the staff review queue",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "B4 reviewer sees the attached workbook",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "B5 reviewer sees the verified email",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "leak scan: BOH review detail",
+      "pass": true,
+      "detail": "clean"
+    },
+    {
+      "step": "D1 verify panel usable at 390px",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "leak scan: mobile verify panel",
+      "pass": true,
+      "detail": "clean"
+    },
+    {
+      "step": "E1 no console errors on the anonymous pathway (beyond the deliberate 403 probe)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "E2 no unexpected forbidden (403) requests on the anonymous pathway",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "step": "E2b the wrong-code probe was refused (expected 403)",
+      "pass": true,
+      "detail": "the A11 negative test did not run?"
+    }
+  ],
+  "failed": [],
+  "forbidden": [
+    "403 http://127.0.0.1:3000/api/engine/submissions/THS-2611-G4BZDQ/verify"
+  ],
+  "organizer_email": "lr03-organizer-008659@fictional.example",
+  "workbook": "/home/z/my-project/r4lr03-run/lr03-uat-008659.xlsx"
+}

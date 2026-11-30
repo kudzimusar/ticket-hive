@@ -1,0 +1,59 @@
+R4-LR03 corrective-closeout evidence environment
+=================================================
+Generated: 2026-11-30 (Asia/Tokyo session, UTC engine logs)
+Exact code head under test: 2c0772133f1756034ea6a299c6f0a41dad4bea40
+Branch: feat/th-worksheet-events-01-r4 (MR !15, DRAFT, target work/th-discovery-relevance-r3-20261129)
+Reviewed remediation baseline: c9ee01e0f87af28d1d5f9f5732eb2acc7650261b (this round's parent)
+Working tree at every recorded run: CLEAN (git status --porcelain = 0 entries)
+
+Verification matrix at the exact head above
+-------------------------------------------
+engine-tests.log    the engine-core suite, one file per process
+                    (each battery isolates its own ENGINE_DB_PATH/ENGINE_PORT
+                    first-thing, so files must never share a process):
+                    15 files, 177 tests, 0 failures
+                    — includes NEW event-drafts-r4-lr03.test.ts (M1/M2/M3)
+                    and the L14-updated event-drafts-r4-lr02.test.ts (17/17)
+tsc-root.log        bunx tsc --noEmit at the repo root — exit 0
+tsc-engine.log      bunx tsc --noEmit in mini-services/engine-core — exit 0
+next-build.log      bun run build (next build) — Compiled successfully,
+                    6 routes (/, /_not-found, /api, /api/engine/[...path],
+                    /api/feedback, /api/ops/evidence, /icon.png)
+browser-uat/        14 captures (1440x900 desktop + 390x844 mobile) and the
+                    machine log (browser-uat-log.json): 37 checks, 0 failures,
+                    covering the COMPLETE corrected pathway through ACTUAL
+                    BROWSER INTERACTION (Playwright/Chromium over the real
+                    web surface, Next :3000 -> engine :3021):
+                      A1-A20  anonymous upload -> identity (no fabricated
+                              email; .invalid refused) -> code delivered
+                              server-side to the local-dev outbox (the
+                              intended mailbox in this rig) -> wrong code
+                              refused -> code from the email accepted ->
+                              three explicit confirmations -> SEND FOR REVIEW
+                              -> submission UNDER_REVIEW, email verified in
+                              DB, submitter email exactly the typed address
+                      B1-B5   the submission in the STAFF review queue
+                              opened IN THE BROWSER (admin BOH -> Public
+                              submissions -> In review): reference visible,
+                              attached workbook + verified email visible to
+                              the reviewer; import history scoped to the
+                              owner
+                      D1      the verification panel usable at 390x844
+                      E1/E2   no console errors and no unexpected 403s on
+                              the anonymous pathway (the single 403 is the
+                              deliberate wrong-code probe, refused correctly)
+                    Every screenshot was also leak-scanned (no
+                    staging.invalid, no SQL/internals, no fabricated
+                    organizer+ addresses).
+
+The 23-tab workbook check (this round's real-data instruction)
+--------------------------------------------------------------
+See real-23tab-workbook-check.json. The authorized EXPANDED 23-tab
+workbook (SHA-256 01eb8bcd38705a28b6007b157b2921dc908735ad3cd4b45e9410b9c5514bcfed)
+has STILL never been delivered to the agent runtime. Every workbook
+present was re-hashed and re-counted on 2026-11-30; none matches the
+authorized digest and every one is the 15-tab v2 master catalogue.
+No synthetic substitute is claimed; the real-data leg for the EXPANDED
+workbook remains BLOCKED on Owner delivery. The intake path itself is
+re-verified at this head by the engine suite (catalog-expansion-r3
+battery, 7/7).

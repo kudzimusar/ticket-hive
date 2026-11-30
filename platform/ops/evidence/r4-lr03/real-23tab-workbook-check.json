@@ -1,0 +1,33 @@
+{
+  "checked_at": "2026-11-30",
+  "instruction": "Receive the genuine 23-tab workbook privately, verify SHA-256, import it, and reconcile every worksheet without unauthorized commerce writes.",
+  "authorized_23tab_sha256": "01eb8bcd38705a28b6007b157b2921dc908735ad3cd4b45e9410b9c5514bcfed",
+  "authorized_23tab_expected_name": "TicketHive_Zimbabwe_Diaspora_Talent_Comedy_Gospel_2027_Expanded(1).xlsx",
+  "result": "NOT DELIVERED — the authorized expanded workbook is not present in the agent runtime; no import or reconciliation is possible without fabrication, and none is claimed.",
+  "workbooks_present_in_runtime": [
+    {
+      "path": "upload/TicketsHive — Zimbabwe & Diaspora Master Prospect Catalogue v2.xlsx",
+      "sha256": "449570923a30c0c1e8e44b408aef399e567061d6128d0e28361a993e7f283544",
+      "tabs": 15,
+      "matches_authorized_digest": false
+    },
+    {
+      "path": "upload/TicketsHive — Zimbabwe & Diaspora Master Prospect Catalogue v2 (1).xlsx",
+      "sha256": "8910866e21b1fa8386fbf9ae1d1e7c2d1b7cf2053a757bf0a0ac2b8f1d83e8b5",
+      "tabs": 15,
+      "matches_authorized_digest": false
+    },
+    {
+      "path": "private/master-catalogue-v2.xlsx",
+      "sha256": "979c9dda4ddb80fdcfb1d40d8adc5866ff6bad0f9b367c8f68a1874167a577cb",
+      "tabs": 15,
+      "matches_authorized_digest": false
+    }
+  ],
+  "notes": [
+    "All three available workbooks are the genuine 15-tab v2 master prospect catalogue (970 data rows) — the workbook whose real ingestion evidence is committed at platform/ops/evidence/r4-lr02/real-15tab-workbook-evidence.json (ingested at c9ee01e).",
+    "No file matching the expanded-workbook name or digest exists anywhere in the runtime (full-filesystem name search performed).",
+    "The intake path (staff catalogue imports) is untouched by the R4-LR03 code changes and is re-verified at this head by the engine suite: catalog-expansion-r3.test.ts 7/7 (preview -> accept -> reconcile end-to-end, research/commerce boundary).",
+    "Blocking dependency: Owner private delivery of the authorized expanded workbook. Until then this leg stays BLOCKED, exactly as reported in R4-LR02 — no synthetic substitute will be presented as the real workbook."
+  ]
+}

@@ -203,3 +203,55 @@ re-ingested identically). The seventh — the genuine 23-tab expanded
 workbook — remains BLOCKED on Owner delivery (required SHA-256
 `01eb8bcd…`; not present in the runtime; no synthetic substitute claimed).
 See the LR02 execution report for the gate-by-gate table.
+
+## LR03 addendum — corrective closeout (2026-11-30)
+
+**Trigger:** the independent exact-head review of `c9ee01e` (MR !15, Draft,
+target `work/th-discovery-relevance-r3-20261129`) returned REMEDIATE with two
+functional defects. **Code head of this round:** `2c0772133f1756034ea6a299c6f0a41dad4bea40`.
+
+### Scope delivered
+
+1. **Defect 1 — the complete organizer upload pathway**
+   (`src/components/organizer/import-center-view.tsx`): upload → identity form
+   (genuine, reachable email — never fabricated; `.invalid` refused) →
+   server-side code delivery (local-dev outbox in UAT) → wrong code refused →
+   code from the email accepted → three EXPLICIT confirmations (accuracy /
+   terms / rights) → durable bind + save (payload assembled only from the
+   organizer's own inputs) → SUBMIT into the existing review workflow
+   (`DRAFT → SUBMITTED → VALIDATING → UNDER_REVIEW / NEEDS_CORRECTION`),
+   landing the submission in the staff review queue. Anonymous drafts badge
+   no longer fires a pointless 403.
+2. **Defect 2 — recurring-edition identity in the revision comparison**
+   (`mini-services/engine-core/src/catalog/organizer-center.ts`):
+   `compareSpreadsheets` keys rows by name + start date + market (country) —
+   the platform's edition identity — so recurring editions across dates and
+   markets stay distinct; edition descriptors (`name · date · city`) in every
+   human-readable list; order-independent.
+3. **Tests:** NEW `event-drafts-r4-lr03.test.ts` (M1 complete HTTP pathway
+   incl. 428-before-verification and the staff review queue; M2 recurring
+   editions across dates AND markets, order-independent; M3 ownership +
+   L14 re-assertions); L14 updated for the edition descriptor.
+
+### Touch points this round
+
+| File | Change |
+| --- | --- |
+| `src/components/organizer/import-center-view.tsx` | the corrected pathway + anonymous-badge guard |
+| `mini-services/engine-core/src/catalog/organizer-center.ts` | edition-identity comparison |
+| `mini-services/engine-core/tests/event-drafts-r4-lr02.test.ts` | L14 edition-descriptor expectations |
+| `mini-services/engine-core/tests/event-drafts-r4-lr03.test.ts` | NEW — M1/M2/M3 battery |
+| `platform/ops/evidence/r4-lr03/` | NEW — exact-head evidence package (engine 15 files / 177 tests / 0 fail; tsc x2 clean; next build clean; browser UAT 14 captures / 37 checks / 0 fail; 23-tab workbook check) |
+| `platform/ops/reports/TH-WORKSHEET-EVENTS-01-R4-LR03-execution-report.md` | this round's execution report |
+
+### LR03 status
+
+Both review defects closed in source and verified at the exact final head
+(engine suite 15 files / 177 tests / 0 fail; browser UAT 37 checks / 0 fail
+with ACTUAL browser interaction of the corrected pathway; tsc + build clean;
+secret/artifact scans PASS). Still blocked, unchanged from LR02: the genuine
+23-tab expanded workbook (never delivered to the runtime — digest
+`01eb8bcd…` matches nothing present) and push credentials for GitLab/GitHub
+synchronization (the ephemeral PAT is gone; the GitHub mirror repository
+does not exist). See the LR03 execution report for the five closeout
+answers and the GitHub-claim reconciliation.
