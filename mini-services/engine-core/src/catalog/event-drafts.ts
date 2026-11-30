@@ -185,13 +185,19 @@ export function ensureEventDraftSchema(): void {
     published_at TEXT,
     created_by TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    correction_log_json TEXT
   )`);
   // additive column guard (same pattern as catalog/schema.ts) — an existing
-  // event_draft_meta table converges to the spec without touching rows
-  for (const col of ["unresolved_json"]) {
-    if (!tableColumns("event_draft_meta").includes(col)) {
-      db.exec(`ALTER TABLE event_draft_meta ADD COLUMN ${col} TEXT`);
+  // event_draft_meta table converges to the spec without touching rows.
+  // R4-LR02 A1: `revision` is the optimistic-concurrency counter (bumped on
+  // every accepted correction batch); `correction_log_json` is the
+  // append-only provenance record of every correction.
+  for (const col of ["unresolved_json", "revision INTEGER NOT NULL DEFAULT 0", "correction_log_json"]) {
+    const name = col.split(" ")[0];
+    if (!tableColumns("event_draft_meta").includes(name)) {
+      db.exec(`ALTER TABLE event_draft_meta ADD COLUMN ${col}`);
     }
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_event_draft_meta_state ON event_draft_meta (draft_state)`);
@@ -208,6 +214,8 @@ interface Principal {
   name: string;
   role: string;
 }
+
+export type { Principal };
 
 const rid = (prefix: string) => `${prefix}_${Math.random().toString(16).slice(2, 10)}`;
 
@@ -438,10 +446,15 @@ export function latestAuthorization(subjectType: string, subjectId: string): Aut
   return row ?? null;
 }
 
+/** R4-LR02 A3 (fail-closed scope policy): a GRANTED authorization with
+ * NO rights_scope no longer satisfies the publication gate. Legacy rows
+ * recorded before scopes existed must be re-recorded with an explicit
+ * scope (ALL or a market list) before they can authorize publication —
+ * missing evidence can never silently pass an evidence-based gate. */
 function scopeCoversMarket(rightsScope: string | null | undefined, market: string): boolean {
-  if (!rightsScope) return true; // legacy rows recorded before scopes existed
+  if (!rightsScope || rightsScope.trim() === "") return false; // fail-closed (documented LR02 policy)
   const s = rightsScope.trim().toUpperCase();
-  return s === "ALL" || s === "*" || s.split(",").map((x) => x.trim()).includes(market);
+  return s === "ALL" || s === "*" || s.split(",").map((x) => x.trim()).filter(Boolean).includes(market);
 }
 
 function authorizationValid(auth: AuthorizationRecord, market: string | null): { ok: boolean; reason: string } {
@@ -450,7 +463,12 @@ function authorizationValid(auth: AuthorizationRecord, market: string | null): {
   }
   if (auth.expires_at) {
     const exp = Date.parse(auth.expires_at);
-    if (Number.isFinite(exp) && exp < Date.now()) {
+    // R4-LR02 A3 (fail-closed expiry): a MALFORMED expiry is NOT valid —
+    // an unparseable date can never satisfy an evidence-based gate
+    if (!Number.isFinite(exp)) {
+      return { ok: false, reason: `authorization for ${auth.subject_type} ${auth.subject_id} carries a malformed expiry '${auth.expires_at}' — treated as invalid until re-recorded` };
+    }
+    if (exp < Date.now()) {
       return { ok: false, reason: `authorization for ${auth.subject_type} ${auth.subject_id} expired ${auth.expires_at}` };
     }
   }
@@ -498,9 +516,15 @@ export function recordAuthorization(
     if (!org) return { ok: false, code: "ORG_NOT_FOUND", message: `no crm_organizations row for '${subjectId}' — link the organizer first` };
     orgId = org.id;
   }
+  // R4-LR02 A3: rights_scope is REQUIRED — an authorization decision must
+  // state its market scope up front ('ALL' or a comma-separated market
+  // list), so the publication gate can stay fail-closed for legacy rows.
   const scope = input.rights_scope?.trim() ? input.rights_scope.trim().toUpperCase() : null;
-  if (scope && scope !== "ALL" && scope !== "*" && !scope.split(",").every((m: string) => !!MARKET_BY_COUNTRY[m.trim()])) {
-    return { ok: false, code: "BAD_SCOPE", message: "rights_scope must be 'ALL' or a comma-separated market list (e.g. ZW,ZA)" };
+  if (!scope) {
+    return { ok: false, code: "BAD_SCOPE", message: "rights_scope is required — state 'ALL' or a comma-separated market list (e.g. ZW,ZA) so the grant's coverage is explicit" };
+  }
+  if (scope !== "ALL" && scope !== "*" && !scope.split(",").map((m: string) => m.trim()).filter(Boolean).every((m: string) => m in MARKET_BY_COUNTRY)) {
+    return { ok: false, code: "BAD_SCOPE", message: `rights_scope must be 'ALL' or a comma-separated market list (e.g. ZW,ZA) — got '${input.rights_scope}'` };
   }
   let expires: string | null = null;
   if (input.expires_at) {
@@ -573,6 +597,17 @@ export function verifyPublicationAuthorization(eventId: string): PublicationGate
   // (b) the organizer/subject authorization chain. Edition subjects are
   // checked by BOTH identities (registry table id and external EVT-… id)
   // so evidence recorded against either form resolves.
+  //
+  // R4-LR02 A3 — THE PRECEDENCE POLICY (deny-wins, documented):
+  //   1. The LATEST decision per subject governs that subject (a later
+  //      REVOKED/DENIED supersedes an earlier GRANTED for the SAME subject).
+  //   2. An explicit DENIED or REVOKED latest decision ANYWHERE in the
+  //      chain (event → edition → organization) BLOCKS publication — a
+  //      narrower or more-specific grant can never silently bypass an
+  //      explicit revocation at another level.
+  //   3. Otherwise at least one subject in the chain must carry a VALID
+  //      GRANTED (unexpired + parseable, scope covering the market, with
+  //      an evidence basis).
   const subjects: { subject_type: string; subject_id: string }[] = [{ subject_type: "event", subject_id: row.id }];
   if (row.source_kind === "CATALOG_EDITION" && row.source_ref) {
     subjects.push({ subject_type: "edition", subject_id: row.source_ref });
@@ -581,6 +616,7 @@ export function verifyPublicationAuthorization(eventId: string): PublicationGate
   }
   if (row.organizer_org_id) subjects.push({ subject_type: "organization", subject_id: row.organizer_org_id });
   let firstValid: AuthorizationRecord | undefined;
+  let blockingRevocation: { subject_type: string; subject_id: string; auth: AuthorizationRecord } | null = null;
   for (const s of subjects) {
     const auth = latestAuthorization(s.subject_type, s.subject_id);
     if (!auth) {
@@ -590,6 +626,19 @@ export function verifyPublicationAuthorization(eventId: string): PublicationGate
     const verdict = authorizationValid(auth, row.market);
     checked.push({ subject_type: s.subject_type, subject_id: s.subject_id, outcome: verdict.ok ? `GRANTED (valid, basis: ${auth.basis})` : verdict.reason });
     if (verdict.ok && !firstValid) firstValid = auth;
+    // rule 2 — deny-wins: remember the first explicit DENIED/REVOKED in the chain
+    if (!blockingRevocation && (auth.decision === "REVOKED" || auth.decision === "DENIED")) {
+      blockingRevocation = { subject_type: s.subject_type, subject_id: s.subject_id, auth };
+    }
+  }
+  if (blockingRevocation) {
+    return {
+      ok: false,
+      code: blockingRevocation.auth.decision === "REVOKED" ? "AUTHORIZATION_REVOKED" : "AUTHORIZATION_DENIED",
+      message: `the latest recorded decision for ${blockingRevocation.subject_type} ${blockingRevocation.subject_id} is ${blockingRevocation.auth.decision} (decided ${blockingRevocation.auth.decided_at} by ${blockingRevocation.auth.decided_by}) — an explicit revocation or denial at any level of the authorization chain blocks publication regardless of other grants; re-record a valid authorization with its evidence basis to proceed`,
+      market_approved: true,
+      checked,
+    };
   }
   if (!firstValid) {
     return {
@@ -890,14 +939,17 @@ export function draftsFromSubmission(subRef: string, actor: Principal): Conversi
       continue;
     }
 
-    // duplicate guard (R4-LR01 correction 3): the stable identity is
-    // title + DATE (+ market). A same-titled event on a DIFFERENT date is a
-    // legitimate repeated-edition draft; the same title on the SAME date
-    // and market is a true duplicate and is flagged, never merged.
+    // duplicate guard (R4-LR01 correction 3 + R4-LR02 A4): the stable
+    // identity is title + DATE + MARKET. The collision query filters by
+    // market IN SQL and checks EVERY matching row — with same-titled
+    // events live in several markets, a single arbitrary `.get()` match
+    // could miss a true same-market duplicate (LR01 review finding 5).
     const baseSlug = editionSlugBase(title, startDate);
-    const slugClash = db.query("SELECT id, starts_at, market FROM events WHERE slug = ? OR slug LIKE ?").get(baseSlug, `${baseSlug}-%`) as { id: string; starts_at: string; market: string } | undefined;
-    if (slugClash && slugClash.market === market) {
-      outcomes.push({ source_row: ev.origin, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with the same title, start date (${startDate}) and market already exists — review before converting (a different date for the same title converts as a new edition)`], existing_event_id: slugClash.id });
+    const slugClash = db
+      .query("SELECT id, market FROM events WHERE (slug = ? OR slug LIKE ?) AND market = ? LIMIT 1")
+      .get(baseSlug, `${baseSlug}-%`, market) as { id: string; market: string } | undefined;
+    if (slugClash) {
+      outcomes.push({ source_row: ev.origin, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with the same title, start date (${startDate}) and market already exists — review before converting (a different date for the same title converts as a new edition; a different market is a separate market edition)`], existing_event_id: slugClash.id });
       flagged++;
       continue;
     }
@@ -1164,13 +1216,16 @@ export function draftsFromEditions(input: { editionIds?: string[]; runId?: strin
       continue;
     }
 
-    // duplicate guard (R4-LR01 correction 3): title + DATE identity — a
-    // different date for the same title is a legitimate new edition
+    // duplicate guard (R4-LR01 correction 3 + R4-LR02 A4): title + DATE +
+    // MARKET identity, market-filtered in SQL over ALL matches (see the
+    // submission-path comment)
     const dateOnly = localDate.slice(0, 10);
     const baseSlug = editionSlugBase(title, dateOnly);
-    const slugClash = db.query("SELECT id, market FROM events WHERE slug = ? OR slug LIKE ?").get(baseSlug, `${baseSlug}-%`) as { id: string; market: string } | undefined;
-    if (slugClash && slugClash.market === market) {
-      outcomes.push({ source_row: editionId, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with the same title, date (${dateOnly}) and market already exists — review before converting (a different date converts as a new edition)`], existing_event_id: slugClash.id });
+    const slugClash = db
+      .query("SELECT id, market FROM events WHERE (slug = ? OR slug LIKE ?) AND market = ? LIMIT 1")
+      .get(baseSlug, `${baseSlug}-%`, market) as { id: string; market: string } | undefined;
+    if (slugClash) {
+      outcomes.push({ source_row: editionId, title, disposition: "DUPLICATE_SLUG", reasons: [`an event with the same title, date (${dateOnly}) and market already exists — review before converting (a different date converts as a new edition; a different market is a separate market edition)`], existing_event_id: slugClash.id });
       flagged++;
       continue;
     }
@@ -1336,6 +1391,7 @@ export function listDrafts(filter: { state?: string; sourceKind?: string; q?: st
         organizer_name: r.organizer_name,
         submitter_email: r.submitter_email,
         unresolved: r.unresolved_json ? JSON.parse(r.unresolved_json) : [],
+        revision: r.revision ?? 0,
         market_approved: (WAVE1_PUBLICATION_MARKETS as readonly string[]).includes(r.market)
           || (() => { const a = latestAuthorization("market", r.market); return !!(a && authorizationValid(a, r.market).ok); })(),
         decided_by: r.decided_by,
@@ -1360,7 +1416,8 @@ export function draftDetail(idOrSlug: string): any {
       `SELECT e.*, m.draft_state, m.source_kind, m.source_ref, m.source_run, m.source_row_json, m.organizer_org_id,
               m.organizer_name, m.submitter_email, m.series_external_id AS draft_series_external_id, m.venue_external_id,
               m.observed_pricing_json, m.venue_context_json, m.unresolved_json, m.decided_by, m.decided_at, m.decision_notes,
-              m.published_by, m.published_at, m.created_by, m.created_at AS draft_created_at
+              m.published_by, m.published_at, m.created_by, m.created_at AS draft_created_at,
+              m.revision, m.correction_log_json
        FROM events e LEFT JOIN event_draft_meta m ON m.event_id = e.id
        WHERE e.id = ? OR e.slug = ?`,
     )
@@ -1394,6 +1451,8 @@ export function draftDetail(idOrSlug: string): any {
       observed_pricing: e.observed_pricing_json ? JSON.parse(e.observed_pricing_json) : null,
       venue_context: e.venue_context_json ? JSON.parse(e.venue_context_json) : null,
       unresolved,
+      revision: e.revision ?? 0,
+      corrections: e.correction_log_json ? JSON.parse(e.correction_log_json) : [],
       decided_by: e.decided_by, decided_at: e.decided_at, decision_notes: e.decision_notes,
       published_by: e.published_by, published_at: e.published_at, created_by: e.created_by, created_at: e.draft_created_at,
     },
@@ -1509,8 +1568,501 @@ export async function publishDraft(idOrSlug: string, actor: Principal): Promise<
 }
 
 /* ================================================================== */
-/* HTTP routes (registered by index.ts; RBAC granted in auth.ts)        */
+/* Draft correction and revalidation (R4-LR02 Task A1 + A2)            */
 /* ================================================================== */
+
+/** Fields whose correction is publication-material: an accepted batch
+ * containing ANY of these on an APPROVED draft resets it to UNDER_REVIEW —
+ * the prior approval never survives a material change (A1 safeguard 8).
+ * (Non-material: description, cover — presentation only.) */
+export const MATERIAL_CORRECTION_FIELDS = new Set([
+  "starts_at_date", "start_time", "timezone", "city", "venue", "category",
+  "admission_kind", "currency", "tier.add", "tier.update", "tier.remove", "capacity",
+]);
+
+export interface DraftCorrectionInput {
+  field: string;
+  value: unknown;
+  reason: string;
+  tier_id?: string;
+  basis?: string;
+}
+
+export interface AppliedCorrection {
+  field: string;
+  previous: unknown;
+  corrected: unknown;
+  worksheet_value?: unknown;
+  tier_id?: string;
+  basis?: string;
+}
+
+export interface CorrectionLogEntry extends AppliedCorrection {
+  seq: number;
+  at: string;
+  actor: string;
+  reason: string;
+}
+
+interface DraftRowRef {
+  event_id: string;
+  draft_state: DraftState;
+  unresolved_json: string | null;
+  revision: number;
+  correction_log_json: string | null;
+}
+
+function draftRowRef(idOrSlug: string): DraftRowRef | null {
+  return (
+    db
+      .query(
+        `SELECT m.event_id, m.draft_state, m.unresolved_json, m.revision, m.correction_log_json
+         FROM event_draft_meta m JOIN events e ON e.id = m.event_id
+         WHERE m.event_id = ? OR e.slug = ?`,
+      )
+      .get(idOrSlug, idOrSlug) as DraftRowRef | undefined
+  ) ?? null;
+}
+
+function correctionLog(meta: DraftRowRef): CorrectionLogEntry[] {
+  try {
+    return meta.correction_log_json ? (JSON.parse(meta.correction_log_json) as CorrectionLogEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** State-based unresolved recomputation — the single writer for
+ * unresolved_json after a correction. A flag is cleared ONLY when the
+ * corresponding CURRENT value passes validation (never on hope), and no
+ * flag is invented beyond what the current state actually shows. */
+function recomputeUnresolved(eventId: string): UnresolvedField[] {
+  const e = db.query("SELECT * FROM events WHERE id = ?").get(eventId) as any;
+  const tiers = db.query("SELECT name, price_minor, remaining, capacity FROM tiers WHERE event_id = ?").all(eventId) as any[];
+  const u: UnresolvedField[] = [];
+  if (!e) return u;
+  if (!e.city || !String(e.city).trim()) u.push("CITY");
+  if (!e.venue || !String(e.venue).trim()) u.push("VENUE");
+  if (!e.category || !(CATEGORIES as readonly string[]).includes(String(e.category))) u.push("CATEGORY");
+  const kind = e.admission_kind;
+  if (kind !== "PAID" && kind !== "FREE_REGISTRATION") u.push("ADMISSION_KIND");
+  // when: FULL precision needs both a valid time and a valid zone
+  const when = resolveWhen(
+    String(e.starts_at).slice(0, 10),
+    e.date_precision === "FULL" ? String(e.starts_at).slice(11, 16) : null,
+    e.timezone_iana,
+  );
+  u.push(...when.unresolved);
+  // tiers
+  const currencies = new Set(tiers.map((t) => (t as any).currency).filter(Boolean));
+  if (kind === "PAID" && tiers.length === 0) u.push("ADMISSION_TIERS");
+  for (const t of tiers) {
+    if (!Number.isSafeInteger(t.price_minor) || t.price_minor < 0) u.push("INVALID_PRICE");
+    if (!Number.isSafeInteger(t.remaining) || t.remaining < 0 || t.remaining > MAX_TIER_QUANTITY) u.push("INVALID_QUANTITY");
+    if (Number.isSafeInteger(t.remaining) && t.remaining > MAX_TIER_QUANTITY) u.push("QUANTITY_OVERFLOW");
+  }
+  if (currencies.size > 1) u.push("CURRENCY_CONFLICT");
+  if (kind === "PAID" && tiers.length > 0 && !(e.currency && String(e.currency).trim())) u.push("ADMISSION_CURRENCY");
+  if (kind === "PAID" && tiers.length > 0 && tiers.every((t) => (t.remaining ?? 0) <= 0)) u.push("AUTHORIZED_CAPACITY");
+  return [...new Set(u)];
+}
+
+const VALID_DATE = (v: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+const VALID_TIME = (v: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const VALID_TEXT = (v: unknown, max: number): string | null => {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  return s.length >= 1 && s.length <= max ? s : null;
+};
+
+/**
+ * THE CONTROLLED DRAFT CORRECTION (R4-LR02 A1). Authorized staff or the
+ * owning organizer supply real values for missing/invalid fields, add or
+ * correct tiers, and record independently authorized capacity. Contract:
+ *  - server-side validation of every value (no fabricated defaults);
+ *  - previous value, corrected value, actor, timestamp and reason recorded
+ *    per field, with the original worksheet value preserved;
+ *  - optimistic concurrency: expected_revision must match (simultaneous
+ *    edits can never silently overwrite one another);
+ *  - a published event is immutable through this pathway;
+ *  - a material change to an APPROVED draft resets it to UNDER_REVIEW;
+ *  - unresolved flags clear only when the recomputed state validates.
+ */
+export function correctDraft(
+  idOrSlug: string,
+  input: { expected_revision: number; corrections: DraftCorrectionInput[]; actor: Principal },
+): { ok: boolean; code?: string; message?: string; draft?: any; applied?: AppliedCorrection[] } {
+  const meta = draftRowRef(idOrSlug);
+  if (!meta) return { ok: false, code: "NOT_FOUND", message: `no draft '${idOrSlug}'` };
+  const e = db.query("SELECT * FROM events WHERE id = ?").get(meta.event_id) as any;
+  if (!e) return { ok: false, code: "NOT_FOUND", message: `no event for draft '${idOrSlug}'` };
+  if (meta.draft_state === "PUBLISHED" || e.publication_status === "PUBLISHED") {
+    return { ok: false, code: "PUBLISHED_IMMUTABLE", message: "this event is published — the draft editor is closed; published events change through the amendment pathway, never the draft correction flow" };
+  }
+  if (!Array.isArray(input.corrections) || input.corrections.length === 0) {
+    return { ok: false, code: "BAD_REQUEST", message: "at least one correction is required" };
+  }
+  if (input.corrections.length > 50) {
+    return { ok: false, code: "TOO_MANY_CORRECTIONS", message: "at most 50 corrections per batch" };
+  }
+  // optimistic concurrency — reject BEFORE validating values so a stale
+  // editor never sees success on someone else's revision
+  if (!Number.isSafeInteger(input.expected_revision) || input.expected_revision !== meta.revision) {
+    return { ok: false, code: "REVISION_CONFLICT", message: `the draft changed while you were editing (expected revision ${input.expected_revision}, current ${meta.revision}) — reload the draft and apply your changes again` };
+  }
+
+  const worksheetValue = (field: string): unknown => {
+    try {
+      const row = db.query("SELECT source_row_json FROM event_draft_meta WHERE event_id = ?").get(meta.event_id) as { source_row_json: string | null } | undefined;
+      if (!row?.source_row_json) return undefined;
+      const parsed = JSON.parse(row.source_row_json) as Record<string, unknown>;
+      const keyByField: Record<string, string> = {
+        starts_at_date: "start_date", start_time: "start_time", timezone: "timezone", city: "city",
+        venue: "venue_name", category: "category", admission_kind: "admission_kind", currency: "currency",
+      };
+      const k = keyByField[field];
+      return k ? (parsed[k] ?? parsed.tier_issues ?? undefined) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const applied: AppliedCorrection[] = [];
+  const log = correctionLog(meta);
+  const attribution = `${input.actor.email} (${input.actor.role})`;
+  const stamp = now();
+  let material = false;
+
+  // staged when-values (a batch may correct date, time and zone together —
+  // each case recomputes the instant from the STAGED state, so order within
+  // the batch never matters)
+  let stagedDate: string | null = null;
+  let stagedTime: string | null = null;
+  let stagedTz: string | null = null;
+  const eventDate = () => (stagedDate ?? String(e.starts_at).slice(0, 10));
+  const eventTime = () => stagedTime ?? (e.date_precision === "FULL" ? String(e.starts_at).slice(11, 16) : null);
+  const eventTz = () => stagedTz ?? e.timezone_iana;
+
+  // staged updates (applied atomically below)
+  const ev: Record<string, unknown> = {};
+  const tierAdds: { name: string; price_minor: number; currency: string; per_order_limit: number }[] = [];
+  const tierUpdates: { tier_id: string; name?: string; price_minor?: number; per_order_limit?: number }[] = [];
+  const tierRemovals: string[] = [];
+  const capacityOps: { tier_id: string; qty: number; basis: string }[] = [];
+  // the event's currency BEFORE this batch — a tier.add may only adopt it as
+  // its default when the event carries none (never shadow an existing one)
+  const originalEventCurrency = (e.currency ?? "").toString().trim();
+
+  const prevTier = (id: string) => db.query("SELECT * FROM tiers WHERE id = ? AND event_id = ?").get(id, meta.event_id) as any;
+
+  for (const c of input.corrections) {
+    const field = String(c?.field ?? "").trim();
+    const reason = typeof c?.reason === "string" ? c.reason.trim() : "";
+    if (!reason || reason.length < 3) {
+      return { ok: false, code: "REASON_REQUIRED", message: `a correction reason is required for every field (got ${reason ? `"${reason}"` : "none"} for '${field}')` };
+    }
+    const v = c.value;
+    switch (field) {
+      case "starts_at_date": {
+        const s = typeof v === "string" ? v.trim() : "";
+        if (!VALID_DATE(s)) return { ok: false, code: "INVALID_VALUE", message: `"${s}" is not a calendar date — use YYYY-MM-DD` };
+        const when = resolveWhen(s, eventTime(), eventTz());
+        applied.push({ field, previous: String(e.starts_at).slice(0, 10), corrected: s, worksheet_value: worksheetValue(field) });
+        stagedDate = s;
+        ev["starts_at"] = when.startsAt;
+        ev["date_precision"] = when.precision;
+        material = true;
+        break;
+      }
+      case "start_time": {
+        const s = typeof v === "string" ? v.trim() : "";
+        if (!VALID_TIME(s)) return { ok: false, code: "INVALID_VALUE", message: `"${s}" is not a 24-hour time — use HH:MM (e.g. 19:30)` };
+        const when = resolveWhen(eventDate(), s, eventTz());
+        applied.push({ field, previous: e.date_precision === "FULL" ? String(e.starts_at).slice(11, 16) : null, corrected: s, worksheet_value: worksheetValue(field) });
+        stagedTime = s;
+        ev["starts_at"] = when.startsAt;
+        ev["date_precision"] = when.precision;
+        material = true;
+        break;
+      }
+      case "timezone": {
+        const s = typeof v === "string" ? v.trim() : "";
+        if (!isValidZone(s)) return { ok: false, code: "INVALID_VALUE", message: `"${s}" is not a recognized IANA time zone (e.g. Africa/Harare)` };
+        const when = resolveWhen(eventDate(), eventTime(), s);
+        applied.push({ field, previous: e.timezone_iana, corrected: s, worksheet_value: worksheetValue(field) });
+        stagedTz = s;
+        ev["timezone_iana"] = s;
+        ev["starts_at"] = when.startsAt;
+        ev["date_precision"] = when.precision;
+        material = true;
+        break;
+      }
+      case "city": {
+        const s = VALID_TEXT(v, 120);
+        if (!s) return { ok: false, code: "INVALID_VALUE", message: "city must be 1–120 characters" };
+        applied.push({ field, previous: e.city, corrected: s, worksheet_value: worksheetValue(field) });
+        ev["city"] = s;
+        material = true;
+        break;
+      }
+      case "venue": {
+        const s = VALID_TEXT(v, 200);
+        if (!s) return { ok: false, code: "INVALID_VALUE", message: "venue must be 1–200 characters" };
+        applied.push({ field, previous: e.venue, corrected: s, worksheet_value: worksheetValue(field) });
+        ev["venue"] = s;
+        material = true;
+        break;
+      }
+      case "category": {
+        const s = typeof v === "string" ? v.trim().toLowerCase() : "";
+        if (!(CATEGORIES as readonly string[]).includes(s)) {
+          return { ok: false, code: "INVALID_VALUE", message: `"${s}" is not one of the event categories (${CATEGORIES.join(", ")})` };
+        }
+        applied.push({ field, previous: e.category, corrected: s, worksheet_value: worksheetValue(field) });
+        ev["category"] = s;
+        material = true;
+        break;
+      }
+      case "admission_kind": {
+        const s = typeof v === "string" ? v.trim().toLowerCase() : "";
+        if (s !== "paid" && s !== "free_registration") {
+          return { ok: false, code: "INVALID_VALUE", message: `"${s}" is not one of paid, free_registration` };
+        }
+        applied.push({ field, previous: e.admission_kind, corrected: s.toUpperCase(), worksheet_value: worksheetValue(field) });
+        ev["admission_kind"] = s.toUpperCase();
+        material = true;
+        break;
+      }
+      case "description": {
+        const s = typeof v === "string" ? v.trim() : "";
+        if (s.length > 4000) return { ok: false, code: "INVALID_VALUE", message: "description must be at most 4000 characters" };
+        applied.push({ field, previous: e.description, corrected: s });
+        ev["description"] = s;
+        break;
+      }
+      case "cover": {
+        const s = typeof v === "string" ? v.trim() : "";
+        if (!/^(https:\/\/[^\s]+|\/(brand|events)\/[^\s]+)$/.test(s)) {
+          return { ok: false, code: "INVALID_VALUE", message: "artwork must be an https:// URL or a platform asset path (/brand/…, /events/…)" };
+        }
+        applied.push({ field, previous: e.cover, corrected: s });
+        ev["cover"] = s;
+        break;
+      }
+      case "currency": {
+        const s = typeof v === "string" ? v.trim().toUpperCase() : "";
+        if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(s)) {
+          return { ok: false, code: "INVALID_VALUE", message: `"${s}" is not a supported currency (${SUPPORTED_CURRENCIES.join(", ")})` };
+        }
+        applied.push({ field, previous: e.currency, corrected: s, worksheet_value: worksheetValue(field) });
+        ev["currency"] = s;
+        material = true;
+        break;
+      }
+      case "tier.add": {
+        const name = VALID_TEXT((v as any)?.name, 80);
+        if (!name) return { ok: false, code: "INVALID_VALUE", message: "tier name must be 1–80 characters" };
+        const minor = parseMinorUnits(typeof (v as any)?.price === "number" ? String((v as any).price) : (v as any)?.price);
+        if (minor === null) return { ok: false, code: "INVALID_VALUE", message: `"${(v as any)?.price}" is not a plain 0–2-decimal price (e.g. 25.00)` };
+        const curRaw = typeof (v as any)?.currency === "string" ? (v as any).currency.trim().toUpperCase() : "";
+        const currency = curRaw || originalEventCurrency || (ev["currency"] as string | undefined) || "";
+        if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(currency)) {
+          return { ok: false, code: "INVALID_VALUE", message: `tier currency must be one of ${SUPPORTED_CURRENCIES.join(", ")}` };
+        }
+        const pol = (v as any)?.per_order_limit;
+        const perOrder = pol === undefined || pol === null || pol === "" ? 4 : Number(pol);
+        if (!Number.isSafeInteger(perOrder) || perOrder < 1 || perOrder > 20) {
+          return { ok: false, code: "INVALID_VALUE", message: "per-order limit must be a whole number between 1 and 20" };
+        }
+        applied.push({ field, previous: null, corrected: { name, price: (v as any)?.price, currency, per_order_limit: perOrder } });
+        tierAdds.push({ name, price_minor: minor, currency, per_order_limit: perOrder });
+        // adopt the tier currency as the event currency ONLY when the event
+        // carries none and no explicit currency correction is in this batch
+        if (!originalEventCurrency && !ev["currency"]) ev["currency"] = currency;
+        material = true;
+        break;
+      }
+      case "tier.update": {
+        const t = prevTier(String(c?.tier_id ?? ""));
+        if (!t) return { ok: false, code: "NOT_FOUND", message: `no tier '${c?.tier_id}' on this draft` };
+        const upd: { tier_id: string; name?: string; price_minor?: number; per_order_limit?: number } = { tier_id: t.id };
+        const corrected: Record<string, unknown> = {};
+        if ((v as any)?.name !== undefined) {
+          const name = VALID_TEXT((v as any).name, 80);
+          if (!name) return { ok: false, code: "INVALID_VALUE", message: "tier name must be 1–80 characters" };
+          upd.name = name;
+          corrected.name = name;
+        }
+        if ((v as any)?.price !== undefined) {
+          const minor = parseMinorUnits(typeof (v as any).price === "number" ? String((v as any).price) : (v as any).price);
+          if (minor === null) return { ok: false, code: "INVALID_VALUE", message: `"${(v as any).price}" is not a plain 0–2-decimal price (e.g. 25.00)` };
+          upd.price_minor = minor;
+          corrected.price = (v as any).price;
+        }
+        if ((v as any)?.per_order_limit !== undefined) {
+          const pol = Number((v as any).per_order_limit);
+          if (!Number.isSafeInteger(pol) || pol < 1 || pol > 20) {
+            return { ok: false, code: "INVALID_VALUE", message: "per-order limit must be a whole number between 1 and 20" };
+          }
+          upd.per_order_limit = pol;
+          corrected.per_order_limit = pol;
+        }
+        if (Object.keys(corrected).length === 0) return { ok: false, code: "BAD_REQUEST", message: "tier.update needs name, price or per_order_limit" };
+        applied.push({ field, previous: { name: t.name, price_minor: t.price_minor, per_order_limit: t.per_order_limit }, corrected, tier_id: t.id });
+        tierUpdates.push(upd);
+        material = true;
+        break;
+      }
+      case "tier.remove": {
+        const t = prevTier(String(c?.tier_id ?? ""));
+        if (!t) return { ok: false, code: "NOT_FOUND", message: `no tier '${c?.tier_id}' on this draft` };
+        applied.push({ field, previous: { name: t.name, price_minor: t.price_minor }, corrected: null, tier_id: t.id });
+        tierRemovals.push(t.id);
+        material = true;
+        break;
+      }
+      case "capacity": {
+        // R4-LR02 A2 — the authorized-capacity workflow: an independently
+        // authorized quantity, never inferred. Evidence basis mandatory.
+        const t = prevTier(String(c?.tier_id ?? ""));
+        if (!t) return { ok: false, code: "NOT_FOUND", message: `no tier '${c?.tier_id}' on this draft` };
+        const qty = Number(v);
+        if (!Number.isSafeInteger(qty) || qty < 1) {
+          return { ok: false, code: "INVALID_VALUE", message: "authorized quantity must be a whole number greater than zero" };
+        }
+        if (qty > MAX_TIER_QUANTITY) {
+          return { ok: false, code: "QUANTITY_OVERFLOW", message: `authorized quantity ${qty} exceeds the ${MAX_TIER_QUANTITY} per-tier maximum — split across tiers or re-check the authorization` };
+        }
+        const basis = typeof c?.basis === "string" ? c.basis.trim() : "";
+        if (!basis || basis.length < 3) {
+          return { ok: false, code: "BASIS_REQUIRED", message: "an evidence basis is required for an authorized capacity (the capacity sheet, allocation letter or approval reference)" };
+        }
+        applied.push({ field, previous: { remaining: t.remaining, capacity: t.capacity }, corrected: { authorized_quantity: qty }, tier_id: t.id, basis });
+        capacityOps.push({ tier_id: t.id, qty, basis });
+        material = true;
+        break;
+      }
+      default:
+        return { ok: false, code: "UNKNOWN_FIELD", message: `'${field}' is not a correctable field` };
+    }
+  }
+
+  // single-currency contract: the event currency and every added tier must agree
+  const finalEventCurrency = ((ev["currency"] as string | undefined) ?? originalEventCurrency) ?? "";
+  const addCurrencies = new Set(tierAdds.map((t) => t.currency));
+  if (finalEventCurrency && addCurrencies.size > 0 && ![...addCurrencies].every((c) => c === finalEventCurrency)) {
+    return { ok: false, code: "CURRENCY_CONFLICT", message: `the new tiers use currencies (${[...addCurrencies].join(", ")}) that differ from the event currency (${finalEventCurrency || "none"}) — resolve to a single currency` };
+  }
+
+  const tx = db.transaction(() => {
+    // apply event-column updates
+    if (Object.keys(ev).length > 0) {
+      const cols = Object.keys(ev);
+      db.run(`UPDATE events SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, [...cols.map((c) => ev[c] as string | number | null), meta.event_id]);
+    }
+    // tier operations
+    for (const t of tierAdds) {
+      const zoneId = (db.query("SELECT id FROM zones WHERE event_id = ?").get(meta.event_id) as { id: string } | undefined)?.id
+        ?? (() => { const z = rid("zone"); db.run("INSERT INTO zones (id, event_id, name) VALUES (?,?,?)", [z, meta.event_id, "Main"]); return z; })();
+      db.run(
+        "INSERT INTO tiers (id, event_id, zone_id, name, price_minor, remaining, capacity, per_order_limit) VALUES (?,?,?,?,?,?,?,?)",
+        [rid("tier"), meta.event_id, zoneId, t.name, t.price_minor, 0, 0, t.per_order_limit],
+      );
+    }
+    for (const u of tierUpdates) {
+      const sets: string[] = [];
+      const args: (string | number)[] = [];
+      if (u.name !== undefined) { sets.push("name = ?"); args.push(u.name); }
+      if (u.price_minor !== undefined) { sets.push("price_minor = ?"); args.push(u.price_minor); }
+      if (u.per_order_limit !== undefined) { sets.push("per_order_limit = ?"); args.push(u.per_order_limit); }
+      db.run(`UPDATE tiers SET ${sets.join(", ")} WHERE id = ? AND event_id = ?`, [...args, u.tier_id, meta.event_id]);
+    }
+    for (const id of tierRemovals) db.run("DELETE FROM tiers WHERE id = ? AND event_id = ?", [id, meta.event_id]);
+    for (const op of capacityOps) {
+      db.run("UPDATE tiers SET remaining = ?, capacity = ? WHERE id = ? AND event_id = ?", [op.qty, op.qty, op.tier_id, meta.event_id]);
+    }
+    // event currency follows the tier currency contract
+    if (finalEventCurrency && (tierAdds.length > 0 || capacityOps.length > 0 || ev["currency"] !== undefined)) {
+      db.run("UPDATE events SET currency = ? WHERE id = ?", [finalEventCurrency, meta.event_id]);
+    }
+
+    // revalidate unresolved from the CURRENT state
+    const unresolved = recomputeUnresolved(meta.event_id);
+
+    // approval invalidation on material change (A1 safeguard 8)
+    let nextState = meta.draft_state;
+    let invalidated = false;
+    if (meta.draft_state === "APPROVED" && material) {
+      nextState = "UNDER_REVIEW";
+      invalidated = true;
+    }
+
+    // append-only provenance
+    const logEntries: CorrectionLogEntry[] = applied.map((a, i) => ({
+      ...a,
+      seq: log.length + i + 1,
+      at: stamp,
+      actor: attribution,
+      reason: String(input.corrections[i]?.reason ?? "").trim(),
+    }));
+    db.run(
+      `UPDATE event_draft_meta SET unresolved_json = ?, revision = revision + 1, correction_log_json = ?,
+         draft_state = ?, updated_at = ? WHERE event_id = ?`,
+      [JSON.stringify(unresolved), JSON.stringify([...log, ...logEntries]), nextState, stamp, meta.event_id],
+    );
+
+    appendPublicationAudit(
+      meta.event_id, "event_draft.correction", meta.draft_state, nextState, attribution,
+      `${applied.map((a) => `${a.field}${a.tier_id ? `(${a.tier_id})` : ""}: ${JSON.stringify(a.previous)} → ${JSON.stringify(a.corrected)}`).join("; ")} — ${applied.map((_, i) => input.corrections[i]?.reason).filter(Boolean).join("; ")}`,
+    );
+    for (const op of capacityOps) {
+      appendPublicationAudit(
+        meta.event_id, "event_draft.capacity_authorized", String(nextState), String(nextState), attribution,
+        `tier ${op.tier_id} authorized quantity ${op.qty} — evidence: ${op.basis}`,
+      );
+    }
+    if (invalidated) {
+      appendPublicationAudit(
+        meta.event_id, "event_draft.approval_invalidated", "APPROVED", "UNDER_REVIEW", attribution,
+        "a material correction reset the prior approval — the draft returns to review before it can publish",
+      );
+    }
+  });
+  try {
+    tx();
+  } catch (err: unknown) {
+    return { ok: false, code: "CORRECTION_FAILED", message: "the correction could not be saved — reload the draft and try again" };
+  }
+  return { ok: true, draft: draftDetail(meta.event_id), applied };
+}
+
+/** Submit a corrected draft for renewed review (A1 step 7). */
+export function submitDraftForReview(idOrSlug: string, actor: Principal): { ok: boolean; code?: string; message?: string; draft?: any } {
+  const meta = draftRowRef(idOrSlug);
+  if (!meta) return { ok: false, code: "NOT_FOUND", message: `no draft '${idOrSlug}'` };
+  const e = db.query("SELECT publication_status FROM events WHERE id = ?").get(meta.event_id) as { publication_status: string } | undefined;
+  if (!e) return { ok: false, code: "NOT_FOUND", message: `no event for draft '${idOrSlug}'` };
+  if (meta.draft_state === "PUBLISHED" || e.publication_status === "PUBLISHED") {
+    return { ok: false, code: "PUBLISHED_IMMUTABLE", message: "this event is already published" };
+  }
+  if (meta.draft_state === "APPROVED") {
+    return { ok: false, code: "ALREADY_APPROVED", message: "the draft is already approved — it awaits release, not review" };
+  }
+  if (!["DRAFT_CREATED", "CHANGES_REQUESTED", "REJECTED"].includes(meta.draft_state)) {
+    return { ok: false, code: "ALREADY_IN_REVIEW", message: `the draft is '${meta.draft_state}'` };
+  }
+  const attribution = `${actor.email} (${actor.role})`;
+  const stamp = now();
+  db.run("UPDATE event_draft_meta SET draft_state = 'UNDER_REVIEW', updated_at = ? WHERE event_id = ?", [stamp, meta.event_id]);
+  appendPublicationAudit(meta.event_id, "event_draft.submitted_for_review", meta.draft_state, "UNDER_REVIEW", attribution, "corrected draft submitted for review");
+  return { ok: true, draft: draftDetail(meta.event_id) };
+}
+
+
 
 interface Ctx {
   url: URL;
@@ -1593,6 +2145,27 @@ export const EVENT_DRAFT_ROUTES: EventDraftRoute[] = [
     }
     const result = await publishDraft(params.id, principalOf(user));
     if (!result.ok) return err(result.code ?? "PUBLISH_FAILED", result.message ?? "publish failed", result.code === "NOT_FOUND" ? 404 : 409);
+    return json(result);
+  }),
+
+  route("POST", "/api/catalog/event-drafts/:id/corrections", ({ params, body, user }) => {
+    if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+    const result = correctDraft(params.id, {
+      expected_revision: Number(body?.expected_revision),
+      corrections: Array.isArray(body?.corrections) ? body.corrections : [],
+      actor: principalOf(user),
+    });
+    if (!result.ok) {
+      const status = result.code === "NOT_FOUND" ? 404 : result.code === "REVISION_CONFLICT" ? 409 : 422;
+      return err(result.code ?? "CORRECTION_FAILED", result.message ?? "correction failed", status);
+    }
+    return json(result);
+  }),
+
+  route("POST", "/api/catalog/event-drafts/:id/submit-for-review", ({ params, user }) => {
+    if (!user) return err("UNAUTHORIZED", "authentication required", 401);
+    const result = submitDraftForReview(params.id, principalOf(user));
+    if (!result.ok) return err(result.code ?? "SUBMIT_FAILED", result.message ?? "submit failed", result.code === "NOT_FOUND" ? 404 : 409);
     return json(result);
   }),
 

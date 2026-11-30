@@ -218,6 +218,22 @@ export const REQUIRED_ROLE: Record<string, Role> = {
   "POST /api/catalog/event-drafts/from-editions": "staff",
   "POST /api/catalog/event-drafts/:id/decision": "staff",
   "POST /api/catalog/event-drafts/:id/publish": "admin",
+  // R4-LR02 (Task A1): the controlled draft-correction pathway — staff
+  // floor for the BOH review surface (ownership does not apply to staff);
+  // organizers reach the same engine function through the scoped
+  // /api/organizer/* routes below.
+  "POST /api/catalog/event-drafts/:id/corrections": "staff",
+  "POST /api/catalog/event-drafts/:id/submit-for-review": "staff",
+  // TH-EVENT-IMPORT-UX-01 (R4-LR02): the organizer Event Import &
+  // Correction Center — promoter floor (staff/admin also pass); ownership
+  // (event_owners row or submitting email) is enforced INSIDE every
+  // handler, and responses are minimized (organizer-center.ts).
+  "GET /api/organizer/event-drafts": "promoter",
+  "GET /api/organizer/event-drafts/:id": "promoter",
+  "POST /api/organizer/event-drafts/:id/corrections": "promoter",
+  "POST /api/organizer/event-drafts/:id/submit-for-review": "promoter",
+  "GET /api/organizer/import-history": "promoter",
+  "POST /api/organizer/imports/compare": "promoter",
   // R4-LR01 correction 6: the independent authorization-evidence ledger.
   // Reads are staff; RECORDING a decision (the evidence approval and
   // release later verify) is admin-only and separately attributed.

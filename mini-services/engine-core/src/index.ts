@@ -3167,6 +3167,14 @@ ensureFixtureBootstrap();
 import { EVENT_DRAFT_ROUTES } from "./catalog/event-drafts";
 for (const r of EVENT_DRAFT_ROUTES) route(r.method, r.path, r.handler);
 
+/* TH-EVENT-IMPORT-UX-01 (R4-LR02): the ORGANIZER Event Import & Correction
+ * Center — a dedicated, ownership-scoped, data-minimized surface. RBAC
+ * floor is promoter (auth.ts); ownership (event_owners row or the
+ * submitting email) is re-enforced in every handler, and responses are
+ * allowlisted business objects (no internals — see organizer-center.ts). */
+import { ORGANIZER_CENTER_ROUTES } from "./catalog/organizer-center";
+for (const r of ORGANIZER_CENTER_ROUTES) route(r.method, r.path, r.handler);
+
 /* ---------------- public stakeholder submissions (TH-CATALOG-INGEST-UX-01) ----------------
  * The five-path submission surface (organizer event · promoter tour ·
  * venue/fixture schedule · partner program · public recommendation) plus

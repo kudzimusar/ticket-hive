@@ -1018,7 +1018,10 @@ export const CATALOG_ROUTES: CatalogRoute[] = [
       if (!clientRun) return err("PREVIEW_FAILED", "preview run could not be persisted", 500);
       return json(clientRun, result.created ? 201 : 200);
     } catch (e: any) {
-      return err("PREVIEW_FAILED", `intake parse failed: ${e?.message ?? String(e)}`, 400);
+      // R4-LR02 D3 (no raw exceptions in responses): the raw message stays
+      // in the server log only; the client gets a bounded, actionable error.
+      console.error(`[catalog] intake parse failed: ${e?.message ?? String(e)}`);
+      return err("PREVIEW_FAILED", "the file could not be processed. Check the template, sheet names and row limits, then try again", 400);
     }
   }),
 
