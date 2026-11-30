@@ -53,6 +53,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
+import { assertUatStagingTarget } from "./staging-guard";
 
 /* ------------------------------- CLI ------------------------------------ */
 
@@ -149,6 +150,28 @@ function descriptionFor(m: ManifestEntry): string {
 /* ------------------------------ main ------------------------------------ */
 
 async function main() {
+  /* R4-LR02 Task A5 — THE ISOLATION GUARD (fail-closed, before ANY write):
+   * explicit UAT authorization, loopback-only base, approved-root DB,
+   * live-DB + repo-tree denylists, per-database consent marker, and a
+   * receipt of every attempt. See scripts/uat/staging-guard.ts. */
+  const guard = assertUatStagingTarget({
+    authorized: (args.includes("--env") && args[args.indexOf("--env") + 1] === "uat") || process.env.TH_UAT_STAGING === "1",
+    base: BASE,
+    dbPath: DB_PATH,
+    repoRoot: new URL("../../", import.meta.url).pathname.replace(/\/$/, ""),
+    forbiddenPaths: [
+      "/home/z/my-project/db/custom.db",
+      "/home/z/my-project/repo/db/engine.sqlite",
+    ],
+  });
+  if (!guard.ok) {
+    console.error(`[stage] FATAL — UAT isolation guard REFUSED this target:`);
+    for (const f of guard.failures) console.error(`[stage]   · ${f}`);
+    console.error(`[stage] The staging script wrote NOTHING. Point it at an isolated UAT lane (approved roots, consent marker) and pass --env uat.`);
+    process.exit(1);
+  }
+  log(`isolation guard PASSED for ${guard.resolvedDb} (authorized UAT target)`);
+
   log(`base=${BASE} db=${DB_PATH}`);
   const health = await api("GET", "/health");
   if (health.status !== 200) { console.error(`[stage] FATAL: engine not healthy at ${BASE} (HTTP ${health.status})`); process.exit(1); }

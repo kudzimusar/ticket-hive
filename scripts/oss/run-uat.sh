@@ -30,6 +30,16 @@ if mkdir -m 700 "$fixture" 2>/dev/null; then
 fi
 [[ -d "$fixture" && ! -L "$fixture" && -O "$fixture" && "$(stat -c '%a' "$fixture")" == 700 &&
    -f "$marker" && ! -L "$marker" && -O "$marker" ]] || fail "Existing fixture is not marked and owner-only"
+# R4-LR02 Task A5: the staging consent marker. stage-prospect-catalogue.ts
+# (registry purge/reset/staging) REFUSES to operate on any database without
+# this marker — created here, by the isolated-lane bootstrap, never by the
+# staging script itself.
+consent="$fixture/engine.sqlite.uat-consent"
+if [[ ! -f "$consent" ]]; then
+  printf '%s\ncreated %s\n' \
+    "This database is an isolated TicketHive UAT fixture. Staging operations (registry purge/reset/staging/client seeding) are authorized against it. It is not a production database and will never hold live data." \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$consent"
+fi
 for path in engine.sqlite engine.sqlite-wal engine.sqlite-shm next.sqlite next.sqlite-wal next.sqlite-shm mail-outbox; do
   [[ ! -L "$fixture/$path" ]] || fail "Fixture path is a symbolic link"
 done
@@ -64,7 +74,8 @@ common=(env -i "PATH=$PATH" "HOME=$HOME" "BUILD_SHA=$sha" "NODE_ENV=$node_env"
         "TH_PREVIEW_DATA_DIR=$fixture" "TH_DB_PATH=$fixture/engine.sqlite"
         "TH_MAIL_OUTBOX_DIR=$fixture/mail-outbox" "TH_SUBMISSION_MAIL_MODE=local-dev"
         "TH_PARTNER_WEBHOOK_PROVIDER=$partner_webhooks" "TH_SEARCH_PROVIDER=disabled"
-        "TH_MAIL_TRANSPORT=disabled" "TH_AI_PROVIDER=disabled" "TH_MAP_PROVIDER=disabled")
+        "TH_MAIL_TRANSPORT=disabled" "TH_AI_PROVIDER=disabled" "TH_MAP_PROVIDER=disabled"
+        "TH_UAT_STAGING_ROOTS=$state")
 
 if [[ "$lane" == full-uat ]]; then
   common+=("DATABASE_URL=file:$fixture/next.sqlite")
