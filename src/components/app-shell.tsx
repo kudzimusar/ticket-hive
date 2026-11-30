@@ -88,6 +88,7 @@ import { DealsView } from "@/components/commerce/deals-view";
 import { SellLandingView } from "@/components/sell/sell-landing-view";
 import { SubmissionHubView } from "@/components/submit/submission-hub-view";
 import { SubmissionFormView } from "@/components/submit/submission-form-view";
+import { ImportCenterView } from "@/components/organizer/import-center-view";
 import { DeveloperView } from "@/components/apis/developer-view";
 import { ClientPortalView } from "@/components/clients/portal-view";
 import type { EventDetail, EventSummary, OrderView, PriceQuote, Tier } from "@/lib/engine";
@@ -100,7 +101,7 @@ type BohMode = "none" | "signin" | "workspace";
 const VIEW_IDS: readonly ViewId[] = [
   "home", "category", "genre", "city", "cities", "search", "artist", "venue",
   "event", "finished", "map", "account", "myaccount", "passes", "resale", "giftcards", "vip",
-  "deals", "sell", "help", "developer", "submit", "portal",
+  "deals", "sell", "help", "developer", "submit", "organizer", "portal",
 ] as const;
 
 /** deep-link URL for a view — `?view=…&id=…` (event keeps its own `?event=`
@@ -506,6 +507,11 @@ export function AppShell({
         ) : (
           <SubmissionHubView params={params} navigate={navigate} />
         );
+      case "organizer":
+        /* TH-EVENT-IMPORT-UX-01 (R4-LR02): the organizer Event Import &
+         * Correction Center — a dedicated organizer surface (never the
+         * internal staff Catalogue workspace; see import-center-view.tsx). */
+        return <ImportCenterView params={params} navigate={navigate} />;
       case "portal":
         return <ClientPortalView params={params} navigate={navigate} />;
       default:

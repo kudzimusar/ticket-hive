@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, BadgeCheck, CheckCircle2, ClipboardList, FileSpreadsheet,
-  Loader2, Lock, RefreshCw, Rocket, Send, ShieldCheck, XCircle,
+  Loader2, Lock, RefreshCw, Rocket, Send, ShieldCheck, Ticket, XCircle,
 } from "lucide-react";
 
 import { SectionHeader, useCatalogue, asText, fmtMinorUnits, fmtStamp, prettifyEnum } from "@/components/catalogue/kit";
@@ -177,6 +177,31 @@ export function EventDraftsSection() {
       setError(e instanceof Error ? e.message : "recording the authorization failed");
     } finally { setBusy(false); }
   }, [selected, role, token, openDetail]);
+
+  /* R4-LR02 A1/A2 — the controlled correction pathway (staff surface) */
+  const correct = useCallback(async (corrections: { field: string; value: unknown; reason: string; tier_id?: string; basis?: string }[]) => {
+    if (!selected || !detail) return;
+    setBusy(true); setError(null);
+    try {
+      await catalogClient.eventDraftCorrections(selected, { expected_revision: detail.draft.revision ?? 0, corrections }, { role, token });
+      await openDetail(selected);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "the correction could not be saved");
+    } finally { setBusy(false); }
+  }, [selected, detail, role, token, openDetail, load]);
+
+  const submitForReview = useCallback(async () => {
+    if (!selected) return;
+    setBusy(true); setError(null);
+    try {
+      await catalogClient.eventDraftSubmitForReview(selected, { role, token });
+      await openDetail(selected);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "submit for review failed");
+    } finally { setBusy(false); }
+  }, [selected, role, token, openDetail, load]);
 
   const filtered = useMemo(() => {
     if (!drafts) return null;
@@ -348,6 +373,8 @@ export function EventDraftsSection() {
                 onDecide={(d) => void decide(d)}
                 onPublish={() => void publish()}
                 onRecordAuth={(input) => void recordAuth(input)}
+                onCorrect={(c) => void correct(c)}
+                onSubmitForReview={() => void submitForReview()}
               />
             ) : selected ? (
               <div className="flex h-40 items-center justify-center rounded-xl border border-th-line bg-th-surface">
@@ -366,7 +393,7 @@ export function EventDraftsSection() {
 }
 
 function DraftDetailCard({
-  detail, role, busy, note, setNote, onDecide, onPublish, onRecordAuth,
+  detail, role, busy, note, setNote, onDecide, onPublish, onRecordAuth, onCorrect, onSubmitForReview,
 }: {
   detail: EventDraftDetail;
   role: "staff" | "admin";
@@ -376,6 +403,8 @@ function DraftDetailCard({
   onDecide: (d: "approve" | "request_changes" | "reject") => void;
   onPublish: () => void;
   onRecordAuth: (input: { subject_type: string; subject_id: string; decision: string; basis: string; rights_scope?: string | null }) => void;
+  onCorrect: (corrections: { field: string; value: unknown; reason: string; tier_id?: string; basis?: string }[]) => void;
+  onSubmitForReview: () => void;
 }) {
   const { event, draft, tiers, owner, publication_audit, submission, publication_gate } = detail;
   const decidable = ["DRAFT_CREATED", "UNDER_REVIEW", "CHANGES_REQUESTED"].includes(draft.state);
@@ -426,6 +455,29 @@ function DraftDetailCard({
           </div>
         ) : null}
       </div>
+
+      {/* R4-LR02 A1/A2 — the controlled correction workspace (staff) */}
+      {event.publication_status !== "PUBLISHED" && draft.state !== "PUBLISHED" ? (
+        <CorrectionPanel detail={detail} busy={busy} onCorrect={onCorrect} onSubmitForReview={onSubmitForReview} />
+      ) : null}
+
+      {/* the correction history (provenance: previous → corrected, actor, reason) */}
+      {draft.corrections && draft.corrections.length > 0 ? (
+        <div className="rounded-xl border border-th-line bg-th-surface p-4">
+          <h4 className="text-sm font-semibold text-th-ink">Correction history</h4>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {[...draft.corrections].reverse().slice(0, 12).map((c) => (
+              <li key={c.seq} className="rounded-lg border border-th-line/60 bg-th-sunken px-2.5 py-1.5">
+                <span className="font-mono text-[10px] text-th-faint">#{c.seq} · {fmtStamp(c.at)}</span>{" "}
+                <span className="font-semibold text-th-ink">{c.field}{c.tier_id ? ` (${c.tier_id})` : ""}</span>:{" "}
+                <span className="text-th-muted">{JSON.stringify(c.previous)} → {JSON.stringify(c.corrected)}</span>
+                {c.basis ? <span className="text-th-gold"> · evidence: {c.basis}</span> : null}
+                <span className="block text-th-faint">by {c.actor} — {c.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="rounded-xl border border-th-line bg-th-surface p-4">
         <h4 className="text-sm font-semibold text-th-ink">Admission tiers</h4>
@@ -598,6 +650,190 @@ function DraftDetailCard({
           ))}
         </ul>
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* R4-LR02 A1/A2 — the staff-side correction workspace                  */
+/* ------------------------------------------------------------------ */
+
+const CORRECTABLE_FIELDS: { field: string; label: string; placeholder: string }[] = [
+  { field: "starts_at_date", label: "Start date", placeholder: "2027-05-14" },
+  { field: "start_time", label: "Start time", placeholder: "19:30" },
+  { field: "timezone", label: "Time zone (IANA)", placeholder: "Africa/Harare" },
+  { field: "city", label: "City", placeholder: "Harare" },
+  { field: "venue", label: "Venue", placeholder: "Verified venue name" },
+  { field: "category", label: "Category", placeholder: "music" },
+  { field: "admission_kind", label: "Admission kind", placeholder: "paid | free_registration" },
+  { field: "currency", label: "Currency (all tiers)", placeholder: "USD" },
+  { field: "description", label: "Description", placeholder: "…" },
+  { field: "tier.add", label: "Add a tier", placeholder: "name / price / currency / per_order_limit (JSON)" },
+];
+
+function CorrectionPanel({
+  detail, busy, onCorrect, onSubmitForReview,
+}: {
+  detail: EventDraftDetail;
+  busy: boolean;
+  onCorrect: (corrections: { field: string; value: unknown; reason: string; tier_id?: string; basis?: string }[]) => void;
+  onSubmitForReview: () => void;
+}) {
+  const { draft, tiers, event } = detail;
+  const editable = draft.state !== "PUBLISHED" && event.publication_status !== "PUBLISHED";
+  const [field, setField] = useState("venue");
+  const [value, setValue] = useState("");
+  const [reason, setReason] = useState("");
+  const [tierId, setTierId] = useState(tiers[0]?.id ?? "");
+  const [qty, setQty] = useState("");
+  const [basis, setBasis] = useState("");
+  const [open, setOpen] = useState(false);
+
+  if (!editable) return null;
+
+  const applyField = () => {
+    if (!value.trim() || reason.trim().length < 3) return;
+    let parsed: unknown = value.trim();
+    if (field === "tier.add") {
+      try { parsed = JSON.parse(String(value)); } catch { return; }
+    }
+    onCorrect([{ field, value: parsed, reason: reason.trim() }]);
+    setValue(""); setReason("");
+  };
+
+  const applyCapacity = () => {
+    if (!tierId || !qty || Number(qty) < 1 || basis.trim().length < 3) return;
+    onCorrect([{ field: "capacity", tier_id: tierId, value: Number(qty), basis: basis.trim(), reason: reason.trim() || `authorized capacity ${qty} recorded` }]);
+    setQty(""); setBasis(""); setReason("");
+  };
+
+  const submittable = ["DRAFT_CREATED", "CHANGES_REQUESTED", "REJECTED"].includes(draft.state);
+
+  return (
+    <div className="rounded-xl border border-th-line bg-th-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="flex items-center gap-1.5 text-sm font-semibold text-th-ink">
+          <ClipboardList className="h-4 w-4 text-th-faint" aria-hidden /> Correction workspace
+        </h4>
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-th-line px-3.5 text-[11px] font-semibold text-th-soft hover:border-th-faint hover:text-th-ink"
+        >
+          {open ? "Close" : "Correct a field"}
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] leading-relaxed text-th-muted">
+        Every correction preserves the original worksheet value, records previous → corrected with the actor, time and reason,
+        revalidates the unresolved list, and resets an APPROVED draft to review when the change is material.
+        {draft.revision !== undefined ? <span className="ml-1 font-mono text-th-faint">(revision {draft.revision} — conflict-safe)</span> : null}
+      </p>
+
+      {open ? (
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+          <div>
+            <label htmlFor="corr-field" className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-th-faint">Field</label>
+            <select
+              id="corr-field"
+              className="min-h-9 w-full rounded-lg border border-th-line bg-th-surface px-2 text-xs text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+              value={field}
+              onChange={(e) => setField(e.target.value)}
+            >
+              {CORRECTABLE_FIELDS.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="corr-value" className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-th-faint">Corrected value</label>
+            <input
+              id="corr-value"
+              className="min-h-9 w-full rounded-lg border border-th-line bg-th-surface px-2 text-xs text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+              value={value}
+              placeholder={CORRECTABLE_FIELDS.find((f) => f.field === field)?.placeholder}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="corr-reason" className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-th-faint">Reason (required)</label>
+            <input
+              id="corr-reason"
+              className="min-h-9 w-full rounded-lg border border-th-line bg-th-surface px-2 text-xs text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+              value={reason}
+              placeholder="e.g. venue confirmed by organizer email"
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          <button
+            onClick={applyField}
+            disabled={busy || !value.trim() || reason.trim().length < 3}
+            className="inline-flex min-h-9 items-center gap-1.5 self-end rounded-full bg-th-gold-fill px-4 text-[11px] font-bold text-th-on-gold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />} Apply
+          </button>
+        </div>
+      ) : null}
+
+      {/* A2 — the authorized-capacity form */}
+      {tiers.length > 0 ? (
+        <div className="mt-3 rounded-lg border border-th-line/70 bg-th-sunken p-3">
+          <p className="text-[11px] font-semibold text-th-ink">Authorized capacity (A2)</p>
+          <p className="mt-0.5 text-[11px] text-th-muted">
+            A zero-inventory tier stays at zero until an independently authorized quantity is recorded here — with its evidence.
+            Quantities are never inferred from venue size or research.
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
+            <div>
+              <label htmlFor="cap-tier" className="sr-only">Tier</label>
+              <select
+                id="cap-tier"
+                className="min-h-9 w-full rounded-lg border border-th-line bg-th-surface px-2 text-xs text-th-ink"
+                value={tierId}
+                onChange={(e) => setTierId(e.target.value)}
+              >
+                {tiers.map((t) => <option key={t.id} value={t.id}>{t.name} (qty {t.remaining})</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="cap-qty" className="sr-only">Authorized quantity</label>
+              <input
+                id="cap-qty"
+                type="number"
+                min={1}
+                className="min-h-9 w-full rounded-lg border border-th-line bg-th-surface px-2 text-xs text-th-ink"
+                value={qty}
+                placeholder="quantity"
+                onChange={(e) => setQty(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="cap-basis" className="sr-only">Capacity evidence</label>
+              <input
+                id="cap-basis"
+                className="min-h-9 w-full rounded-lg border border-th-line bg-th-surface px-2 text-xs text-th-ink"
+                value={basis}
+                placeholder="capacity evidence / approval reference (required)"
+                onChange={(e) => setBasis(e.target.value)}
+              />
+            </div>
+            <button
+              onClick={applyCapacity}
+              disabled={busy || !tierId || !qty || Number(qty) < 1 || basis.trim().length < 3}
+              className="inline-flex min-h-9 items-center gap-1.5 self-end rounded-full border border-th-gold-fill px-4 text-[11px] font-bold text-th-gold hover:text-th-ink disabled:opacity-50"
+            >
+              <Ticket className="h-3.5 w-3.5" aria-hidden /> Record
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {submittable ? (
+        <button
+          onClick={onSubmitForReview}
+          disabled={busy}
+          className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-th-line px-4 text-[11px] font-semibold text-th-soft hover:border-th-faint hover:text-th-ink disabled:opacity-50"
+        >
+          <Send className="h-3.5 w-3.5" aria-hidden /> Submit for review (UNDER_REVIEW)
+        </button>
+      ) : null}
     </div>
   );
 }

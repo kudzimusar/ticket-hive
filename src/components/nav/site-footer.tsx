@@ -104,6 +104,7 @@ export function SiteFooter({ navigate, buildBadge, buildSha, previewMode, worksp
                 <FooterButton label="Fan-to-fan resale" onClick={() => navigate("resale")} />
                 <FooterButton label="Sell with us" onClick={() => navigate("sell")} />
                 <FooterButton bold label="List an event — organizers" onClick={() => navigate("submit")} />
+                <FooterButton label="Event import & correction center" onClick={() => navigate("organizer")} />
               </ul>
             </nav>
           )}

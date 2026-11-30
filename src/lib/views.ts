@@ -30,6 +30,7 @@ export type ViewId =
   | "help" // help/get-started hub
   | "developer" // R9 developer ecosystem (public API docs surface)
   | "submit" // TH-CATALOG-INGEST-UX-01: public organizer/stakeholder submission hub
+  | "organizer" // TH-EVENT-IMPORT-UX-01 (R4-LR02): the organizer Event Import & Correction Center
   | "portal"; // R8 client branded portal (params: id)
 
 export interface ViewParams {

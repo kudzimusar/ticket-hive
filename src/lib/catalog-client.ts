@@ -629,6 +629,7 @@ export interface EventDraftSummary {
   organizer_name: string | null;
   submitter_email: string | null;
   unresolved: string[];
+  revision: number;
   market_approved: boolean;
   decided_by: string | null;
   decided_at: string | null;
@@ -656,6 +657,8 @@ export interface EventDraftDetail {
     series_external_id: string | null; venue_external_id: string | null;
     observed_pricing: unknown; venue_context: unknown;
     unresolved: string[];
+    revision: number;
+    corrections: { seq: number; at: string; actor: string; reason: string; field: string; previous: unknown; corrected: unknown; tier_id?: string; basis?: string; worksheet_value?: unknown }[];
     decided_by: string | null; decided_at: string | null; decision_notes: string | null;
     published_by: string | null; published_at: string | null;
     created_by: string | null; created_at: string | null;
@@ -1003,6 +1006,35 @@ export const catalogClient = {
   ): Promise<{ ok: boolean; event: EventDraftDetail }> {
     return engineFetch<{ ok: boolean; event: EventDraftDetail }>(
       `/api/catalog/event-drafts/${encodeURIComponent(id)}/publish`,
+      { ...opts(o), method: "POST", body: {} },
+    );
+  },
+
+  /* ---- R4-LR02 A1/A2: the controlled correction & capacity pathway ---- */
+
+  /** POST /api/catalog/event-drafts/:id/corrections (staff) — resolve
+   * unresolved fields, edit tiers, record authorized capacity. Optimistic
+   * concurrency via expected_revision; every batch records provenance. */
+  async eventDraftCorrections(
+    id: string,
+    input: { expected_revision: number; corrections: { field: string; value: unknown; reason: string; tier_id?: string; basis?: string }[] },
+    o?: CatalogFetchOptions,
+  ): Promise<{ ok: boolean; draft: EventDraftDetail; applied: { field: string; previous: unknown; corrected: unknown }[] }> {
+    return engineFetch<{ ok: boolean; draft: EventDraftDetail; applied: { field: string; previous: unknown; corrected: unknown }[] }>(
+      `/api/catalog/event-drafts/${encodeURIComponent(id)}/corrections`,
+      { ...opts(o), method: "POST", body: input },
+    );
+  },
+
+  /** POST /api/catalog/event-drafts/:id/submit-for-review (staff) — move a
+   * corrected draft (DRAFT_CREATED / CHANGES_REQUESTED / REJECTED) back to
+   * UNDER_REVIEW. */
+  async eventDraftSubmitForReview(
+    id: string,
+    o?: CatalogFetchOptions,
+  ): Promise<{ ok: boolean; draft: EventDraftDetail }> {
+    return engineFetch<{ ok: boolean; draft: EventDraftDetail }>(
+      `/api/catalog/event-drafts/${encodeURIComponent(id)}/submit-for-review`,
       { ...opts(o), method: "POST", body: {} },
     );
   },

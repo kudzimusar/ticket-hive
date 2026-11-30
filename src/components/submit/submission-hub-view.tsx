@@ -150,6 +150,29 @@ export function SubmissionHubView({ params, navigate }: ViewProps) {
         </div>
       </section>
 
+      {/* the organizer shortcut (TH-EVENT-IMPORT-UX-01): organizers with an
+       * account continue in the dedicated Import & Correction Center */}
+      <section aria-label="Organizer center" className="rounded-2xl border border-th-gold/40 bg-th-sunken p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-th-eyebrow">
+              <Building2 className="h-3.5 w-3.5" aria-hidden /> Already submitted? Manage your events
+            </p>
+            <h3 className="mt-2 font-outfit text-base font-semibold text-th-ink">Event import &amp; correction center</h3>
+            <p className="mt-1 max-w-xl text-xs leading-relaxed text-th-muted">
+              Upload a schedule, see every event card, fix missing details, authorize ticket quantities and follow each draft
+              through review — all in one place.
+            </p>
+          </div>
+          <button
+            onClick={() => navigate("organizer")}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+          >
+            Open the organizer center <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </div>
+      </section>
+
       {/* the status tracker (Section 5's submitter surface) */}
       <TrackerSection
         keys={keys}
