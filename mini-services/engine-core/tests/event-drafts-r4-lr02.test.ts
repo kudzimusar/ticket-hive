@@ -743,7 +743,10 @@ test("L14: import history lists the organizer's imports and the revision compari
   expect(c.summary.new).toBe(1);
   expect(c.summary.updated).toBe(1);
   expect(c.summary.unchanged).toBe(1);
-  expect(c.updated[0].name).toBe("History Festival Sunday");
+  /* R4-LR03: comparison entries carry the EDITION descriptor
+   * (name · date · city), not the bare event name. */
+  expect(c.updated[0].name).toContain("History Festival Sunday");
+  expect(c.updated[0].name).toContain("2027-10-10");
   expect(c.updated[0].changes.join(" ")).toContain("venue");
 
   // cross-organizer comparison is refused (404, no leakage)

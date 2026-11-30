@@ -200,18 +200,52 @@ function submissionOfRef(ref: string): any | null {
   return db.query("SELECT id, reference, path, status, submitter_email, submitter_org, created_at, updated_at, submitted_at, reviewed_at, decision_notes, spreadsheet_json FROM public_submissions WHERE reference = ? OR id = ?").get(ref, ref) as any ?? null;
 }
 
-/** The revision comparison (C2): events keyed by name across two of the
- * ORGANIZER'S OWN spreadsheet uploads. Unchanged / updated (field diffs) /
- * new / removed / needs review — human-readable, reviewed before the new
- * upload is ever applied (applying happens only by submitting the new
- * import, which is a new object — published events are never touched). */
+/** The revision comparison (C2): events keyed by EDITION IDENTITY across
+ * two of the ORGANIZER'S OWN spreadsheet uploads. Unchanged / updated
+ * (field diffs) / new / removed / needs review — human-readable, reviewed
+ * before the new upload is ever applied (applying happens only by
+ * submitting the new import, which is a new object — published events are
+ * never touched).
+ *
+ * R4-LR03 (independent-review defect 2): the comparison key is the same
+ * recurring-edition identity the conversion path uses — normalized event
+ * name + start date + market (country) (editionSlugBase: title + local
+ * date; A4 duplicates: title + date + market). Keying by event name ALONE
+ * collapsed every edition of a recurring event — a tour or fixture list
+ * repeating one name across many dates, or the same name staged in
+ * different markets — into a single map slot, so one edition overwrote the
+ * others and the comparison misreported the series: a shifted date read as
+ * a field "update", a dropped date read as a removal of the entire event,
+ * and same-name/same-date editions in different markets were compared
+ * against each other. With edition keying, every date and every market of
+ * a recurring event stays a distinct comparison unit. */
 function compareSpreadsheets(base: SpreadsheetState, head: SpreadsheetState) {
-  const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const normDate = (s: unknown) => {
+    const d = norm(s);
+    const m = d.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); // 2027-3-2 → 2027-03-02
+    return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : d;
+  };
+  const normMarket = (s: unknown) => String(s ?? "").trim().toUpperCase().replace(/\s+/g, " ");
   const eventsOf = (s: SpreadsheetState) => s.rows.filter((r) => r.sheet === "Events");
   const baseEvents = eventsOf(base);
   const headEvents = eventsOf(head);
-  const baseByName = new Map(baseEvents.map((r) => [key(String(r.data.event_name ?? "")), r]));
-  const headByName = new Map(headEvents.map((r) => [key(String(r.data.event_name ?? "")), r]));
+  const editionKey = (r: { data: Record<string, unknown> }) =>
+    `${norm(r.data.event_name)}|${normDate(r.data.start_date)}|${normMarket(r.data.country)}`;
+  /* Two rows sharing an edition key inside ONE upload are that upload's own
+   * in-file duplicate problem — already flagged at parse time
+   * (summary.duplicates) and visible in import history; the map keeps the
+   * last row deterministically so the comparison never crashes on them. */
+  const baseByEdition = new Map(baseEvents.map((r) => [editionKey(r), r]));
+  const headByEdition = new Map(headEvents.map((r) => [editionKey(r), r]));
+  /* Same-name editions must stay tellable apart in every human-readable
+   * list, so the descriptor carries date + city, not the bare name. */
+  const editionLabel = (r: { data: Record<string, unknown> }) => {
+    const name = String(r.data.event_name ?? "(untitled)");
+    const date = normDate(r.data.start_date) || "date TBC";
+    const city = String(r.data.city ?? "").trim();
+    return city ? `${name} · ${date} · ${city}` : `${name} · ${date}`;
+  };
 
   const FIELD_LABELS: Record<string, string> = {
     event_name: "event name", start_date: "start date", end_date: "end date", start_time: "start time",
@@ -224,10 +258,10 @@ function compareSpreadsheets(base: SpreadsheetState, head: SpreadsheetState) {
   const updated: { name: string; changes: string[] }[] = [];
   const added: string[] = [];
   const needsReview: string[] = [];
-  for (const [name, row] of headByName) {
-    const pretty = String(row.data.event_name ?? name);
+  for (const [key, row] of headByEdition) {
+    const pretty = editionLabel(row);
     if (row.errors.length > 0) { needsReview.push(pretty); continue; }
-    const prev = baseByName.get(name);
+    const prev = baseByEdition.get(key);
     if (!prev) { added.push(pretty); continue; }
     const changed: string[] = [];
     const keys = new Set([...Object.keys(prev.data), ...Object.keys(row.data)]);
@@ -238,7 +272,9 @@ function compareSpreadsheets(base: SpreadsheetState, head: SpreadsheetState) {
     if (changed.length === 0) unchanged.push(pretty);
     else updated.push({ name: pretty, changes: changed });
   }
-  const removed = [...baseByName.keys()].filter((n) => !headByName.has(n)).map((n) => String(baseByName.get(n)!.data.event_name ?? n));
+  const removed = [...baseByEdition.keys()]
+    .filter((k) => !headByEdition.has(k))
+    .map((k) => editionLabel(baseByEdition.get(k)!));
   return {
     summary: {
       unchanged: unchanged.length,

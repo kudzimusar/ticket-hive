@@ -39,8 +39,10 @@ import {
   type RevisionComparison, type CorrectionRequest,
 } from "@/lib/organizer-client";
 import {
-  uploadSpreadsheet, createDraft, bindSpreadsheet,
-  templateDownloadUrl, type UploadResult,
+  uploadSpreadsheet, createDraft, bindSpreadsheet, submitDraft,
+  verifyEmail, resendVerification, rememberKey, saveDraft,
+  templateDownloadUrl, STATUS_META,
+  type UploadResult, type SubmissionStatus,
 } from "@/lib/submission-client";
 import { getFanSession } from "@/lib/fan-auth";
 
@@ -100,11 +102,14 @@ export function ImportCenterView({ navigate }: ViewProps) {
   );
 }
 
-/** Number of drafts with open issues, for the tab badge (Step 8 cue). */
+/** Number of drafts with open issues, for the tab badge (Step 8 cue).
+ * Anonymous visitors own no drafts — skip the call entirely so the
+ * anonymous page produces no failed-authorization console noise. */
 function useDraftsAttentionCount(): number {
   const [n, setN] = useState(0);
   useEffect(() => {
     let alive = true;
+    if (!getFanSession()) return; // signed-in organizers only
     fetchOrganizerDrafts()
       .then((res) => alive && setN(res.counts?.needs_attention ?? 0))
       .catch(() => alive && setN(0));
@@ -208,18 +213,69 @@ function AddEventsPanel({ navigate, onDone }: { navigate: ViewProps["navigate"];
 }
 
 function UploadPanel({ accept, onSent }: { accept: string; onSent: () => void }) {
-  const [phase, setPhase] = useState<"idle" | "uploading" | "preview" | "sending" | "sent">("idle");
+  /* R4-LR03 (independent-review defect 1): the COMPLETE pathway —
+   * upload → GENUINE email verification → submission → review queue.
+   * The old code created a draft, bound the file and stopped: the upload
+   * never entered the existing review workflow, and for anonymous users it
+   * substituted `organizer+<timestamp>@staging.invalid` — an unreachable
+   * address that made the engine's mandatory email verification
+   * meaningless (the code could never be received, so the submission could
+   * never be submitted). Now the organizer supplies a real, reachable
+   * address; the engine delivers the verification code server-side (the
+   * local test rig's outbox IS the mailbox in UAT); the code is entered
+   * HERE before anything can be submitted; and only then is the workbook
+   * durably attached and the submission sent into the staff review queue. */
+  type Phase =
+    | "idle"        // no file yet
+    | "uploading"   // the file is being parsed
+    | "preview"     // Steps 3–4: inspection + event cards
+    | "identity"    // collect the organizer's genuine name + email
+    | "creating"    // creating the submission (code delivered server-side)
+    | "verify"      // enter the code from the email
+    | "submitting"  // verified: attach the workbook + submit to review
+    | "sent";       // in the review workflow — the real status is shown
+  const [phase, setPhase] = useState<Phase>("idle");
   const [upload, setUpload] = useState<UploadResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileBytes, setFileBytes] = useState<File | null>(null);
-  const [sendState, setSendState] = useState<{ reference: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  /* the genuine submitter identity: prefilled from the signed-in session
+   * for convenience, ALWAYS editable, and NEVER fabricated — the address
+   * must be one the organizer can actually read, because the verification
+   * code is delivered there before anything is submitted. */
+  const [who, setWho] = useState(() => {
+    const session = getFanSession();
+    return {
+      name: session?.user?.name ?? "",
+      email: session?.user?.email ?? "",
+      org: "",
+    };
+  });
+
+  /* the created submission + its manage key (remembered in this browser's
+   * local key store so the organizer can always track the import). */
+  const [creds, setCreds] = useState<{ reference: string; manage_token: string } | null>(null);
+  const [delivery, setDelivery] = useState<{ delivery: string; expires_at: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [verified, setVerified] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [result, setResult] = useState<{ reference: string; status: SubmissionStatus } | null>(null);
+
+  /* the legal attestations the review workflow requires — collected as
+   * EXPLICIT confirmations, never asserted on the organizer's behalf. */
+  const [attest, setAttest] = useState({ accuracy: false, terms: false, rights: false });
+  const allAttested = attest.accuracy && attest.terms && attest.rights;
+
+  const events = useMemo(() => (upload?.rows ?? []).filter((r) => r.sheet === "Events"), [upload]);
+  const admissions = useMemo(() => (upload?.rows ?? []).filter((r) => r.sheet === "Admissions"), [upload]);
 
   const doUpload = useCallback(async (file: File) => {
     setPhase("uploading");
     setError(null);
+    setNotice(null);
     setFileName(file.name);
     setFileBytes(file);
     setUpload(null);
@@ -233,28 +289,131 @@ function UploadPanel({ accept, onSent }: { accept: string; onSent: () => void })
     }
   }, []);
 
-  const sendForProcessing = useCallback(async () => {
-    if (!upload || !fileBytes) return;
-    setPhase("sending");
+  /* Step A — start the submission with a GENUINE email. The engine
+   * delivers the verification code server-side; the response never
+   * carries it. */
+  const createAndSendCode = useCallback(async () => {
+    const name = who.name.trim();
+    const email = who.email.trim().toLowerCase();
+    if (!name) {
+      setError("Tell us your name so we know who is submitting.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setError("Enter a valid email address — we send a verification code to it before anything is submitted.");
+      return;
+    }
+    if (/\.invalid$/i.test(email)) {
+      setError("Enter a real, reachable email address — the verification code must reach you there.");
+      return;
+    }
+    setPhase("creating");
     setError(null);
-    const session = getFanSession();
+    setNotice(null);
     try {
       const created = await createDraft({
         path: "promoter_tour",
-        submitter_name: session?.user?.name || "Organizer",
-        submitter_email: session?.user?.email || `organizer+${Date.now()}@staging.invalid`,
+        submitter_name: name,
+        submitter_email: email,
+        submitter_org: who.org.trim() || undefined,
       });
-      await bindSpreadsheet(created.reference, created.manage_token, fileBytes);
-      setSendState({ reference: created.reference });
-      setPhase("sent");
+      setCreds({ reference: created.reference, manage_token: created.manage_token });
+      setDelivery({ delivery: created.verification.delivery, expires_at: created.verification.expires_at });
+      rememberKey({ reference: created.reference, manage_token: created.manage_token, email, path: "promoter_tour" });
+      setCode("");
+      setVerified(false);
+      setPhase("verify");
     } catch (e) {
       setError(e instanceof Error ? userFriendly(e.message) : "We could not start the import. Please try again.");
-      setPhase("preview");
+      setPhase("identity");
     }
-  }, [upload, fileBytes]);
+  }, [who]);
 
-  const events = useMemo(() => (upload?.rows ?? []).filter((r) => r.sheet === "Events"), [upload]);
-  const admissions = useMemo(() => (upload?.rows ?? []).filter((r) => r.sheet === "Admissions"), [upload]);
+  const resendCode = useCallback(async () => {
+    if (!creds) return;
+    try {
+      const r = await resendVerification(creds.reference, creds.manage_token);
+      setDelivery({ delivery: r.delivery, expires_at: r.expires_at });
+      setNotice("A new code is on its way.");
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? userFriendly(e.message) : "We could not resend the code. Please try again.");
+    }
+  }, [creds]);
+
+  /* Step C — attach the workbook durably, save the submission details the
+   * review workflow requires (assembled ONLY from the organizer's own
+   * inputs: the identity fields and the workbook's own rows), and SUBMIT
+   * into the existing review workflow. This is the step the old code never
+   * performed: it is what moves the submission out of DRAFT and puts it in
+   * the staff review queue (SUBMITTED → VALIDATING → UNDER_REVIEW /
+   * NEEDS_CORRECTION). */
+  const attachAndSubmit = useCallback(async () => {
+    if (!creds || !fileBytes || !upload) return;
+    setPhase("submitting");
+    setError(null);
+    setNotice(null);
+    /* Derive the organization block from the organizer's own data — the
+     * optional organization field, else the workbook's organizer column;
+     * the base city/country from the first event row of their schedule.
+     * Nothing is invented; the reviewer verifies all of it. */
+    const firstEvent = events[0]?.data ?? {};
+    const orgName =
+      who.org.trim() ||
+      String(firstEvent.organizer_name ?? "").trim() ||
+      who.name.trim();
+    const seriesName =
+      events.map((r) => String(r.data.series_name ?? "").trim()).find(Boolean) ||
+      (fileName ?? "Imported schedule").replace(/\.(xlsx|csv)$/i, "");
+    try {
+      await bindSpreadsheet(creds.reference, creds.manage_token, fileBytes);
+      /* The bulk-path contract: the schedule travels in the attached
+       * workbook; the engine's bulk validation reads only series_name from
+       * the event block (validatePayload, LR03 §5) — hence the narrowed
+       * cast instead of a fabricated full event block. */
+      await saveDraft(creds.reference, creds.manage_token, {
+        contact: { name: who.name.trim(), email: who.email.trim().toLowerCase() },
+        organization: {
+          name: orgName,
+          kind: "promoter",
+          city: String(firstEvent.city ?? ""),
+          country: String(firstEvent.country ?? ""),
+        },
+        event: { series_name: seriesName },
+        mediaLegal: { rights_confirmation: true },
+        review: { confirm_accuracy: true, confirm_terms: true },
+      } as unknown as Parameters<typeof saveDraft>[2]);
+      const submitted = await submitDraft(creds.reference, creds.manage_token);
+      setResult({ reference: submitted.reference, status: submitted.status });
+      setPhase("sent");
+    } catch (e) {
+      const err = e as { code?: string };
+      if (err?.code === "EMAIL_NOT_VERIFIED") {
+        setVerified(false);
+        setError("Your email still needs to be confirmed — enter the code we sent, or ask for a new one.");
+        setPhase("verify");
+        return;
+      }
+      setError(e instanceof Error ? userFriendly(e.message) : "We could not submit your import. Please try again.");
+      setPhase("verify");
+    }
+  }, [creds, fileBytes, upload, events, who, fileName]);
+
+  /* Step B — confirm the code from the email. Verification stops here;
+   * the attestations and the send are a separate, explicit act. */
+  const confirmCode = useCallback(async () => {
+    if (!creds) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await verifyEmail(creds.reference, code.trim());
+      setVerified(true);
+      setNotice("Email confirmed. Review the confirmations below, then send for review.");
+    } catch (e) {
+      setError(e instanceof Error ? userFriendly(e.message) : "That code did not match. Check the latest email and try again.");
+    }
+  }, [creds, code]);
+
   const ready = events.filter((e) => e.errors.length === 0).length;
   const needsFix = events.filter((e) => e.errors.length > 0).length;
   const duplicates = upload?.summary?.duplicates ?? 0;
@@ -314,8 +473,8 @@ function UploadPanel({ accept, onSent }: { accept: string; onSent: () => void })
         </div>
       ) : null}
 
-      {/* the inspection summary */}
-      {upload && (phase === "preview" || phase === "sending") ? (
+      {/* the inspection summary — stays visible through the send stages */}
+      {upload && phase !== "idle" && phase !== "uploading" && phase !== "sent" ? (
         <div className="mt-4 space-y-4">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="File" value={upload.filename} mono />
@@ -380,30 +539,191 @@ function UploadPanel({ accept, onSent }: { accept: string; onSent: () => void })
           ) : null}
 
           <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => void sendForProcessing()}
-              disabled={phase === "sending" || events.length === 0}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
-            >
-              {phase === "sending" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-              {phase === "sending" ? "Sending…" : "Send for processing"}
-            </button>
+            {phase === "preview" ? (
+              <button
+                onClick={() => { setError(null); setNotice(null); setPhase("identity"); }}
+                disabled={events.length === 0}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+              >
+                <Send className="h-4 w-4" aria-hidden /> Continue — send for processing
+              </button>
+            ) : null}
             <button
               onClick={() => inputRef.current?.click()}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-th-line px-5 text-xs font-semibold text-th-soft hover:border-th-faint hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+              disabled={phase === "creating" || phase === "submitting"}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-th-line px-5 text-xs font-semibold text-th-soft hover:border-th-faint hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill disabled:opacity-50"
             >
               Choose a different file
             </button>
           </div>
+
+          {/* Step A — the genuine submitter identity (never fabricated) */}
+          {phase === "identity" || phase === "creating" ? (
+            <div className="rounded-2xl border border-th-line bg-th-sunken p-4" aria-label="Who is submitting">
+              <p className="text-sm font-semibold text-th-ink">Who is submitting this schedule?</p>
+              <p className="mt-0.5 text-xs text-th-muted">
+                We send a verification code to this email before anything is submitted — use an address you can read.
+                {getFanSession() ? " It is prefilled from your account; the drafts appear in this center when the email matches." : ""}
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div>
+                  <FieldLabel htmlFor="who-name" required>Your name</FieldLabel>
+                  <input
+                    id="who-name"
+                    className={inputCls}
+                    value={who.name}
+                    onChange={(e) => setWho((w) => ({ ...w, name: e.target.value }))}
+                    autoComplete="name"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="who-email" required>Email address</FieldLabel>
+                  <input
+                    id="who-email"
+                    className={inputCls}
+                    type="email"
+                    inputMode="email"
+                    value={who.email}
+                    onChange={(e) => setWho((w) => ({ ...w, email: e.target.value }))}
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="who-org">Organization or artist (optional)</FieldLabel>
+                  <input
+                    id="who-org"
+                    className={inputCls}
+                    value={who.org}
+                    onChange={(e) => setWho((w) => ({ ...w, org: e.target.value }))}
+                    autoComplete="organization"
+                  />
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  onClick={() => void createAndSendCode()}
+                  disabled={phase === "creating"}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                >
+                  {phase === "creating" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
+                  {phase === "creating" ? "Sending the code…" : "Email me a verification code"}
+                </button>
+                <button
+                  onClick={() => { setError(null); setPhase("preview"); }}
+                  disabled={phase === "creating"}
+                  className="inline-flex min-h-11 items-center rounded-full border border-th-line px-4 text-xs font-semibold text-th-soft hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill disabled:opacity-50"
+                >
+                  Back
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-th-faint">
+                Nothing is submitted yet. The code confirms this address is yours — it is the only way the schedule can enter review.
+              </p>
+            </div>
+          ) : null}
+
+          {/* Step B — confirm the code from the email (genuine verification) */}
+          {phase === "verify" || phase === "submitting" ? (
+            <div className="rounded-2xl border border-th-line bg-th-sunken p-4" aria-label="Confirm your email">
+              <p className="flex items-center gap-2 text-sm font-semibold text-th-ink">
+                {verified ? <CheckCircle2 className="h-4 w-4 text-th-ok" aria-hidden /> : <Clock className="h-4 w-4 text-th-gold" aria-hidden />}
+                {verified ? "Email confirmed" : "Confirm your email"}
+              </p>
+              <p className="mt-0.5 text-xs text-th-muted">
+                {verified
+                  ? "Your address is verified. Confirm the three statements below, then send the schedule into review."
+                  : delivery
+                    ? `We sent a code to ${who.email.trim().toLowerCase()} (${delivery.delivery}). It expires ${new Date(delivery.expires_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Check your inbox and enter it below.`
+                    : `We sent a code to ${who.email.trim().toLowerCase()}. Enter it below to continue.`}
+              </p>
+              {!verified ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
+                  <div>
+                    <FieldLabel htmlFor="verify-code" required>Enter the code from your email</FieldLabel>
+                    <input
+                      id="verify-code"
+                      className={`${inputCls} font-mono`}
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="paste the code you received"
+                      autoComplete="one-time-code"
+                    />
+                  </div>
+                  <button
+                    onClick={() => void confirmCode()}
+                    disabled={phase === "submitting" || code.trim().length < 4}
+                    className="inline-flex min-h-11 items-center gap-2 self-end rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                  >
+                    {phase === "submitting" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
+                    Verify and continue
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  <ul className="space-y-2">
+                    {([
+                      { key: "accuracy" as const, label: "The details in this schedule are accurate to the best of my knowledge." },
+                      { key: "terms" as const, label: "I accept the submission terms — TicketHive reviews every upload, and nothing is published without approval." },
+                      { key: "rights" as const, label: "I hold, or am authorized to use, the rights for these events and their details." },
+                    ]).map((c) => (
+                      <li key={c.key}>
+                        <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-th-line bg-th-surface px-3 py-2.5 text-xs text-th-ink focus-within:ring-2 focus-within:ring-th-gold-fill">
+                          <input
+                            type="checkbox"
+                            checked={attest[c.key]}
+                            onChange={(e) => setAttest((a) => ({ ...a, [c.key]: e.target.checked }))}
+                            className="mt-0.5 h-4 w-4 accent-th-gold-fill"
+                          />
+                          <span>{c.label}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-th-faint">
+                    Recorded with this submission: organization “{who.org.trim() || String(events[0]?.data.organizer_name ?? "").trim() || who.name.trim()}”,
+                    based in {String(events[0]?.data.city ?? "")}, {String(events[0]?.data.country ?? "")} — taken from your details and the first
+                    event in your schedule. Our team confirms everything during review.
+                  </p>
+                  <button
+                    onClick={() => void attachAndSubmit()}
+                    disabled={phase === "submitting" || !allAttested}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-th-gold-fill px-5 text-xs font-bold text-th-on-gold transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                  >
+                    {phase === "submitting" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
+                    {phase === "submitting" ? "Sending…" : "Send for review"}
+                  </button>
+                </div>
+              )}
+              {!verified ? (
+                <button
+                  onClick={() => void resendCode()}
+                  className="mt-2 inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-th-soft hover:text-th-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-gold-fill"
+                >
+                  Send a new code
+                </button>
+              ) : null}
+              {notice ? <p className="mt-1 text-xs text-th-ok" role="status">{notice}</p> : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {phase === "sent" && sendState ? (
+      {phase === "sent" && result ? (
         <div className="mt-4 rounded-2xl border border-th-ok/40 bg-th-ok/5 p-4" role="status">
-          <p className="flex items-center gap-2 text-sm font-semibold text-th-ok"><CheckCircle2 className="h-4 w-4" aria-hidden /> Upload received</p>
+          <p className="flex items-center gap-2 text-sm font-semibold text-th-ok">
+            <CheckCircle2 className="h-4 w-4" aria-hidden />
+            {result.status === "NEEDS_CORRECTION" ? "Upload received — fixes needed" : "Upload received — in the review queue"}
+          </p>
           <p className="mt-1 text-xs text-th-muted">
-            Your schedule is queued as submission <span className="font-mono">{sendState.reference}</span>. We will email you a
-            verification link if this is a new email address. Track its progress in Import history.
+            Your schedule is submission <span className="font-mono">{result.reference}</span> and is now
+            {" "}{STATUS_META[result.status]?.label.toLowerCase() ?? result.status.toLowerCase()}
+            {result.status === "NEEDS_CORRECTION"
+              ? " — our automatic checks found items to fix. Open Import history to see them; you can upload a corrected file any time."
+              : " — a catalogue reviewer has taken over from here. Track its progress in Import history."}
+          </p>
+          <p className="mt-1 text-xs text-th-faint">
+            Your email was verified before this was sent, and the reference with its tracking key is saved in this browser.
           </p>
           <button
             onClick={onSent}
