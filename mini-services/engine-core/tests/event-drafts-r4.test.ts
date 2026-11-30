@@ -494,13 +494,13 @@ test("N6 (revoked rights): a REVOKED decision supersedes the earlier grant and b
   expect(approve.ok).toBe(true); // evidence was valid at approval time
   // the organizer's right is then REVOKED on the ledger
   const revoked = recordAuthorization(
-    { subject_type: "organization", subject_id: "Battery Revocable Org", decision: "REVOKED", basis: "rights withdrawal notice 2026-11-29 (battery)" },
+    { subject_type: "organization", subject_id: "Battery Revocable Org", decision: "REVOKED", basis: "rights withdrawal notice 2026-11-29 (battery)", rights_scope: "ZW" },
     ADMIN,
   );
   expect(revoked.ok).toBe(true);
   const publish = await publishDraft(draftId, ADMIN);
   expect(publish.ok).toBe(false);
-  expect(publish.code).toBe("AUTHORIZATION_REQUIRED");
+  expect(publish.code).toBe("AUTHORIZATION_REVOKED"); // R4-LR02 A3: deny-wins precedence names the revocation
   expect(publish.message).toContain("REVOKED");
   // re-approval is equally refused while revoked
   const reApprove = decideDraft(draftId, "approve", STAFF);
