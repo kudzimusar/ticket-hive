@@ -1,0 +1,7 @@
+TicketHive R4-LR02 evidence package
+captured: 2026-11-30T00:40:23Z
+commit under test: 361838d633f67d30ad5f3959df2770c6ba2de262 (R4-LR02 implementation commits follow this base)
+bun: 1.3.14
+node: v24.22.3
+environment: isolated sandbox lane (engine :3021 + Next :3000, scratch DB)
+workbook under test (15-tab): sha256 449570923a30c0c1e8e44b408aef399e567061d6128d0e28361a993e7f283544

@@ -132,3 +132,74 @@ See the execution report for: the clean-R3 baseline run, the real 15-tab
 workbook ingestion (checksum-verified), the E2E drive (A–M), the hermetic
 battery (D1–D14, run against the REAL workbook), DB reconciliation counts,
 CI status, and the screenshots.
+
+---
+
+## LR02 addendum (2026-11-30) — corrections, capacity, isolation and the organizer center
+
+**Disposition honored:** REMEDIATE (LR01 review). Same branch, same Draft
+MR !15, same R3 target. Verified starting head `361838d6…`.
+
+### What LR02 adds
+
+1. **A1 — the draft correction & revalidation workflow** (`correctDraft`,
+   `submitDraftForReview`): field-level corrections with server-side
+   validation, per-correction provenance (previous → corrected, actor,
+   timestamp, required reason; worksheet row immutable), optimistic
+   concurrency (`event_draft_meta.revision` — 409 on stale), state-based
+   unresolved revalidation (a flag clears only when the value validates),
+   material-change approval invalidation (APPROVED → UNDER_REVIEW + audit)
+   and published-draft immutability.
+2. **A2 — the authorized-capacity workflow:** tier capacity is recorded
+   only with a mandatory evidence basis and a validated quantity; tiers
+   stay at zero inventory until then — never inferred from venues, sales
+   or research. Tier add/update/remove with a single-currency contract.
+3. **A3 — fail-closed authorization policy:** NULL `rights_scope` and
+   malformed `expires_at` are invalid; `recordAuthorization` requires an
+   explicit scope; deny-wins precedence across the event → edition →
+   organization chain (an explicit REVOKED/DENIED at any level blocks).
+4. **A4 — market-aware, order-independent duplicate handling:** the
+   collision query filters by market in SQL over all matches on both
+   conversion paths.
+5. **A5 — isolated UAT staging:** `scripts/uat/staging-guard.ts`
+   (authorization, loopback-only base, approved-root DB, live-DB and
+   repo-tree denylists, per-database consent marker created only by the
+   lane bootstrap, JSONL receipts) — enforced before any write.
+6. **TH-EVENT-IMPORT-UX-01 — the Organizer Event Import & Correction
+   Center:** a dedicated organizer surface (`/api/organizer/*`,
+   ownership-scoped, data-minimized) with the 8-step workflow, import
+   history and revision comparison; staff BOH correction workspace; the
+   D1–D4 information-exposure rules enforced at the API layer
+   (`organizer-center.ts`).
+
+### LR02 touch points
+
+| File | Change |
+| --- | --- |
+| `mini-services/engine-core/src/catalog/event-drafts.ts` | corrections, capacity, revalidation, revision/correction-log columns, hardened authorization + duplicates, 2 new staff routes |
+| `mini-services/engine-core/src/catalog/organizer-center.ts` | NEW — the ownership-scoped, minimized organizer surface (6 routes) |
+| `mini-services/engine-core/src/catalog/api.ts` | no raw exceptions in responses (D3) |
+| `mini-services/engine-core/src/index.ts`, `src/auth.ts` | route registration + RBAC grants (2 staff, 6 organizer) |
+| `scripts/uat/staging-guard.ts` | NEW — the A5 guard |
+| `scripts/uat/stage-prospect-catalogue.ts` | guard wired before any write |
+| `scripts/oss/run-uat.sh` | lane consent marker + approved-root export |
+| `src/lib/views.ts`, `src/components/organizer/import-center-view.tsx`, `src/lib/organizer-client.ts` | NEW — the organizer center |
+| `src/components/submit/submission-hub-view.tsx`, `src/components/nav/site-footer.tsx`, `src/components/app-shell.tsx` | center entry points + view wiring |
+| `src/components/catalogue/event-drafts-section.tsx`, `src/lib/catalog-client.ts` | staff correction workspace + correction history |
+| `mini-services/engine-core/tests/event-drafts-r4-lr02.test.ts` | NEW — 17-test battery (L1–L16) |
+| `mini-services/engine-core/tests/event-drafts-r4.test.ts` | updated for the hardened codes (AUTHORIZATION_REVOKED, mandatory scope) |
+| `platform/ops/evidence/r4-lr02/` | NEW — committed evidence package |
+| `platform/ops/reports/TH-WORKSHEET-EVENTS-01-R4-LR02-execution-report.md` | this round's execution report |
+
+Still not touched: payment rails, orders, holds, Ledger, Pass, resale,
+discovery ranking.
+
+### LR02 status
+
+Six of the seven LR01 review findings closed in source and verified at the
+exact head (engine suite 14 files / 174 tests / 0 fail; E2E 113 steps /
+0 fail; browser UAT 22 captures / 0 console errors; real 15-tab workbook
+re-ingested identically). The seventh — the genuine 23-tab expanded
+workbook — remains BLOCKED on Owner delivery (required SHA-256
+`01eb8bcd…`; not present in the runtime; no synthetic substitute claimed).
+See the LR02 execution report for the gate-by-gate table.

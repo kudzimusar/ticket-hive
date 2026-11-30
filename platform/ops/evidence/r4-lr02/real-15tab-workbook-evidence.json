@@ -1,0 +1,314 @@
+{
+  "started_at": "2026-11-30T00:18:41.323Z",
+  "head": "(set R4LR01_HEAD to the exact commit SHA at run time)",
+  "originals": {
+    "15-tab original": {
+      "path": "/home/z/my-project/upload/TicketsHive — Zimbabwe & Diaspora Master Prospect Catalogue v2.xlsx",
+      "sha256": "449570923a30c0c1e8e44b408aef399e567061d6128d0e28361a993e7f283544"
+    },
+    "15-tab re-export": {
+      "path": "/home/z/my-project/upload/TicketsHive — Zimbabwe & Diaspora Master Prospect Catalogue v2 (1).xlsx",
+      "sha256": "8910866e21b1fa8386fbf9ae1d1e7c2d1b7cf2053a757bf0a0ac2b8f1d83e8b5"
+    },
+    "23-tab expanded (required)": {
+      "sha256_required": "01eb8bcd38705a28b6007b157b2921dc908735ad3cd4b45e9410b9c5514bcfed",
+      "status": "NOT PRESENT in the executing environment — Owner delivery required"
+    }
+  },
+  "steps": [
+    {
+      "name": "baseline events table (before import)",
+      "c": 114,
+      "p": 114,
+      "u": 0
+    },
+    {
+      "name": "preview: real 15-tab original",
+      "run_id": "run_410019203acf4d9e",
+      "created": true,
+      "status": "PREVIEWED"
+    },
+    {
+      "name": "preview: tab-by-tab validation-status matrix",
+      "tabs": {
+        "Contacts": {
+          "VALID": 17
+        },
+        "Demo catalogue": {
+          "VALID": 30
+        },
+        "Dictionary": {
+          "VALID": 14
+        },
+        "Editions": {
+          "VALID": 134
+        },
+        "Engine staging": {
+          "VALID": 30
+        },
+        "Master events": {
+          "NEEDS_REVIEW": 4,
+          "VALID": 178
+        },
+        "OCR intake": {
+          "VALID": 75
+        },
+        "Organizations": {
+          "VALID": 110
+        },
+        "Outreach": {
+          "VALID": 110
+        },
+        "Pricing": {
+          "VALID": 23
+        },
+        "Read me": {
+          "VALID": 20
+        },
+        "Repo mapping": {
+          "VALID": 13
+        },
+        "Research queue": {
+          "VALID": 63
+        },
+        "Sources": {
+          "NEEDS_REVIEW": 1,
+          "VALID": 52
+        },
+        "Venues": {
+          "VALID": 96
+        }
+      },
+      "tab_count": 15
+    },
+    {
+      "name": "accept",
+      "ok": true
+    },
+    {
+      "name": "reconcile",
+      "ok": true
+    },
+    {
+      "name": "final tab-by-tab disposition matrix (after accept+reconcile)",
+      "tabs": {
+        "Contacts": {
+          "ACCEPTED": 17
+        },
+        "Demo catalogue": {
+          "ACCEPTED": 30
+        },
+        "Dictionary": {
+          "LINKED": 14
+        },
+        "Editions": {
+          "ACCEPTED": 134
+        },
+        "Engine staging": {
+          "ACCEPTED": 30
+        },
+        "Master events": {
+          "ACCEPTED": 182
+        },
+        "OCR intake": {
+          "ACCEPTED": 75
+        },
+        "Organizations": {
+          "ACCEPTED": 110
+        },
+        "Outreach": {
+          "ACCEPTED": 110
+        },
+        "Pricing": {
+          "ACCEPTED": 23
+        },
+        "Read me": {
+          "LINKED": 20
+        },
+        "Repo mapping": {
+          "DUPLICATE": 12,
+          "LINKED": 1
+        },
+        "Research queue": {
+          "ACCEPTED": 63
+        },
+        "Sources": {
+          "ACCEPTED": 53
+        },
+        "Venues": {
+          "ACCEPTED": 96
+        }
+      },
+      "tab_count": 15
+    },
+    {
+      "name": "exceptions (non-accepted rows, after accept)",
+      "count": 12,
+      "summary": {
+        "Repo mapping:DUPLICATE": 12
+      },
+      "sample": [
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        },
+        {
+          "tab": "Repo mapping",
+          "external_id": null,
+          "disposition": "DUPLICATE",
+          "disposition_reason": "DUPLICATE_ROW"
+        }
+      ]
+    },
+    {
+      "name": "registry after accept+reconcile",
+      "organizations": 124,
+      "contacts": 23,
+      "series": 201,
+      "editions": 152,
+      "editions_operational": 135,
+      "editions_research_only": 17,
+      "venues": 108,
+      "staged_pricing": 34,
+      "staged_pricing_authorized_offer": 0,
+      "sources": 65,
+      "external_refs": 1066
+    },
+    {
+      "name": "idempotent re-import of identical bytes",
+      "run_id": "run_410019203acf4d9e",
+      "created": false,
+      "same_run": true
+    },
+    {
+      "name": "re-export re-import (changed content)",
+      "run_id": "run_fa154c8433194eab",
+      "created": true,
+      "dispositions": [
+        {
+          "disposition": "DUPLICATE",
+          "n": 12
+        },
+        {
+          "disposition": "PENDING",
+          "n": 958
+        }
+      ]
+    },
+    {
+      "name": "re-export accept",
+      "ok": true
+    },
+    {
+      "name": "registry after re-export accept (multiplication check)",
+      "organizations": 124,
+      "series": 201,
+      "editions": 152,
+      "venues": 108
+    },
+    {
+      "name": "edition conversion WITHOUT recorded authorization",
+      "editions_tried": 25,
+      "dispositions": {
+        "AUTHORIZATION_REQUIRED": 14,
+        "ROW_INVALID": 11
+      }
+    },
+    {
+      "name": "edition conversion WITH a recorded org authorization (zero-inventory tiers, UNPUBLISHED)",
+      "recorded": true,
+      "outcomes": [
+        {
+          "disposition": "DRAFT_CREATED",
+          "reasons": [
+            "NEEDS_AUTHORIZED_PRICING: only SOURCE_OBSERVED pricing exists — an authorized offer must be recorded before publish"
+          ]
+        }
+      ],
+      "draft": {
+        "publication_status": "UNPUBLISHED",
+        "unresolved": [
+          "CATEGORY",
+          "ADMISSION_TIERS",
+          "ADMISSION_KIND"
+        ],
+        "tiers": [],
+        "market": "ZW",
+        "owner_id": "org:corg_339c96f4e22f496e"
+      }
+    },
+    {
+      "name": "events table after the whole run",
+      "c": 115,
+      "p": 114,
+      "u": 1
+    },
+    {
+      "name": "event_draft_meta rows (only from the authorized conversion above)",
+      "c": 1
+    }
+  ],
+  "finished_at": "2026-11-30T00:18:41.713Z"
+}

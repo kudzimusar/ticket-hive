@@ -1,0 +1,807 @@
+[
+ {
+  "note": "baseline: {\"events\": 114, \"event_draft_meta\": 0, \"event_owners\": 0, \"tiers\": 233, \"event_authorizations\": 0, \"publication_audit\": 18, \"external_refs\": 143}"
+ },
+ {
+  "step": "create submission (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions",
+  "status": 201,
+  "ms": 6,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "email verify (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions/THS-2611-ZNZJHB/verify",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "bind spreadsheet (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions/THS-2611-ZNZJHB/spreadsheet",
+  "status": 201,
+  "ms": 9,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "submit (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions/THS-2611-ZNZJHB/submit",
+  "status": 200,
+  "ms": 3,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "GET /api/catalog/submissions/THS-2611-ZNZJHB",
+  "request": "GET /api/catalog/submissions/THS-2611-ZNZJHB",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin VERIFIED (Harare Music Festival Trust 998758)",
+  "request": "POST /api/catalog/submissions/086e67d6-dec0-4ca4-8bce-332c22ee5ca5/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin APPROVED (Harare Music Festival Trust 998758)",
+  "request": "POST /api/catalog/submissions/086e67d6-dec0-4ca4-8bce-332c22ee5ca5/transition",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "convert the correction-flow submission",
+  "request": "POST /api/catalog/event-drafts/from-submission",
+  "status": 201,
+  "ms": 3,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "GET /api/catalog/event-drafts/evt_56626697",
+  "request": "GET /api/catalog/event-drafts/evt_56626697",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "E03: missing start time stays unresolved (no invented value)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E03: zero quantity \u2192 AUTHORIZED_CAPACITY unresolved, tier at 0",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "A: revision starts at 0",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "A: no corrections yet",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "correction without a reason \u2192 422",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 422,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "B: reason is required",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "invalid time \u2192 422 (nothing invented)",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 422,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "B: invalid value refused",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "apply the start-time + timezone corrections",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 200,
+  "ms": 3,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "E04: two corrections applied with previous \u2192 corrected",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E04: START_TIME + TIMEZONE flags cleared, precision FULL",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E04: DST-exact instant (SAST +02:00 in August)",
+  "pass": true,
+  "detail": "2027-08-21T18:00:00+02:00"
+ },
+ {
+  "step": "E04: revision bumped to 1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E04: AUTHORIZED_CAPACITY still blocks (separate workflow)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E04: provenance records actor + reason",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "stale revision \u2192 409",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 409,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "C: REVISION_CONFLICT",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "C: nothing written",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "capacity without evidence \u2192 422",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 422,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "D: evidence basis required",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "record the authorized capacity with evidence",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "E05: tier inventory 600, flag cleared",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E05: capacity audit written",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "record the organizer authorization (scope required)",
+  "request": "POST /api/catalog/event-authorizations",
+  "status": 201,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "approve the corrected draft",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/decision",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "staff publish \u2192 403",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/publish",
+  "status": 403,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E: staff cannot publish",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "admin publish (E20)",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/publish",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "GET /api/events/harare-music-festival-998758-2027-08-21",
+  "request": "GET /api/events/harare-music-festival-998758-2027-08-21",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E20: the published draft is live on the fan surface",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "edit a PUBLISHED draft \u2192 422",
+  "request": "POST /api/catalog/event-drafts/evt_56626697/corrections",
+  "status": 422,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E: published drafts are immutable",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "create submission (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions",
+  "status": 201,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "email verify (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions/THS-2611-PVNARB/verify",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "bind spreadsheet (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions/THS-2611-PVNARB/spreadsheet",
+  "status": 201,
+  "ms": 8,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "submit (Harare Music Festival Trust 998758)",
+  "request": "POST /api/submissions/THS-2611-PVNARB/submit",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "GET /api/catalog/submissions/THS-2611-PVNARB",
+  "request": "GET /api/catalog/submissions/THS-2611-PVNARB",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin VERIFIED (Harare Music Festival Trust 998758)",
+  "request": "POST /api/catalog/submissions/e08e19bc-ddea-45b6-9999-a807764cea8a/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin APPROVED (Harare Music Festival Trust 998758)",
+  "request": "POST /api/catalog/submissions/e08e19bc-ddea-45b6-9999-a807764cea8a/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "POST /api/catalog/event-drafts/from-submission",
+  "request": "POST /api/catalog/event-drafts/from-submission",
+  "status": 201,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "approve draft2",
+  "request": "POST /api/catalog/event-drafts/evt_0534feef/decision",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "material correction on an APPROVED draft",
+  "request": "POST /api/catalog/event-drafts/evt_0534feef/corrections",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "E19: approval invalidated \u2192 UNDER_REVIEW",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E19: publish now refused",
+  "request": "POST /api/catalog/event-drafts/evt_0534feef/publish",
+  "status": 409,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E19: renewed review enforced",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "re-approve after review",
+  "request": "POST /api/catalog/event-drafts/evt_0534feef/decision",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "organizer lists own drafts",
+  "request": "GET /api/organizer/event-drafts",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "K1: the organizer sees their draft",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "K1: presentation status is a friendly label",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "organizer reads own draft",
+  "request": "GET /api/organizer/event-drafts/harare-music-festival-998758-2027-08-21",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "K2: NO source_row / hashes / refs / gate internals (D1)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "K2: friendly issues + 7-point checklist present",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "K2: corrections are human-readable",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "create submission (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions",
+  "status": 201,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "email verify (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions/THS-2611-JF6F2P/verify",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "bind spreadsheet (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions/THS-2611-JF6F2P/spreadsheet",
+  "status": 201,
+  "ms": 5,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "submit (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions/THS-2611-JF6F2P/submit",
+  "status": 200,
+  "ms": 3,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "GET /api/catalog/submissions/THS-2611-JF6F2P",
+  "request": "GET /api/catalog/submissions/THS-2611-JF6F2P",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin VERIFIED (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/catalog/submissions/b3029c1f-7e8d-45ce-8db8-23faa6e6b821/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin APPROVED (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/catalog/submissions/b3029c1f-7e8d-45ce-8db8-23faa6e6b821/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "POST /api/catalog/event-drafts/from-submission",
+  "request": "POST /api/catalog/event-drafts/from-submission",
+  "status": 201,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "GET /api/events?limit=500",
+  "request": "GET /api/events?limit=500",
+  "status": 200,
+  "ms": 13,
+  "at": "00:32:39"
+ },
+ {
+  "step": "GET /api/catalog/event-drafts/evt_72f37570",
+  "request": "GET /api/catalog/event-drafts/evt_72f37570",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "IDOR: another organizer's draft",
+  "request": "GET /api/organizer/event-drafts/chegutu-comedy-night-998758-2027-09-04",
+  "status": 404,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E09: cross-organizer read \u2192 404, no leakage",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "IDOR: cross-organizer correction",
+  "request": "POST /api/organizer/event-drafts/chegutu-comedy-night-998758-2027-09-04/corrections",
+  "status": 404,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E09: cross-organizer correction refused",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "fan below the promoter floor",
+  "request": "GET /api/organizer/event-drafts",
+  "status": 403,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "K3: fan refused (403)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "anonymous refused",
+  "request": "GET /api/organizer/event-drafts",
+  "status": 403,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "K4: anonymous refused (401/403)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "GET /api/catalog/event-drafts/evt_0534feef",
+  "request": "GET /api/catalog/event-drafts/evt_0534feef",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "organizer-side correction",
+  "request": "POST /api/organizer/event-drafts/harare-music-festival-opening-night-9987-2027-08-20/corrections",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "H: organizer correction applied + revision advanced",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "H: material change reset the approval (status 'submitted')",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "submit-for-review on an already-in-review draft",
+  "request": "POST /api/organizer/event-drafts/harare-music-festival-opening-night-9987-2027-08-20/submit-for-review",
+  "status": 409,
+  "ms": 1,
+  "at": "00:32:39"
+ },
+ {
+  "step": "H: honest refusal when already in review",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "create submission (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions",
+  "status": 201,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "email verify (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions/THS-2611-4EX24N/verify",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "bind spreadsheet (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions/THS-2611-4EX24N/spreadsheet",
+  "status": 201,
+  "ms": 5,
+  "at": "00:32:39",
+  "expect": 201,
+  "pass": true
+ },
+ {
+  "step": "submit (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/submissions/THS-2611-4EX24N/submit",
+  "status": 200,
+  "ms": 2,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "GET /api/catalog/submissions/THS-2611-4EX24N",
+  "request": "GET /api/catalog/submissions/THS-2611-4EX24N",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin VERIFIED (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/catalog/submissions/985c968e-6af2-47d9-aab7-b663ccc5f9e0/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "admin APPROVED (Chegutu Comedy Collective 998758)",
+  "request": "POST /api/catalog/submissions/985c968e-6af2-47d9-aab7-b663ccc5f9e0/transition",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "import history",
+  "request": "GET /api/organizer/import-history",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "I: both uploads listed with counts",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "revision comparison",
+  "request": "POST /api/organizer/imports/compare",
+  "status": 200,
+  "ms": 1,
+  "at": "00:32:39",
+  "expect": 200,
+  "pass": true
+ },
+ {
+  "step": "I: 1 updated (time+venue), 1 new (matinee), 0 removed",
+  "pass": true,
+  "detail": "{\"unchanged\": 0, \"updated\": 1, \"new\": 1, \"needs_review\": 0, \"removed\": 0}"
+ },
+ {
+  "step": "I: field-level human-readable diffs",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "cross-organizer comparison refused",
+  "request": "POST /api/organizer/imports/compare",
+  "status": 404,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "I: cross-organizer comparison refused (404)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "unknown draft",
+  "request": "POST /api/organizer/event-drafts/no-such-draft/corrections",
+  "status": 404,
+  "ms": 0,
+  "at": "00:32:39"
+ },
+ {
+  "step": "J: safe message, no internals",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "malformed upload (E16)",
+  "request": "POST /api/submissions/upload",
+  "status": 422,
+  "ms": 2,
+  "at": "00:32:39"
+ },
+ {
+  "step": "E16: bounded, safe error",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "step": "E15: the live dev DB is REFUSED before any write",
+  "pass": true,
+  "detail": "ture and staging is authorized); refusing to touch an unmarked database\n[stage] The staging script wrote NOTHING. Point it at an isolated UAT lane (approved roots, consent marker) and pass --env uat.\n"
+ },
+ {
+  "step": "E15: the default run also refuses (no --env uat, no consent marker)",
+  "pass": true,
+  "detail": "ture and staging is authorized); refusing to touch an unmarked database\n[stage] The staging script wrote NOTHING. Point it at an isolated UAT lane (approved roots, consent marker) and pass --env uat.\n"
+ },
+ {
+  "note": "final: {\"events\": 117, \"event_draft_meta\": 3, \"event_owners\": 3, \"tiers\": 236, \"event_authorizations\": 1, \"publication_audit\": 33, \"external_refs\": 146}"
+ },
+ {
+  "note": "events by publication_status: [[\"PUBLISHED\", 115], [\"UNPUBLISHED\", 2]]"
+ },
+ {
+  "note": "authorization ledger: [[\"organization\", \"GRANTED\", 1]]"
+ },
+ {
+  "note": "drafts with correction history: 2"
+ },
+ {
+  "step": "L: baseline PUBLISHED untouched (commerce boundary)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "baseline": {
+   "events": 114,
+   "event_draft_meta": 0,
+   "event_owners": 0,
+   "tiers": 233,
+   "event_authorizations": 0,
+   "publication_audit": 18,
+   "external_refs": 143
+  },
+  "final": {
+   "events": 117,
+   "event_draft_meta": 3,
+   "event_owners": 3,
+   "tiers": 236,
+   "event_authorizations": 1,
+   "publication_audit": 33,
+   "external_refs": 146
+  },
+  "events_by_publication_status": [
+   [
+    "PUBLISHED",
+    115
+   ],
+   [
+    "UNPUBLISHED",
+    2
+   ]
+  ],
+  "authorization_ledger": [
+   [
+    "organization",
+    "GRANTED",
+    1
+   ]
+  ]
+ }
+]

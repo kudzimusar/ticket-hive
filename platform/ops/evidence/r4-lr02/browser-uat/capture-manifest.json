@@ -1,0 +1,27 @@
+{
+ "shots": [
+  "01-organizer-center-desktop",
+  "02-upload-preview-cards-desktop",
+  "03-organizer-drafts-list-desktop",
+  "04-drafts-needs-attention-desktop",
+  "05-draft-detail-issues-desktop",
+  "06-correction-form-desktop",
+  "07-correction-saved-issue-cleared-desktop",
+  "08-capacity-form-desktop",
+  "09-capacity-recorded-desktop",
+  "10-import-history-desktop",
+  "11-revision-comparison-desktop",
+  "12-boh-admin-home-desktop",
+  "13-boh-catalogue-desktop",
+  "14-boh-event-drafts-desktop",
+  "16-fan-home-desktop",
+  "17-organizer-center-tablet",
+  "18-draft-correction-tablet",
+  "19-organizer-center-mobile",
+  "20-drafts-list-mobile",
+  "21-draft-detail-mobile",
+  "22-correction-form-mobile"
+ ],
+ "console_errors_non404": 0,
+ "internal_leaks": 0
+}
